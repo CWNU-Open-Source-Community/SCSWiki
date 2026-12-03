@@ -186,7 +186,7 @@ onBeforeUnmount(() => {
     :class="{ 'is-open': menuOpen }"
     aria-label="程序设计语言目录"
   >
-    <div class="programming-language-nav__title">程序设计语言</div>
+    <span class="programming-language-nav__title">程序设计语言</span>
     <a
       v-for="item in items"
       :key="item.id"

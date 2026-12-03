@@ -81,40 +81,42 @@ const isExperience = computed(() => contentType.value === 'experience');
           {{ statusLabels[status] ?? status }}
         </span>
       </div>
-      <span class="content-meta__updated">更新于 {{ formatDateTime(lastUpdated) }}</span>
-    </div>
-    <div class="content-meta__body">
-      <div class="content-meta__item">
-        <strong>适用对象</strong>
-        <span>{{ audience }}</span>
-      </div>
-      <div class="content-meta__item">
-        <strong>维护者</strong>
-        <span>{{ maintainers }}</span>
-      </div>
-      <div class="content-meta__item content-meta__item--sources">
-        <strong>参考来源</strong>
-        <div class="content-meta__sources">
-          <template v-if="sources.length > 0">
-            <a
-              v-for="source in sources"
-              :key="source.url"
-              :href="source.url"
-              target="_blank"
-              rel="noreferrer"
-            >
-              {{ source.name }}
-            </a>
-          </template>
-          <span v-else class="content-meta__empty">暂无公开来源，需补充核验</span>
+      <dl class="content-meta__facts">
+        <div class="content-meta__fact">
+          <dt>适用对象</dt>
+          <dd>{{ audience }}</dd>
         </div>
-      </div>
+        <div class="content-meta__fact">
+          <dt>维护者</dt>
+          <dd>{{ maintainers }}</dd>
+        </div>
+        <div class="content-meta__fact">
+          <dt>更新于</dt>
+          <dd>{{ formatDateTime(lastUpdated) }}</dd>
+        </div>
+      </dl>
     </div>
-    <div v-if="isExperience" class="content-meta__warning">
-      本页属于学生经验整理，仅供学习参考，不应视为学校正式规定。
+    <div class="content-meta__sources">
+      <span class="content-meta__label">参考来源</span>
+      <template v-if="sources.length > 0">
+        <a
+          v-for="source in sources"
+          :key="source.url"
+          class="content-meta__source"
+          :href="source.url"
+          target="_blank"
+          rel="noreferrer"
+        >
+          {{ source.name }}
+        </a>
+      </template>
+      <span v-else class="content-meta__empty">暂无公开来源，需补充核验</span>
     </div>
-    <div v-if="needsStatusWarning" class="content-meta__warning">
-      本页处于{{ statusLabels[status] }}状态，内容尚未完成充分核验，请结合官方通知确认。
+    <div v-if="isExperience || needsStatusWarning" class="content-meta__warning" role="note">
+      <p v-if="isExperience">本页属于学生经验整理，仅供学习参考，不应视为学校正式规定。</p>
+      <p v-if="needsStatusWarning">
+        本页处于{{ statusLabels[status] }}状态，内容尚未完成充分核验，请结合官方通知确认。
+      </p>
     </div>
   </section>
 </template>

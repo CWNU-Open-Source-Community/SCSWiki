@@ -25,6 +25,21 @@ export default defineConfig({
       md.use(katex, {
         throwOnError: false,
       });
+
+      // 为 Markdown 表格包一层可横向滚动的容器，避免窄屏下单元格被挤成逐字换行。
+      const renderToken: NonNullable<typeof md.renderer.rules.table_open> = (
+        tokens,
+        idx,
+        options,
+        _env,
+        self,
+      ) => self.renderToken(tokens, idx, options);
+      const tableOpen = md.renderer.rules.table_open ?? renderToken;
+      const tableClose = md.renderer.rules.table_close ?? renderToken;
+      md.renderer.rules.table_open = (tokens, idx, options, env, self) =>
+        `<div class="scs-table-wrap">${tableOpen(tokens, idx, options, env, self)}`;
+      md.renderer.rules.table_close = (tokens, idx, options, env, self) =>
+        `${tableClose(tokens, idx, options, env, self)}</div>`;
     },
   },
   themeConfig: {

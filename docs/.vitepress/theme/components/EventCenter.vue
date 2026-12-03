@@ -65,7 +65,7 @@ const switchArchive = (value: boolean) => {
       </div>
       <section class="events-hero" aria-labelledby="events-title">
         <div class="events-hero-copy">
-          <p class="events-eyebrow"><span></span> DISCOVER · BUILD · CONTRIBUTE</p>
+          <p class="events-eyebrow"><span></span> Events · 活动与竞赛</p>
           <h1 id="events-title">把好奇心，<br />变成<span>下一次实践。</span></h1>
           <p class="events-lead">
             发现值得投入的开源活动与学科竞赛。<br />从第一次贡献，到和伙伴一起完成一个作品。
@@ -118,7 +118,7 @@ const switchArchive = (value: boolean) => {
       <section id="explore" class="events-explore" aria-labelledby="explore-title">
         <div class="events-section-heading">
           <div>
-            <p class="events-eyebrow">FIND YOUR NEXT CHALLENGE</p>
+            <p class="events-eyebrow">Catalog · 活动目录</p>
             <h2 id="explore-title">
               {{ archive ? '往期活动' : '探索活动' }}<span>找到适合你的下一站</span>
             </h2>
@@ -284,7 +284,7 @@ const switchArchive = (value: boolean) => {
 
       <section class="events-bottom">
         <div>
-          <p class="events-eyebrow">BETTER TOGETHER</p>
+          <p class="events-eyebrow">Better together · 一起补充</p>
           <h2>好机会，值得被更多人看见。</h2>
           <p>发现了一个活动，或想分享参与经验？把它带到这里。</p>
         </div>

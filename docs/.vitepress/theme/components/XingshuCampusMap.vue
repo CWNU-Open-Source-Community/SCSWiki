@@ -573,15 +573,13 @@ onBeforeUnmount(disposeMap);
 
 <style scoped>
 .xingshu-map-shell {
-  --map-ink: #302d27;
   --map-paper: #ded5c1;
-  --map-paper-light: #f3eddf;
-  --map-seal: #a24736;
-  background: var(--map-paper-light);
-  border: 1px solid color-mix(in srgb, var(--map-ink), transparent 74%);
-  border-radius: 18px;
-  box-shadow: 0 22px 60px rgba(58, 48, 35, 0.16);
-  color: var(--map-ink);
+  --map-accent: var(--scs-active);
+  background: var(--scs-surface);
+  border: 1px solid var(--scs-line);
+  border-radius: 12px;
+  box-shadow: var(--scs-card-shadow);
+  color: var(--scs-text);
   margin: 24px 0;
   overflow: hidden;
 }
@@ -604,71 +602,86 @@ onBeforeUnmount(disposeMap);
   margin: 0;
 }
 
-.xingshu-map-header h2 {
-  color: var(--map-ink);
-  font-size: clamp(20px, 3vw, 28px);
-  letter-spacing: 0.04em;
+.vp-doc .xingshu-map-header h2 {
+  border-top: 0;
+  color: var(--vp-c-text-1);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.4;
+  padding-top: 0;
 }
 
 .xingshu-map-header p:not(.xingshu-map-kicker) {
-  color: #6d665a;
-  font-size: 12px;
-  margin-top: 4px;
+  color: var(--scs-muted);
+  font-size: 13px;
+  line-height: 1.6;
+  margin-top: 2px;
 }
 
 .xingshu-map-kicker {
-  color: var(--map-seal);
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  margin-bottom: 3px !important;
-  text-transform: uppercase;
+  color: var(--map-accent);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+  margin-bottom: 4px !important;
 }
 
 .xingshu-map-status {
-  background: #e0d8c8;
+  background: var(--scs-soft-bg);
+  border: 1px solid var(--scs-line);
   border-radius: 999px;
-  color: #6b6255;
+  color: var(--scs-muted);
   flex: 0 0 auto;
-  font-size: 11px;
-  font-weight: 700;
-  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  padding: 4px 10px;
 }
 
 .xingshu-map-status.ready {
-  background: #5c6c54;
-  color: #fffdf6;
+  background: var(--scs-success-bg);
+  border-color: var(--scs-success-border);
+  color: var(--scs-success-text);
 }
 
 .xingshu-map-status.error {
-  background: var(--map-seal);
-  color: #fffdf6;
+  background: var(--scs-danger-bg);
+  border-color: var(--scs-danger-border);
+  color: var(--scs-danger-text);
 }
 
 .xingshu-map-toolbar {
   align-items: end;
-  background: rgba(255, 255, 255, 0.34);
-  border-top: 1px solid rgba(58, 48, 35, 0.12);
+  background: var(--scs-soft-bg);
+  border-top: 1px solid var(--scs-line);
   display: grid;
   gap: 10px;
   grid-template-columns: minmax(220px, 1fr) auto;
 }
 
 .xingshu-map-select {
+  color: var(--scs-subtle);
   display: grid;
-  font-size: 11px;
-  font-weight: 700;
-  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  gap: 6px;
 }
 
 .xingshu-map-select select,
 .xingshu-map-actions button {
-  background: rgba(255, 253, 246, 0.88);
-  border: 1px solid rgba(48, 45, 39, 0.24);
-  border-radius: 9px;
-  color: var(--map-ink);
+  background: var(--vp-c-bg);
+  border: 1px solid var(--scs-line-strong);
+  border-radius: 8px;
+  color: var(--scs-text);
   font: inherit;
+  font-size: 13px;
   min-height: 36px;
+  transition:
+    border-color 150ms ease,
+    color 150ms ease,
+    background-color 150ms ease;
 }
 
 .xingshu-map-select select {
@@ -676,22 +689,28 @@ onBeforeUnmount(disposeMap);
   width: 100%;
 }
 
+.xingshu-map-select select:focus-visible,
+.xingshu-map-actions button:focus-visible {
+  outline: 3px solid var(--vp-c-brand-soft);
+  outline-offset: 2px;
+}
+
 .xingshu-map-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 7px;
+  gap: 8px;
 }
 
 .xingshu-map-actions button {
   cursor: pointer;
-  font-size: 12px;
-  font-weight: 700;
-  padding: 0 11px;
+  font-weight: 600;
+  padding: 0 12px;
 }
 
 .xingshu-map-actions button:hover:not(:disabled) {
-  border-color: var(--map-seal);
-  color: var(--map-seal);
+  background: var(--vp-c-brand-soft);
+  border-color: var(--map-accent);
+  color: var(--map-accent);
 }
 
 .xingshu-map-actions button:disabled,
@@ -706,6 +725,8 @@ onBeforeUnmount(disposeMap);
 
 .xingshu-map-stage {
   background: var(--map-paper);
+  border-top: 1px solid var(--scs-line);
+  border-bottom: 1px solid var(--scs-line);
   height: clamp(480px, 68vh, 760px);
   overflow: hidden;
   position: relative;
@@ -721,7 +742,7 @@ onBeforeUnmount(disposeMap);
 
 .xingshu-map-loading {
   align-items: center;
-  color: #5f574b;
+  color: #4a4438;
   display: grid;
   gap: 6px;
   inset: 0;
@@ -733,17 +754,18 @@ onBeforeUnmount(disposeMap);
 }
 
 .xingshu-map-loading span {
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .xingshu-map-hint {
-  background: rgba(48, 45, 39, 0.82);
+  backdrop-filter: blur(6px);
+  background: rgba(15, 23, 42, 0.72);
   border-radius: 999px;
   bottom: 12px;
-  color: #f7f0df;
-  font-size: 10px;
+  color: #f1f5f9;
+  font-size: 12px;
   left: 50%;
-  padding: 6px 10px;
+  padding: 6px 12px;
   pointer-events: none;
   position: absolute;
   transform: translateX(-50%);
@@ -766,24 +788,26 @@ onBeforeUnmount(disposeMap);
 }
 
 .xingshu-map-details strong {
-  color: var(--map-ink);
+  color: var(--vp-c-text-1);
   font-size: 15px;
 }
 
 .xingshu-map-details span,
 .xingshu-map-details em,
 .xingshu-map-stats {
-  color: #6b6357;
-  font-size: 10px;
+  color: var(--scs-muted);
+  font-size: 12.5px;
 }
 
 .xingshu-map-details em {
-  background: rgba(162, 71, 54, 0.1);
+  background: var(--scs-warning-bg);
+  border: 1px solid color-mix(in srgb, var(--scs-warning-border), transparent 45%);
   border-radius: 999px;
-  color: var(--map-seal);
+  color: var(--scs-warning-text);
+  font-size: 12px;
   font-style: normal;
-  font-weight: 700;
-  padding: 4px 7px;
+  font-weight: 600;
+  padding: 2px 8px;
 }
 
 .xingshu-map-layers {
@@ -803,15 +827,16 @@ onBeforeUnmount(disposeMap);
 
 .xingshu-map-layers label {
   align-items: center;
-  color: #5f574b;
+  color: var(--scs-muted);
+  cursor: pointer;
   display: flex;
-  font-size: 10px;
-  gap: 4px;
+  font-size: 13px;
+  gap: 6px;
   white-space: nowrap;
 }
 
 .xingshu-map-layers input {
-  accent-color: var(--map-seal);
+  accent-color: var(--map-accent);
 }
 
 .xingshu-map-layers input:disabled {
@@ -820,18 +845,26 @@ onBeforeUnmount(disposeMap);
 }
 
 .xingshu-map-layer-error {
-  color: var(--map-seal);
-  font-size: 10px;
-  font-weight: 700;
+  color: var(--scs-danger-text);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .xingshu-map-stats {
+  border-top: 1px dashed var(--scs-line);
+  color: var(--scs-subtle);
   grid-column: 1 / -1;
+  padding-top: 10px;
 }
 
-.xingshu-map-stats a {
-  color: #5e6658;
-  font-weight: 700;
+.vp-doc .xingshu-map-stats a {
+  color: var(--scs-muted);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.vp-doc .xingshu-map-stats a:hover {
+  color: var(--map-accent);
 }
 
 .xingshu-map-shell:fullscreen {

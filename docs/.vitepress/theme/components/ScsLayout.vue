@@ -5,6 +5,7 @@ import { nextTick, onMounted, onUnmounted, watch } from 'vue';
 import ScsAssistant from './ScsAssistant.vue';
 import ScsCurrentPageTitle from './ScsCurrentPageTitle.vue';
 import ScsFloatingActions from './ScsFloatingActions.vue';
+import ScsNotFound from './ScsNotFound.vue';
 
 const { Layout } = DefaultTheme;
 const route = useRoute();
@@ -80,6 +81,9 @@ watch(
   <Layout>
     <template #nav-bar-title-after>
       <ScsCurrentPageTitle />
+    </template>
+    <template #not-found>
+      <ScsNotFound />
     </template>
   </Layout>
   <ScsAssistant />
