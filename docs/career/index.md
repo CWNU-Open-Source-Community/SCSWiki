@@ -27,4 +27,5 @@ sources: []
 ## 相关页面
 
 - [考研通用准备](/career/postgraduate-exam)：全国硕士研究生招生考试的通用流程、时间线和信息来源。
+- [本院硕士招生信息](/career/cwnu-cs-master)：西华师范大学计算机学院硕士学位点、报考前置专业要求与推免复试范围。
 - [保研（推荐免试研究生）](/services/postgraduate)：学院推免实施细则，以公开正式通知为准。

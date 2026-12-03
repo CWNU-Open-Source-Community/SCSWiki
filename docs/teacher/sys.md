@@ -9,15 +9,19 @@ status: active
 maintainers:
   - SCSWiki 维护组
 sources:
-  - name: 计算机学院官网
-    url: https://jsj.cwnu.edu.cn/
+  - name: 计算机学院官网 · 办公室
+    url: https://jsj.cwnu.edu.cn/szdw/bgs.htm
+  - name: 计算机学院官网 · 实验室
+    url: https://jsj.cwnu.edu.cn/szdw/sys.htm
+  - name: 计算机学院官网 · 组织机构
+    url: https://jsj.cwnu.edu.cn/xygk/zzjg.htm
 ---
 
 <ContentMeta />
 
 # 办公室/实验室
 
-本页整理计算机学院办公室与实验室团队公开简介，便于同学了解学院日常行政、教学运行、实验室管理、实习实训、研究生事务等相关老师。
+本页整理计算机学院办公室与实验室团队公开简介，便于同学了解学院日常行政、教学运行、实验室管理、实习实训等相关老师。
 
 > 本页不展示办公电话、邮箱、通讯地址等个人联系方式。需要联系老师时，请以学院官网公开页面或学院正式通知为准。
 
@@ -32,7 +36,7 @@ sources:
   <a class="teacher-overview-card" href="#实验室团队">
     <span class="teacher-card-kicker">02</span>
     <strong>实验室团队</strong>
-    <span>5 位老师，主要支持实验室、实习实训、专业认证、研究生事务等工作。</span>
+    <span>4 位老师，主要支持实验室运行、实习实训等工作。</span>
   </a>
   <a class="teacher-overview-card" href="/organization/lab">
     <span class="teacher-card-kicker">03</span>
@@ -52,14 +56,14 @@ sources:
     <span>方向：大学生思想政治教育、职业发展与就业创业指导</span>
   </a>
   <a class="teacher-card is-ready" href="#沈雪珍">
-    <span class="teacher-card-kicker">教学秘书</span>
+    <span class="teacher-card-kicker">办公室</span>
     <strong>沈雪珍</strong>
-    <span>方向：教学运行与学院教学事务支持</span>
+    <span>方向：教学运行与学院办公室事务支持</span>
   </a>
   <a class="teacher-card is-ready" href="#胡丹">
-    <span class="teacher-card-kicker">办公室</span>
+    <span class="teacher-card-kicker">教学秘书</span>
     <strong>胡丹</strong>
-    <span>方向：学院办公室日常事务支持</span>
+    <span>方向：学院办公室与教学秘书事务支持</span>
   </a>
 </div>
 
@@ -114,10 +118,10 @@ sources:
 
 ### 胡丹
 
-| <div style="width: 70px">项目</div> | 内容               |
-| ----------------------------------- | ------------------ |
-| 学历/职称                           | 本科               |
-| 岗位                                | 学院办公室相关工作 |
+| <div style="width: 70px">项目</div> | 内容                                                 |
+| ----------------------------------- | ---------------------------------------------------- |
+| 学历/职称                           | 本科                                                 |
+| 岗位                                | 学院办公室、教学秘书（以学院官网“组织机构”页面为准） |
 
 #### 教育背景
 
@@ -132,10 +136,10 @@ sources:
 ### 成员速览
 
 <div class="teacher-grid">
-  <a class="teacher-card is-ready" href="#肖何主任">
+  <a class="teacher-card is-ready" href="#赵冲">
     <span class="teacher-card-kicker">实验室主任</span>
-    <strong>肖何</strong>
-    <span>方向：认知无线网络、图形图像</span>
+    <strong>赵冲</strong>
+    <span>方向：计算机网络、网络安全</span>
   </a>
   <a class="teacher-card is-ready" href="#李彬川">
     <span class="teacher-card-kicker">实验室团队</span>
@@ -148,42 +152,11 @@ sources:
     <span>方向：人工智能、机器人创新设计</span>
   </a>
   <a class="teacher-card is-ready" href="#周坤">
-    <span class="teacher-card-kicker">专业认证秘书</span>
+    <span class="teacher-card-kicker">实验室团队</span>
     <strong>周坤</strong>
     <span>方向：推荐系统、嵌入式</span>
   </a>
-  <a class="teacher-card is-ready" href="#赵冲">
-    <span class="teacher-card-kicker">研究生秘书</span>
-    <strong>赵冲</strong>
-    <span>方向：计算机网络、网络安全</span>
-  </a>
 </div>
-
-### 肖何（主任）
-
-| <div style="width: 70px">项目</div> | 内容                             |
-| ----------------------------------- | -------------------------------- |
-| 学历/职称                           | 博士 / 副教授                    |
-| 公开头衔                            | 西华师范大学计算机学院实验室主任 |
-| 研究领域                            | 认知无线网络、图形图像           |
-| 讲授课程                            | 数据库原理、计算机网络原理       |
-
-#### 教育背景
-
-- 2001.09—2005.06：西华师范大学计算机学院，计算机科学，学士。
-- 2005.09—2008.06：电子科技大学计算机学院，计算机应用，硕士。
-- 2017.09—2022.12：西南科技大学信息工程学院，控制科学与工程，博士。
-
-#### 工作经历
-
-- 2008.07—至今：西华师范大学计算机学院，教师。
-
-<details class="teacher-details">
-<summary>承担科研和教学课题</summary>
-
-- 图像协同分割在非物质遗产文化保护建设中的应用研究，四川省教育厅基金项目，主持。
-
-</details>
 
 ### 李彬川
 
@@ -258,7 +231,7 @@ sources:
 | <div style="width: 70px">项目</div> | 内容                                                                                 |
 | ----------------------------------- | ------------------------------------------------------------------------------------ |
 | 学历/职称                           | 硕士 / 助教                                                                          |
-| 公开头衔                            | 西华师范大学计算机学院研究生秘书                                                     |
+| 公开头衔                            | 西华师范大学计算机学院实验室主任（以官网“组织机构”页面为准；个人页旧注研究生秘书）   |
 | 研究领域                            | 计算机网络、网络安全                                                                 |
 | 讲授课程                            | 本科生：综合布线、网络安全技术、网络攻防技术；高职生：网络集成技术；公选课：网络安全 |
 

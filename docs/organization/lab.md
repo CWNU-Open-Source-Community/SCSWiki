@@ -1,6 +1,6 @@
 ---
 title: 办公室/实验室
-description: 办公室/实验室内容占位页
+description: 计算机学院办公室与本科生、研究生实验室分布概览
 category: organization
 audience:
   - 学生
@@ -9,8 +9,10 @@ status: active
 maintainers:
   - SCSWiki 维护组
 sources:
-  - name: 计算机学院官网
-    url: https://jsj.cwnu.edu.cn/
+  - name: 计算机学院官网 · 办公室
+    url: https://jsj.cwnu.edu.cn/szdw/bgs.htm
+  - name: 计算机学院官网 · 实验室
+    url: https://jsj.cwnu.edu.cn/szdw/sys.htm
 ---
 
 <ContentMeta />

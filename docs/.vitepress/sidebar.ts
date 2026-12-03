@@ -161,10 +161,12 @@ export const sidebar: DefaultTheme.Sidebar = {
       text: '办事指南',
       items: [
         { text: '总览', link: '/services/' },
-        { text: '体育课转修保健课', link: '/services/health-class' },
         { text: '奖助学金', link: '/services/scholarship' },
         { text: '保研（推荐免试研究生）', link: '/services/postgraduate' },
-        { text: '卓越班', link: '/services/zyb' },
+        { text: '本科生转专业', link: '/services/transfer-major' },
+        { text: '“网鼎卓越”卓越班', link: '/services/zyb' },
+        { text: '“信息科技卓越教师班”', link: '/services/excellent-teacher' },
+        { text: '体育课转修保健课', link: '/services/health-class' },
       ],
     },
   ],
@@ -174,6 +176,7 @@ export const sidebar: DefaultTheme.Sidebar = {
       items: [
         { text: '总览', link: '/career/' },
         { text: '考研通用准备', link: '/career/postgraduate-exam' },
+        { text: '本院硕士招生信息', link: '/career/cwnu-cs-master' },
       ],
     },
   ],
@@ -182,6 +185,7 @@ export const sidebar: DefaultTheme.Sidebar = {
       text: '科研与实验室',
       items: [
         { text: '总览', link: '/research/' },
+        { text: '科研平台与创新团队', link: '/research/platforms' },
         { text: '实验室信息模板', link: '/research/lab-template' },
       ],
     },

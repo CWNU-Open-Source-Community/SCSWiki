@@ -1,6 +1,6 @@
 ---
 title: 两委会
-description: 两委会内容占位页
+description: 计算机学院两委会（学生分会与团委秘书处）组织架构与部门介绍
 category: organization
 audience:
   - 学生

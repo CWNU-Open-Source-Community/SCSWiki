@@ -11,6 +11,8 @@ maintainers:
 sources: []
 ---
 
+<ContentMeta />
+
 # 公共课
 
 正在编写中

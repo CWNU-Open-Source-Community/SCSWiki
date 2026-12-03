@@ -5,7 +5,7 @@ category: competitions
 audience:
   - 本科生
 content_type: experience
-status: needs-review
+status: active
 maintainers:
   - 程序设计算法协会
 sources: []

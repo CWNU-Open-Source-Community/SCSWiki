@@ -9,8 +9,8 @@ status: active
 maintainers:
   - SCSWiki 维护组
 sources:
-  - name: 计算机学院官网
-    url: https://jsj.cwnu.edu.cn/
+  - name: 计算机学院官网 · 学工团队
+    url: https://jsj.cwnu.edu.cn/szdw/xgtd.htm
 ---
 
 <ContentMeta />

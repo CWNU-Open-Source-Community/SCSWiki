@@ -9,8 +9,12 @@ status: active
 maintainers:
   - SCSWiki 维护组
 sources:
-  - name: 计算机学院官网
-    url: https://jsj.cwnu.edu.cn/
+  - name: 计算机学院官网 · 计算机科学与技术教研室
+    url: https://jsj.cwnu.edu.cn/szdw/jsjkxyjsjys.htm
+  - name: 计算机学院官网 · 软件工程教研室
+    url: https://jsj.cwnu.edu.cn/szdw/rjgcjys.htm
+  - name: 计算机学院官网 · 网络空间安全教研室
+    url: https://jsj.cwnu.edu.cn/szdw/wlkjaqjys.htm
 ---
 
 <ContentMeta />
@@ -27,23 +31,23 @@ sources:
   <a class="teacher-overview-card" href="#计算机科学与技术教研室">
     <span class="teacher-card-kicker">01</span>
     <strong>计算机科学与技术教研室</strong>
-    <span>现有公开名单 12 位教师，已整理 12 位详情。</span>
+    <span>现有公开名单 14 位教师，已整理 14 位详情。</span>
   </a>
   <a class="teacher-overview-card" href="#软件工程教研室">
     <span class="teacher-card-kicker">02</span>
     <strong>软件工程教研室</strong>
-    <span>现有公开名单 22 位教师，已整理 22 位详情。</span>
+    <span>现有公开名单 21 位教师，已整理 21 位详情。</span>
   </a>
   <a class="teacher-overview-card" href="#网络空间安全教研室">
     <span class="teacher-card-kicker">03</span>
     <strong>网络空间安全教研室</strong>
-    <span>现有公开名单 14 位教师，已整理 14 位详情。</span>
+    <span>现有公开名单 15 位教师，已整理 15 位详情。</span>
   </a>
 </div>
 
 ## 计算机科学与技术教研室
 
-计算机科学与技术教研室目前公开名单包括 12 位老师：邓利平（主任）、郑伯川、陈华月、吴亚娟、赵兴强、黄平、何嘉林、李佳、袁崇鑫、李小松、王娴、宋艺。
+计算机科学与技术教研室目前公开名单包括 14 位老师：邓利平（主任）、郑伯川、陈华月、吴亚娟、黄平、袁崇鑫、何嘉林、王娴、李佳、宋艺、李小松、马来发、杜岩桐、刘静。
 
 ### 教师速览
 
@@ -67,11 +71,6 @@ sources:
     <span class="teacher-card-kicker">博士 / 副教授</span>
     <strong>吴亚娟</strong>
     <span>研究方向：数字图像处理与数学建模方法研究</span>
-  </a>
-  <a class="teacher-card is-ready" href="#赵兴强">
-    <span class="teacher-card-kicker">学士 / 副教授</span>
-    <strong>赵兴强</strong>
-    <span>研究方向：电子技术</span>
   </a>
   <a class="teacher-card is-ready" href="#黄平">
     <span class="teacher-card-kicker">博士 / 讲师</span>
@@ -107,6 +106,21 @@ sources:
     <span class="teacher-card-kicker">硕士 / 助教</span>
     <strong>宋艺</strong>
     <span>研究方向：机器学习、协同聚类、时间序列预测</span>
+  </a>
+  <a class="teacher-card is-ready" href="#马来发">
+    <span class="teacher-card-kicker">博士 / 讲师</span>
+    <strong>马来发</strong>
+    <span>研究方向：人工智能、医学图像处理</span>
+  </a>
+  <a class="teacher-card is-ready" href="#杜岩桐">
+    <span class="teacher-card-kicker">博士 / 讲师</span>
+    <strong>杜岩桐</strong>
+    <span>研究方向：推荐系统、人工智能、深度学习、多模态</span>
+  </a>
+  <a class="teacher-card is-ready" href="#刘静">
+    <span class="teacher-card-kicker">博士 / 讲师</span>
+    <strong>刘静</strong>
+    <span>研究方向：多模态学习、人工智能</span>
   </a>
 </div>
 
@@ -312,63 +326,6 @@ sources:
 
 1. A Fast Inpainting Algorithm Using Half-Point Gradient. International Workshop on Computer Science & Engineering, 2010, 1:594-598.
 2. Convergence Analysis of a Fast Non-negative Latent Factor Model. 2019 IEEE International Conference on Systems, Man, and Cybernetics (SMC).
-
-</details>
-
-### 赵兴强
-
-| <div style="width: 70px">项目</div> | 内容                                   |
-| ----------------------------------- | -------------------------------------- |
-| 学历/职称                           | 学士 / 副教授                          |
-| 研究领域                            | 电子技术                               |
-| 讲授课程                            | 大学物理、模拟电路、数字电路、电路分析 |
-
-#### 教育背景
-
-- 1984.09—1988.06：西华师范大学物理系物理教育专业，学士。
-
-#### 工作经历
-
-- 1988.07—2002.07：四川省服装艺术学校，教师。
-- 2002.07—至今：西华师范大学计算机学院，教师。
-
-<details class="teacher-details">
-<summary>个人荣誉</summary>
-
-- 2012 年学校优秀班主任奖。
-- 2014 年实习实训优秀指导教师。
-- 2014 年最受学生欢迎的老师。
-- 2018 年学校优秀班主任。
-- 2019 年考研优秀班主任。
-- 2019 年学校优秀教师。
-- 2020 年学校最美班主任。
-
-</details>
-
-<details class="teacher-details">
-<summary>承担科研和教学课题</summary>
-
-- 高师《数字电子技术》教学改革与探讨（省级教改项目，403/403104；主持）。
-- 提高通信工程专业学生实践技能有效途径探索（校级教改项目，403/403604；主持）。
-- 锂离子电池降阶模型的研制与实现（英才基金项目，465/465163；主持）。
-
-</details>
-
-<details class="teacher-details">
-<summary>代表论文</summary>
-
-1. 广义对称双阱势中相对论粒子的束缚态（SCI），物理快报 A。
-2. 严格可解的具有 PT 对称性的三角势的系统研究（SCI），现代物理快报 A。
-3. 基于 Legendre 多项式的锂离子电池降解模型，《电池》2020 年第二期。
-4. 回旋加速器原理再分析，四川师范学院学报。
-5. COM 技术及其在互联网上的应用，通化师范学院学报。
-6. 异步时序逻辑电路设计的一种简明方法，西华师大学报。
-7. 高师计算机专业数字电子技术教学改革探讨，西华师大学报。
-8. 高师普通物理教学改革讨论，四川师范学院学报。
-9. 时序逻辑电路的卡诺图分析法，通化师范学院学报。
-10. 金属块在磁场中运动时涡流磁效应的探讨，四川职业技术学院学报。
-11. 基于 SNS 平台的协作学习探索，现代远距离教育。
-12. 通信技术在 PLC 自动化控制系统下的应用分析，电子世界。
 
 </details>
 
@@ -643,9 +600,94 @@ sources:
 
 </details>
 
+### 马来发
+
+| <div style="width: 70px">项目</div> | 内容                   |
+| ----------------------------------- | ---------------------- |
+| 学历/职称                           | 博士 / 讲师            |
+| 研究领域                            | 人工智能、医学图像处理 |
+| 讲授课程                            | 留学生：数据结构       |
+
+#### 教育背景
+
+- 2012.09—2016.06：宜春学院物理科学与技术学院，自动化专业，学士。
+- 2016.09—2019.06：浙江工业大学信息工程学院，控制科学与工程专业，硕士。
+- 2019.09—2026.06：湖南大学计算机学院，计算机科学与技术专业，博士（2021.12—2025.01 于 University of North Carolina at Chapel Hill 任研究助理）。
+
+#### 工作经历
+
+- 2026.07—至今：西华师范大学计算机学院，教师。
+
+<details class="teacher-details">
+<summary>代表论文</summary>
+
+1. **L. Ma**, G. Tan, H. Luo, et al. A novel deep learning framework for automatic recognition of thyroid gland and tissues of neck in ultrasound image. IEEE Transactions on Circuits and Systems for Video Technology, 2022.
+2. **L. Ma**, Z. Xiao, K. Li, et al. Game theoretic interpretability for learning based preoperative gliomas grading. Future Generation Computer Systems, 2020.
+3. **L. Ma**, K. Li, Z. Xiao, et al. Structure-aware fine-grained instance segmentation for fetal brain ultrasound images. Neurocomputing, 2026.
+4. **L. Ma**, W. Lin, H. Zhang, and G. Li. Automated fetal brain volume reconstruction from motion-corrupted stacks with deep learning. IEEE ISBI, 2024.
+
+</details>
+
+### 杜岩桐
+
+| <div style="width: 70px">项目</div> | 内容                                 |
+| ----------------------------------- | ------------------------------------ |
+| 学历/职称                           | 博士 / 讲师                          |
+| 研究领域                            | 推荐系统、人工智能、深度学习、多模态 |
+| 讲授课程                            | 本科生：人工智能                     |
+
+#### 教育背景
+
+- 2012.09—2016.06：电子科技大学，软件工程专业，学士。
+- 2016.09—2019.06：电子科技大学，软件工程专业，硕士研究生。
+- 2021.09—2026.06：哈尔滨工程大学，计算机科学与技术专业，博士研究生。
+
+#### 工作经历
+
+- 2019.07—2021.08：招银网络科技有限公司，大数据软件开发工程师。
+- 2023.08—2024.01：上海纽约大学，研究助理。
+- 2024.01—2024.07：香港城市大学，研究助理。
+
+<details class="teacher-details">
+<summary>代表论文</summary>
+
+1. **Du Y**, Chen R\*, Zhao X, et al. PAnDA: Combating Negative Augmentation via Large Language Models for User Cold-Start Recommendations. ACM CIKM, 2025.
+2. **Du Y**, Chen R\*, Han Q, et al. Greatmeta: Gradient-Aware Adaptive Meta-Learning for Cold-Start Recommendations. Data Mining and Knowledge Discovery, 2025.
+3. **Du Y**, Chen R\*, Tan Q, et al. Cross-Task Collaborative Meta-Learning for Cold-Start Recommendations. IEEE Transactions on Knowledge and Data Engineering, 2025.
+4. Jia P, Liu Y, Li X, Wang Y, **Du Y**, et al. G3: An Effective and Adaptive Framework for Worldwide Geolocalization Using Large Multi-Modality Models. NeurIPS, 2024.
+
+</details>
+
+### 刘静
+
+| <div style="width: 70px">项目</div> | 内容                   |
+| ----------------------------------- | ---------------------- |
+| 学历/职称                           | 博士 / 讲师            |
+| 研究领域                            | 多模态学习、人工智能   |
+| 讲授课程                            | 本科生：人工智能新技术 |
+
+#### 教育背景
+
+- 2014.09—2018.06：江苏科技大学苏州理工学院电气与信息工程学院，计算机科学与技术专业，学士。
+- 2018.09—2021.06：广西师范大学计算机科学与工程学院，计算机科学与技术专业，硕士。
+- 2021.09—2026.06：电子科技大学计算机科学与工程学院，计算机科学与技术专业，博士。
+
+#### 工作经历
+
+- 2026.08—至今：西华师范大学计算机学院，教师。
+
+<details class="teacher-details">
+<summary>代表论文</summary>
+
+1. **Jing Liu**, L. Zhang, C. Cao, et al. Zero-shot Knowledge-based Visual Question Answering with Frozen Language Models. Big Data Mining and Analytics, 2025.
+2. **Jing Liu**, L. Zhang, C. Mu, et al. Question-guided multigranular visual augmentation for knowledge-based visual question answering. Computer Vision and Image Understanding, 2025.
+3. **Jing Liu**, X. Li, Q. Wei, et al. A two-phase random forest with differential privacy. Applied Intelligence, 2023.
+
+</details>
+
 ## 软件工程教研室
 
-软件工程教研室目前公开名单包括 22 位老师：徐黎明（主任）、王娟、陈毅红、谯石、赵海军、董文、何先波、潘伟、肖何、李薇、罗建、滕华、滕云、朱小林、邢晓燕、傅饶、朱力强、AHMED AWAIS、杨翔宇、周坤、许世杰、王攀。
+软件工程教研室目前公开名单包括 21 位老师：徐黎明（主任）、王娟、陈毅红、谯石、董文、何先波、潘伟、肖何、李薇、罗建、滕华、滕云、朱小林、邢晓燕、傅饶、朱力强、AHMED AWAIS、杨翔宇、周坤、许世杰、王攀。
 
 ### 教师速览
 
@@ -669,11 +711,6 @@ sources:
     <span class="teacher-card-kicker">博士 / 教授</span>
     <strong>谯石</strong>
     <span>研究方向：计算机软件开发</span>
-  </a>
-  <a class="teacher-card is-ready" href="#赵海军">
-    <span class="teacher-card-kicker">硕士 / 教授</span>
-    <strong>赵海军</strong>
-    <span>研究方向：无线通信及物联网</span>
   </a>
   <a class="teacher-card is-ready" href="#董文">
     <span class="teacher-card-kicker">硕士 / 教授</span>
@@ -764,12 +801,12 @@ sources:
 
 ### 徐黎明（主任）
 
-| <div style="width: 70px">项目</div> | 内容                                                                                                                 |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| 学历/职称                           | 博士 / 教授                                                                                                          |
-| 公开头衔                            | 四川省“天府峨眉计划”青年人才、西华师范大学人工智能研究所负责人、硕士生导师、软件工程专业教研室主任                   |
-| 研究领域                            | 图像处理与模式识别，多媒体图像检索，跨领域图像合成，不平衡图像分类，多模态图像理解，深度模型的收敛性、泛化性、解释性 |
-| 讲授课程                            | 本科生：人工智能基础、深度学习导论、计算机英语；研究生：机器学习、深度学习                                           |
+| <div style="width: 70px">项目</div> | 内容                                                                                                                             |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| 学历/职称                           | 博士 / 教授                                                                                                                      |
+| 公开头衔                            | 西华师范大学计算机学院副院长、四川省“天府峨眉计划”青年人才、西华师范大学人工智能研究所负责人、硕士生导师、软件工程专业教研室主任 |
+| 研究领域                            | 图像处理与模式识别，多媒体图像检索，跨领域图像合成，不平衡图像分类，多模态图像理解，深度模型的收敛性、泛化性、解释性             |
+| 讲授课程                            | 本科生：人工智能基础、深度学习导论、计算机英语；研究生：机器学习、深度学习                                                       |
 
 #### 教育背景
 
@@ -917,33 +954,6 @@ sources:
 #### 工作经历
 
 - 2004.10—至今：西华师范大学计算机学院，教师。
-
-### 赵海军
-
-| <div style="width: 70px">项目</div> | 内容                                                   |
-| ----------------------------------- | ------------------------------------------------------ |
-| 学历/职称                           | 硕士 / 教授                                            |
-| 公开头衔                            | 西华师范大学计算机学院硕士生导师                       |
-| 研究领域                            | 无线通信及物联网                                       |
-| 讲授课程                            | 电磁场与电磁波、数学物理方法、微波技术与天线、离散数学 |
-
-#### 教育背景
-
-- 1986.09—1990.06：哈尔滨工业大学，电子工程专业，学士。
-- 2003.09—2005.06：西华师范大学，计算机应用技术专业，硕士。
-
-#### 工作经历
-
-- 1990.07—2001.03：重庆巴山仪器厂，工程师。
-- 2005.07—至今：西华师范大学计算机学院，教师。
-
-<details class="teacher-details">
-<summary>代表论文</summary>
-
-1. 基于 CTMC 和状态空间模型的宽带无线接入网的 QoS 性能研究. 电子学报, 2018.
-2. 基于地理路由和参与者协作模型的 WSAN 的通信机制. 通信学报, 2019.
-
-</details>
 
 ### 董文
 
@@ -1469,7 +1479,7 @@ sources:
 
 ## 网络空间安全教研室
 
-网络空间安全教研室目前公开名单包括 14 位老师：刘晓锋（主任）、贺春林、金洪颖、焦方源、邹海洋、杨韬、刘阅希、蒲静、罗宇、廖鹰梅、田敏、罗晓飞、赵冲、李沁洳。
+网络空间安全教研室目前公开名单包括 15 位老师：刘晓锋（主任）、贺春林、金洪颖、焦方源、邹海洋、刘阅希、蒲静、罗宇、廖鹰梅、罗晓飞、田敏、李沁洳、赵冲、陈德光、杨金玉。
 
 ### 教师速览
 
@@ -1498,11 +1508,6 @@ sources:
     <span class="teacher-card-kicker">硕士 / 讲师</span>
     <strong>邹海洋</strong>
     <span>研究方向：计算机网络、数据库应用、人工智能</span>
-  </a>
-  <a class="teacher-card is-ready" href="#杨韬">
-    <span class="teacher-card-kicker">博士 / 教授</span>
-    <strong>杨韬</strong>
-    <span>研究方向：网络空间安全、人工免疫、深度学习</span>
   </a>
   <a class="teacher-card is-ready" href="#刘阅希">
     <span class="teacher-card-kicker">硕士 / 助教</span>
@@ -1543,6 +1548,16 @@ sources:
     <span class="teacher-card-kicker">硕士 / 助教</span>
     <strong>李沁洳</strong>
     <span>研究方向：网络安全</span>
+  </a>
+  <a class="teacher-card is-ready" href="#陈德光">
+    <span class="teacher-card-kicker">博士 / 讲师</span>
+    <strong>陈德光</strong>
+    <span>研究方向：视觉问答、自然语言处理</span>
+  </a>
+  <a class="teacher-card is-ready" href="#杨金玉">
+    <span class="teacher-card-kicker">博士 / 讲师</span>
+    <strong>杨金玉</strong>
+    <span>研究方向：计算机视觉、遥感图像处理</span>
   </a>
 </div>
 
@@ -1696,51 +1711,6 @@ sources:
 1. Design of multi-Intelligent Data Migration Strategy Based on SDN Secondary Mode. International Conference on Artificial Intelligence and Big Data, 2018.
 2. Three Dimensional Image Reconstruction Based on Normalized Convolution Algorithm of SIFT. International Conference on Network and Information Systems for Computers, 2017.
 3. 创造性计算思维能力培养的研究. 计算机教育, 2018.
-
-</details>
-
-### 杨韬
-
-| <div style="width: 70px">项目</div> | 内容                                                                                                 |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| 学历/职称                           | 博士 / 教授                                                                                          |
-| 公开头衔                            | 西华师范大学计算机学院硕士生导师、西华师范大学教务处副处长                                           |
-| 研究领域                            | 网络空间安全、人工免疫、深度学习                                                                     |
-| 讲授课程                            | 本科生：大学计算机基础、现代教育技术、多媒体课件设计；研究生：人工神经网络、深度学习、计算机网络安全 |
-
-#### 教育背景
-
-- 2001.09—2005.06：西南师范大学计算机学院，计算机科学与技术，学士。
-- 2007.09—2010.10：西华师范大学教育技术学院，教育技术学，硕士研究生。
-- 2012.09—2018.06：四川大学计算机学院，计算机科学与技术，博士研究生。
-- 2021.11—2022.11：英国伯明翰大学，国家公派访问学者。
-
-#### 工作经历
-
-- 2005—2023.11：西华师范大学教育信息技术中心，专职教师。
-- 2023.11—至今：西华师范大学计算机学院，副院长。
-
-<details class="teacher-details">
-<summary>个人荣誉与课题</summary>
-
-- 2015 年西华师范大学优秀教学秘书。
-- 2017 年、2021 年西华师范大学优秀教研室主任。
-- 2022 年西华师范大学优秀共产党员。
-- 基于威胁情报智能分析的物联网安全态势智能感知关键技术研究，四川省科技厅重点研发项目，主持。
-- 基于免疫理论的智能终端信息安全保护模型，四川省科技厅苗子工程重点项目，主持。
-- 基于免疫的网络安全态势动态感知模型，西华师范大学国家培养项目，主持。
-
-</details>
-
-<details class="teacher-details">
-<summary>代表论文与专利</summary>
-
-1. Chen Q, Liu Y, **Yang T**\*, et al. SBGE-A: A self-boundary modeling and gene evolution-based anomaly detection approach for IIoT. Applied Soft Computing, 2026.
-2. Wang J X, **Yang T**\*, Chen W, et al. Federated learning with self-updating server parameters for smart home intrusion detection in Non-IID environments. Expert Systems with Applications, 2025.
-3. Yang T, Lu Y\*, Deng H, et al. A hybrid multimodal neural network-based anomaly detection model for UAVs. IEEE Transactions on Aerospace and Electronic Systems, 2025.
-4. Yang T, Chen J\*, Deng H, et al. A Lightweight Intrusion Detection Algorithm for IoT Based on Data Purification and a Separable Convolution Improved CNN. Knowledge-Based Systems, 2024.
-5. Yang T, Chen W, Li T. An antigen space density based real-value negative selection algorithm. Applied Soft Computing, 2017.
-6. 发明专利：一种基于子空间相似度的 KNN 算法的异常检测方法；面向物联网设备的基于可分卷积的轻量级入侵检测方法。
 
 </details>
 
@@ -1964,5 +1934,57 @@ sources:
 - 2022 年第四届全国高校计算机能力挑战赛 Java 本硕组决赛二等奖优秀指导老师。
 - 2023 年高等学校新入职教师职业技能（岗前）培训优秀学员。
 - 2023 年四川省大学生计算机设计大赛四川省级赛三等奖指导老师。
+
+</details>
+
+### 陈德光
+
+| <div style="width: 70px">项目</div> | 内容                   |
+| ----------------------------------- | ---------------------- |
+| 学历/职称                           | 博士 / 讲师            |
+| 研究领域                            | 视觉问答、自然语言处理 |
+| 讲授课程                            | 本科生：人工智能新技术 |
+
+#### 教育背景
+
+- 2014.09—2018.06：北方民族大学计算机科学与工程学院，软件工程专业，学士（2016.09—2017.06 中南大学软件学院本科交流生）。
+- 2018.09—2021.06：北方民族大学计算机科学与工程学院，计算机技术专业，硕士。
+- 2022.09—2026.06：陕西师范大学人工智能与计算机学院，计算机科学与技术专业，博士。
+
+#### 工作经历
+
+- 2021.07—2022.06：四川信息职业技术学院软件学院，教师。
+- 2026.08—至今：西华师范大学计算机学院，教师。
+
+<details class="teacher-details">
+<summary>代表论文</summary>
+
+1. **Chen Deguang**, Chen Jianrui\*, Shao Zhongshi, et al. RCVQA: Visual Question Answering Model based on Reading Comprehension. Neural Networks, 2025.
+2. **Chen Deguang**, Chen Jianrui\*, Yang Luheng, et al. Mix-Tower: Light Visual Question Answering Framework Based on Exclusive Self-Attention Mechanism. Neurocomputing, 2024.
+3. **Chen Deguang**, Chen Jianrui\*, Fang Chaowei, et al. Complex Visual Question Answering Based on Uniform Form and Content. Applied Intelligence, 2024.
+
+</details>
+
+### 杨金玉
+
+| <div style="width: 70px">项目</div> | 内容                     |
+| ----------------------------------- | ------------------------ |
+| 学历/职称                           | 博士 / 讲师              |
+| 研究领域                            | 计算机视觉、遥感图像处理 |
+| 讲授课程                            | 本科生：计算思维         |
+
+#### 教育背景
+
+- 2012.09—2016.06：西华大学计算机科学与技术学院，软件工程专业，学士。
+- 2016.09—2019.06：西华大学计算机科学与技术学院，软件工程专业，硕士。
+- 2019.09—2025.09：西南交通大学计算机学院，软件工程专业，博士。
+
+<details class="teacher-details">
+<summary>代表论文</summary>
+
+1. **Jin-Yu Yang**, Heng-Chao Li, Jing-Hua Yang, et al. Multifrequency graph convolutional network with cross-modality mutual enhancement for multisource remote sensing data classification. IEEE Transactions on Geoscience and Remote Sensing, 2024.
+2. **Jin-Yu Yang**, Heng-Chao Li, Xin-Ru Feng, et al. Semisupervised graph U-Net with G-ConvLSTM for hyperspectral image classification. Expert Systems With Applications, 2026.
+3. **Jin-Yu Yang**, Jing-Hua Yang, Heng-Chao Li, et al. Tensorized high-order hypergraph convolutional network for hyperspectral image classification. IEEE Transactions on Geoscience and Remote Sensing, 2025.
+4. **Jin-Yu Yang**, Heng-Chao Li, Wen-Shuai Hu, et al. Adaptive cross-attention-driven spatial-spectral graph convolutional network for hyperspectral image classification. IEEE Geoscience and Remote Sensing Letters, 2022.
 
 </details>

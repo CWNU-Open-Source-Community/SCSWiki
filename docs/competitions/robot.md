@@ -11,6 +11,10 @@ maintainers:
 sources: []
 ---
 
+<ContentMeta />
+
 # 机器人竞赛
 
 正在编写中
+
+可先前往[活动与竞赛中心](/events/)浏览和筛选相关学科竞赛目录。

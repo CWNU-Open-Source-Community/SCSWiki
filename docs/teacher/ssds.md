@@ -9,15 +9,15 @@ status: active
 maintainers:
   - SCSWiki 维护组
 sources:
-  - name: 计算机学院官网
-    url: https://jsj.cwnu.edu.cn/
+  - name: 计算机学院官网 · 硕士导师
+    url: https://jsj.cwnu.edu.cn/szdw/ssds.htm
 ---
 
 <ContentMeta />
 
 # 硕士生导师
 
-本页根据待整理名单和已整理的教师公开简介进行汇总，便于同学快速查看硕士生导师的研究方向和公开资料。导师资格、招生方向和当年招生名额每年可能调整，最终请以学院和研究生院当年发布的正式通知为准。
+本页根据计算机学院官网“硕士导师”栏目公开名单与教师简介整理，便于同学快速查看硕士生导师的研究方向和公开资料。导师资格、招生方向和当年招生名额每年可能调整，最终请以学院和研究生院当年发布的正式通知为准。
 
 > 本页不展示邮箱、电话、通讯地址等个人联系方式。需要联系导师时，请以学院或学校官网公开页面为准。
 
@@ -27,17 +27,17 @@ sources:
   <div class="teacher-overview-card">
     <span class="teacher-card-kicker">01</span>
     <strong>名单总数</strong>
-    <span>当前待整理名单共 19 位。</span>
+    <span>官网公开硕士生导师共 19 位。</span>
   </div>
   <div class="teacher-overview-card">
     <span class="teacher-card-kicker">02</span>
     <strong>教研室导师</strong>
-    <span>15 位已关联到教研室教师简介。</span>
+    <span>14 位已关联到教研室教师简介。</span>
   </div>
   <div class="teacher-overview-card">
     <span class="teacher-card-kicker">03</span>
     <strong>其他导师</strong>
-    <span>4 位不归入当前三类教研室，单独整理。</span>
+    <span>5 位未归入当前三类教研室，单独整理。</span>
   </div>
 </div>
 
@@ -99,11 +99,6 @@ sources:
     <strong>徐黎明（主任）</strong>
     <span>研究方向：图像处理与模式识别、多模态图像理解</span>
   </a>
-  <a class="teacher-card is-ready" href="/teacher/jys#杨韬">
-    <span class="teacher-card-kicker">网络空间安全教研室</span>
-    <strong>杨韬</strong>
-    <span>研究方向：网络空间安全、人工免疫、深度学习</span>
-  </a>
   <a class="teacher-card is-ready" href="/teacher/jys#袁崇鑫">
     <span class="teacher-card-kicker">计算机科学与技术教研室</span>
     <strong>袁崇鑫</strong>
@@ -123,9 +118,14 @@ sources:
 
 ## 其他硕士生导师
 
-以下 4 位导师未归入当前教研室页面中的三类教研室，单独整理为“其他硕士生导师”。后续如果学院官网有更明确的组织归属，可再调整到相应分组。
+以下 5 位导师未归入当前教研室页面中的三类教研室，单独整理为“其他硕士生导师”。后续如果学院官网有更明确的组织归属，可再调整到相应分组。
 
 <div class="teacher-grid">
+  <a class="teacher-card is-ready" href="#杨韬">
+    <span class="teacher-card-kicker">其他硕士生导师</span>
+    <strong>杨韬</strong>
+    <span>研究方向：网络空间安全、人工免疫、深度学习</span>
+  </a>
   <a class="teacher-card is-ready" href="#陈亚军">
     <span class="teacher-card-kicker">其他硕士生导师</span>
     <strong>陈亚军</strong>
@@ -147,6 +147,51 @@ sources:
     <span>研究方向：管理信息系统、基于网络的计算机应用</span>
   </a>
 </div>
+
+### 杨韬
+
+| <div style="width: 70px">项目</div> | 内容                                                                                                 |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| 学历/职称                           | 博士 / 教授                                                                                          |
+| 公开头衔                            | 西华师范大学计算机学院硕士生导师、西华师范大学教务处副处长                                           |
+| 研究领域                            | 网络空间安全、人工免疫、深度学习                                                                     |
+| 讲授课程                            | 本科生：大学计算机基础、现代教育技术、多媒体课件设计；研究生：人工神经网络、深度学习、计算机网络安全 |
+
+#### 教育背景
+
+- 2001.09—2005.06：西南师范大学计算机学院，计算机科学与技术，学士。
+- 2007.09—2010.10：西华师范大学教育技术学院，教育技术学，硕士研究生。
+- 2012.09—2018.06：四川大学计算机学院，计算机科学与技术，博士研究生。
+- 2021.11—2022.11：英国伯明翰大学，国家公派访问学者。
+
+#### 工作经历
+
+- 2005—2023.11：西华师范大学教育信息技术中心，专职教师。
+- 2023.11—：西华师范大学计算机学院，副院长（官网个人页现标注西华师范大学教务处副处长）。
+
+<details class="teacher-details">
+<summary>个人荣誉与课题</summary>
+
+- 2015 年西华师范大学优秀教学秘书。
+- 2017 年、2021 年西华师范大学优秀教研室主任。
+- 2022 年西华师范大学优秀共产党员。
+- 基于威胁情报智能分析的物联网安全态势智能感知关键技术研究，四川省科技厅重点研发项目，主持。
+- 基于免疫理论的智能终端信息安全保护模型，四川省科技厅苗子工程重点项目，主持。
+- 基于免疫的网络安全态势动态感知模型，西华师范大学国家培养项目，主持。
+
+</details>
+
+<details class="teacher-details">
+<summary>代表论文与专利</summary>
+
+1. Chen Q, Liu Y, **Yang T**\*, et al. SBGE-A: A self-boundary modeling and gene evolution-based anomaly detection approach for IIoT. Applied Soft Computing, 2026.
+2. Wang J X, **Yang T**\*, Chen W, et al. Federated learning with self-updating server parameters for smart home intrusion detection in Non-IID environments. Expert Systems with Applications, 2025.
+3. Yang T, Lu Y\*, Deng H, et al. A hybrid multimodal neural network-based anomaly detection model for UAVs. IEEE Transactions on Aerospace and Electronic Systems, 2025.
+4. Yang T, Chen J\*, Deng H, et al. A Lightweight Intrusion Detection Algorithm for IoT Based on Data Purification and a Separable Convolution Improved CNN. Knowledge-Based Systems, 2024.
+5. Yang T, Chen W, Li T. An antigen space density based real-value negative selection algorithm. Applied Soft Computing, 2017.
+6. 发明专利：一种基于子空间相似度的 KNN 算法的异常检测方法；面向物联网设备的基于可分卷积的轻量级入侵检测方法。
+
+</details>
 
 ### 陈亚军
 
