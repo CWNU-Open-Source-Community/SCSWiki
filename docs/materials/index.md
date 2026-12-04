@@ -42,6 +42,7 @@ sources: []
 | [单片机原理及应用](/materials/microcontroller)     | 笔记 / 实验 / 试题    | 活跃 |
 | [习近平新时代中国特色社会主义思想](/materials/xjp) | 知识点笔记 / 试题资料 | 活跃 |
 | [形势与政策](/materials/situation-and-policy)      | 试题资料              | 活跃 |
+| [算法分析与设计](/materials/algorithm-design)      | 试题资料              | 活跃 |
 
 ## 贡献方式
 

@@ -1155,4 +1155,46 @@ export const courseMaterials = {
       },
     ],
   },
+  'algorithm-design': {
+    title: '算法分析与设计',
+    directory: '/materials/algorithm-design/',
+    categories: [
+      {
+        title: '知识点笔记',
+        description: '章节知识点、复习提纲和概念梳理。',
+        resources: [],
+      },
+      {
+        title: '实验资料',
+        description: '实验答案、实验环境、实验报告参考结构和调试记录。',
+        resources: [],
+      },
+      {
+        title: '试题资料',
+        description: '试卷、练习题和对应答案放在同一个资料组中。',
+        resources: [
+          {
+            title: '2022 级算法分析与设计期末考试试卷',
+            description:
+              '2022 级算法分析与设计期末考试试卷及参考答案解析（共 25 题，满分 100 分，同学整理）。',
+            status: '已核验',
+            files: [
+              {
+                title: '2022 级算法分析与设计期末考试试卷',
+                href: '/materials/algorithm-design/final-exam-2022-cohort.pdf',
+                format: 'PDF',
+                role: '试卷',
+              },
+              {
+                title: '2022 级算法分析与设计期末考试参考答案与解析',
+                href: '/materials/algorithm-design/final-exam-2022-cohort-answer.pdf',
+                format: 'PDF',
+                role: '答案',
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
 } satisfies Record<string, CourseMaterials>;
