@@ -25,24 +25,25 @@ sources: []
 
 ## 课程资料
 
-| 课程                                               | 已整理分类            | 状态 |
-| -------------------------------------------------- | --------------------- | ---- |
-| [计算机组成原理](/materials/computer-organization) | 实验资料 / 试题资料   | 活跃 |
-| [计算机网络原理](/materials/computer-network)      | 知识点笔记 / 试题资料 | 活跃 |
-| [数据库原理](/materials/database-theory)           | 试题资料              | 活跃 |
-| [离散数学](/materials/discrete-mathematics)        | 试题资料              | 活跃 |
-| [计算机操作系统](/materials/computer-os)           | 知识点笔记            | 活跃 |
-| [高等数学](/materials/advanced-math)               | 知识点笔记 / 试题资料 | 活跃 |
-| [C语言程序设计](/materials/c)                      | 实验资料 / 试题资料   | 活跃 |
-| [软件过程项目管理](/materials/software)            | 知识点笔记            | 活跃 |
-| [大学物理](/materials/physics)                     | 试题资料              | 活跃 |
-| [线性代数](/materials/linear-algebra)              | 试题资料              | 活跃 |
-| [Web前端程序设计](/materials/web-frontend)         | 实验资料              | 活跃 |
-| [Java Web应用开发](/materials/javaweb)             | 知识点笔记 / 试题资料 | 活跃 |
-| [单片机原理及应用](/materials/microcontroller)     | 笔记 / 实验 / 试题    | 活跃 |
-| [习近平新时代中国特色社会主义思想](/materials/xjp) | 知识点笔记 / 试题资料 | 活跃 |
-| [形势与政策](/materials/situation-and-policy)      | 试题资料              | 活跃 |
-| [算法分析与设计](/materials/algorithm-design)      | 试题资料              | 活跃 |
+| 课程                                                      | 已整理分类            | 状态 |
+| --------------------------------------------------------- | --------------------- | ---- |
+| [计算机组成原理](/materials/computer-organization)        | 实验资料 / 试题资料   | 活跃 |
+| [计算机网络原理](/materials/computer-network)             | 知识点笔记 / 试题资料 | 活跃 |
+| [数据库原理](/materials/database-theory)                  | 试题资料              | 活跃 |
+| [离散数学](/materials/discrete-mathematics)               | 试题资料              | 活跃 |
+| [计算机操作系统](/materials/computer-os)                  | 知识点笔记            | 活跃 |
+| [高等数学](/materials/advanced-math)                      | 知识点笔记 / 试题资料 | 活跃 |
+| [C语言程序设计](/materials/c)                             | 实验资料 / 试题资料   | 活跃 |
+| [软件过程项目管理](/materials/software)                   | 知识点笔记            | 活跃 |
+| [大学物理](/materials/physics)                            | 试题资料              | 活跃 |
+| [线性代数](/materials/linear-algebra)                     | 试题资料              | 活跃 |
+| [Web前端程序设计](/materials/web-frontend)                | 实验资料              | 活跃 |
+| [Java Web应用开发](/materials/javaweb)                    | 知识点笔记 / 试题资料 | 活跃 |
+| [单片机原理及应用](/materials/microcontroller)            | 笔记 / 实验 / 试题    | 活跃 |
+| [习近平新时代中国特色社会主义思想](/materials/xjp)        | 知识点笔记 / 试题资料 | 活跃 |
+| [形势与政策](/materials/situation-and-policy)             | 试题资料              | 活跃 |
+| [算法分析与设计](/materials/algorithm-design)             | 试题资料              | 活跃 |
+| [概率论与数理统计](/materials/probability-and-statistics) | 试题资料              | 活跃 |
 
 ## 贡献方式
 

@@ -1193,6 +1193,192 @@ export const courseMaterials = {
               },
             ],
           },
+          {
+            title: '算法分析在线测试（期末复习练习卷）',
+            description:
+              '算法分析与设计期末复习在线测试卷（共 24 题，满分 100 分）及配套参考答案与解析。',
+            status: '已核验',
+            files: [
+              {
+                title: '算法分析在线测试（期末复习练习卷）',
+                href: '/materials/algorithm-design/online-test-review-exam.pdf',
+                format: 'PDF',
+                role: '试卷',
+              },
+              {
+                title: '算法分析在线测试参考答案与解析',
+                href: '/materials/algorithm-design/online-test-review-exam-answer.pdf',
+                format: 'PDF',
+                role: '答案',
+              },
+            ],
+          },
+          {
+            title: '算法分析练习试卷 1—3（含参考答案）',
+            description:
+              '三套算法分析与设计综合练习试卷，每份文末均附参考答案与代码解析（试卷 3 与 2022 级期末试卷同题，为合订练习版）。',
+            status: '已核验',
+            files: [
+              {
+                title: '算法分析试卷 1（含圆排列问题与 C++17 参考程序）',
+                href: '/materials/algorithm-design/practice-exam-01.pdf',
+                format: 'PDF',
+                role: '试卷与答案',
+              },
+              {
+                title: '算法分析试卷 2（含最短路径、背包与快排解析）',
+                href: '/materials/algorithm-design/practice-exam-02.pdf',
+                format: 'PDF',
+                role: '试卷与答案',
+              },
+              {
+                title: '算法分析试卷 3（含参考答案）',
+                href: '/materials/algorithm-design/practice-exam-03.pdf',
+                format: 'PDF',
+                role: '试卷与答案',
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  'probability-and-statistics': {
+    title: '概率论与数理统计',
+    directory: '/materials/probability-and-statistics/',
+    categories: [
+      {
+        title: '知识点笔记',
+        description: '章节知识点、复习提纲和概念梳理。',
+        resources: [],
+      },
+      {
+        title: '实验资料',
+        description: '实验答案、实验环境、实验报告参考结构和调试记录。',
+        resources: [],
+      },
+      {
+        title: '试题资料',
+        description: '试卷、练习题和对应答案放在同一个资料组中。',
+        resources: [
+          {
+            title: '第一章 随机事件与概率（章节练习与参考答案）',
+            description: '概率论与数理统计（理工 A 类）第 1 章共 3 节练习题，每份文末附参考答案。',
+            status: '已核验',
+            files: [
+              {
+                title: '1-1 随机事件及概率',
+                href: '/materials/probability-and-statistics/chapter-01-01-random-events-probability.pdf',
+                format: 'PDF',
+                role: '练习与答案',
+              },
+              {
+                title: '1-2 古典概率、条件概率与乘法公式',
+                href: '/materials/probability-and-statistics/chapter-01-02-classical-conditional-probability.pdf',
+                format: 'PDF',
+                role: '练习与答案',
+              },
+              {
+                title: '1-3 全概率公式与贝叶斯公式、独立性',
+                href: '/materials/probability-and-statistics/chapter-01-03-total-probability-bayes-independence.pdf',
+                format: 'PDF',
+                role: '练习与答案',
+              },
+            ],
+          },
+          {
+            title: '第二章 随机变量及其分布（章节练习与参考答案）',
+            description: '概率论与数理统计（理工 A 类）第 2 章共 4 节练习题，每份文末附参考答案。',
+            status: '已核验',
+            files: [
+              {
+                title: '2-1 离散型随机变量及其常见的概率分布',
+                href: '/materials/probability-and-statistics/chapter-02-01-discrete-random-variables.pdf',
+                format: 'PDF',
+                role: '练习与答案',
+              },
+              {
+                title: '2-2 随机变量的分布函数',
+                href: '/materials/probability-and-statistics/chapter-02-02-distribution-functions.pdf',
+                format: 'PDF',
+                role: '练习与答案',
+              },
+              {
+                title: '2-3 常用连续型随机变量及其分布',
+                href: '/materials/probability-and-statistics/chapter-02-03-continuous-random-variables.pdf',
+                format: 'PDF',
+                role: '练习与答案',
+              },
+              {
+                title: '2-4 随机变量函数的分布',
+                href: '/materials/probability-and-statistics/chapter-02-04-functions-of-random-variables.pdf',
+                format: 'PDF',
+                role: '练习与答案',
+              },
+            ],
+          },
+          {
+            title: '第三章 多维随机变量及其分布（章节练习与参考答案）',
+            description: '概率论与数理统计（理工 A 类）第 3 章共 5 节练习题，每份文末附参考答案。',
+            status: '已核验',
+            files: [
+              {
+                title: '3-1 二维随机变量及其分布',
+                href: '/materials/probability-and-statistics/chapter-03-01-2d-random-variables.pdf',
+                format: 'PDF',
+                role: '练习与答案',
+              },
+              {
+                title: '3-2 边缘分布',
+                href: '/materials/probability-and-statistics/chapter-03-02-marginal-distributions.pdf',
+                format: 'PDF',
+                role: '练习与答案',
+              },
+              {
+                title: '3-3 条件分布',
+                href: '/materials/probability-and-statistics/chapter-03-03-conditional-distributions.pdf',
+                format: 'PDF',
+                role: '练习与答案',
+              },
+              {
+                title: '3-4 相互独立的随机变量',
+                href: '/materials/probability-and-statistics/chapter-03-04-independent-random-variables.pdf',
+                format: 'PDF',
+                role: '练习与答案',
+              },
+              {
+                title: '3-5 两个随机变量函数的分布',
+                href: '/materials/probability-and-statistics/chapter-03-05-functions-of-two-random-variables.pdf',
+                format: 'PDF',
+                role: '练习与答案',
+              },
+            ],
+          },
+          {
+            title: '第四章 随机变量的数字特征（章节练习与参考答案）',
+            description: '概率论与数理统计（理工 A 类）第 4 章共 3 节练习题，每份文末附参考答案。',
+            status: '已核验',
+            files: [
+              {
+                title: '4-1 数学期望',
+                href: '/materials/probability-and-statistics/chapter-04-01-mathematical-expectation.pdf',
+                format: 'PDF',
+                role: '练习与答案',
+              },
+              {
+                title: '4-2 方差',
+                href: '/materials/probability-and-statistics/chapter-04-02-variance.pdf',
+                format: 'PDF',
+                role: '练习与答案',
+              },
+              {
+                title: '4-3 协方差与相关系数',
+                href: '/materials/probability-and-statistics/chapter-04-03-covariance-correlation.pdf',
+                format: 'PDF',
+                role: '练习与答案',
+              },
+            ],
+          },
         ],
       },
     ],

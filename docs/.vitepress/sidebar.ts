@@ -154,6 +154,7 @@ export const sidebar: DefaultTheme.Sidebar = {
         { text: '习近平新时代中国特色社会主义思想', link: '/materials/xjp' },
         { text: '形势与政策', link: '/materials/situation-and-policy' },
         { text: '算法分析与设计', link: '/materials/algorithm-design' },
+        { text: '概率论与数理统计', link: '/materials/probability-and-statistics' },
       ],
     },
   ],
