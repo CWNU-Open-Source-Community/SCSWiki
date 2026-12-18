@@ -461,6 +461,26 @@ export const courseMaterials = {
               },
             ],
           },
+          {
+            title: '2025级实训报告',
+            description:
+              '报告记录了学生成绩管理系统和贪吃蛇的开发过程。源码包另含窗口版贪吃蛇和五子棋。学生管理系统使用预设口令，仅供本地练习。',
+            status: '已授权公开',
+            files: [
+              {
+                title: 'C语言程序设计 2025级实训报告',
+                href: '/materials/c/programming-practicum-report-2025-cohort.pdf',
+                format: 'PDF',
+                role: '实训报告',
+              },
+              {
+                title: '学生成绩管理系统、贪吃蛇与五子棋源码',
+                href: '/materials/c/programming-practicum-sources-2025-cohort.zip',
+                format: 'ZIP',
+                role: '项目源码',
+              },
+            ],
+          },
         ],
       },
       {
@@ -843,6 +863,26 @@ export const courseMaterials = {
                 href: '/materials/web-frontend/web-frontend-practicum-report-template-2026.pdf',
                 format: 'PDF',
                 role: '实训报告模板',
+              },
+            ],
+          },
+          {
+            title: '2025级实训报告',
+            description:
+              '报告包括 5 项个人练习和小组网站项目。源码包包含个人练习和作品导航页，解压后打开“实训网页跳转功能实现”目录下的 index.html 即可浏览。',
+            status: '已授权公开',
+            files: [
+              {
+                title: 'Web前端程序设计 2025级实训报告',
+                href: '/materials/web-frontend/web-frontend-practicum-report-2025-cohort.pdf',
+                format: 'PDF',
+                role: '实训报告',
+              },
+              {
+                title: '网页布局、飘雪、计算器、时钟与倒计时源码',
+                href: '/materials/web-frontend/web-frontend-exercises-2025-cohort.zip',
+                format: 'ZIP',
+                role: '个人练习源码',
               },
             ],
           },
