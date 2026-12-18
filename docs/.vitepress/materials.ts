@@ -869,7 +869,7 @@ export const courseMaterials = {
           {
             title: '2025级实训报告',
             description:
-              '报告包括 5 项个人练习和小组网站项目。源码包包含个人练习和作品导航页，解压后打开“实训网页跳转功能实现”目录下的 index.html 即可浏览。',
+              '报告包括 5 项个人练习和仿白宫网站小组项目。解压后，个人练习从“实训网页跳转功能实现”目录下的 index.html 进入，仿白宫网站从项目根目录的 index.html 进入。',
             status: '已授权公开',
             files: [
               {
@@ -883,6 +883,12 @@ export const courseMaterials = {
                 href: '/materials/web-frontend/web-frontend-exercises-2025-cohort.zip',
                 format: 'ZIP',
                 role: '个人练习源码',
+              },
+              {
+                title: '仿白宫网站（The White House）源码',
+                href: '/materials/web-frontend/web-frontend-white-house-project-2025-cohort.zip',
+                format: 'ZIP',
+                role: '小组项目源码',
               },
             ],
           },
