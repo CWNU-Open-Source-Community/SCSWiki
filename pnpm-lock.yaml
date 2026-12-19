@@ -14,6 +14,9 @@ importers:
       markdown-it:
         specifier: ^14.3.0
         version: 14.3.0
+      minisearch:
+        specifier: 7.2.0
+        version: 7.2.0
       three:
         specifier: 0.185.1
         version: 0.185.1
@@ -24,6 +27,9 @@ importers:
         specifier: ^3.5.22
         version: 3.5.38(typescript@5.9.3)
     devDependencies:
+      '@types/markdown-it':
+        specifier: 14.1.2
+        version: 14.1.2
       '@types/node':
         specifier: ^22.18.6
         version: 22.20.0

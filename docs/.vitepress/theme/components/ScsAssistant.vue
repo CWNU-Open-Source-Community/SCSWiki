@@ -3,6 +3,8 @@ import { inBrowser } from 'vitepress';
 import { nextTick, ref } from 'vue';
 import MarkdownIt from 'markdown-it';
 
+defineProps<{ target: HTMLElement | null }>();
+
 type AssistantSource = {
   title: string;
   url: string;
@@ -258,20 +260,22 @@ async function scrollToBottom() {
 
 <template>
   <div v-if="isEnabled" class="scs-assistant">
-    <button
-      class="scs-assistant__toggle"
-      type="button"
-      aria-label="打开 SCSWiki 智能助手"
-      title="SCSWiki 智能助手"
-      :aria-expanded="isOpen"
-      @click="toggleAssistant"
-    >
-      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-        <path
-          d="M12 3a8 8 0 0 0-8 8v3.8L2.6 18A1 1 0 0 0 4 19.3l3.1-1.5A8 8 0 1 0 12 3Zm0 2a6 6 0 1 1-3.9 10.6l-.5-.4-1.8.9.8-1.9-.3-.5A6 6 0 0 1 12 5Zm-3 5.8a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4Zm6 0a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4Zm-3 0a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4Z"
-        />
-      </svg>
-    </button>
+    <Teleport :to="target ?? 'body'" :disabled="!target">
+      <button
+        class="scs-assistant__toggle"
+        type="button"
+        aria-label="打开 SCSWiki 智能助手"
+        title="SCSWiki 智能助手"
+        :aria-expanded="isOpen"
+        @click="toggleAssistant"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path
+            d="M12 3a8 8 0 0 0-8 8v3.8L2.6 18A1 1 0 0 0 4 19.3l3.1-1.5A8 8 0 1 0 12 3Zm0 2a6 6 0 1 1-3.9 10.6l-.5-.4-1.8.9.8-1.9-.3-.5A6 6 0 0 1 12 5Zm-3 5.8a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4Zm6 0a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4Zm-3 0a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4Z"
+          />
+        </svg>
+      </button>
+    </Teleport>
 
     <Transition name="scs-assistant-panel">
       <section

@@ -1,292 +1,330 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { withBase } from 'vitepress';
-import { siteSections } from '../../site-map';
+import { siteSections, shortcuts } from '../../site-map';
+import { allSections } from '../home/catalog';
+import { mountKlein, type Tone } from '../home/klein';
+import { playIntro } from '../home/channel';
+import HomeIcons from '../home/HomeIcons.vue';
+import HomeBrowse from '../home/HomeBrowse.vue';
+import HomeSearch from '../home/HomeSearch.vue';
+import SelectionMarker from '../home/SelectionMarker.vue';
+import '../home/home.css';
 
-type Contributor = {
-  avatar_url: string;
-  contributions?: number;
-  html_url: string;
-  login: string;
-};
+const page = ref<HTMLElement>();
+const assistantTarget = inject('scsAssistantTarget', ref<HTMLElement | null>(null));
+const canvas = ref<HTMLCanvasElement>();
+const toggle = ref<HTMLButtonElement>();
+const reset = ref<HTMLButtonElement>();
+const menuButton = ref<HTMLButtonElement>();
+const colors = { silver: '银灰', graphite: '石墨', lilac: '雾紫' };
+const tone = ref<Tone>('silver');
+const hash = ref('');
+const menuOpen = ref(false);
+const searchOpen = ref(false);
+const section = computed(() => allSections.find((item) => item.id === hash.value.split('/')[0]));
+const courseId = computed(() => hash.value.split('/')[1]);
+const atHome = computed(() => !section.value && !searchOpen.value);
+let surface: ReturnType<typeof mountKlein>;
+let stopIntro: ReturnType<typeof playIntro>;
+let origin: HTMLElement | null = null;
 
-type HomeLink = {
-  description: string;
-  href: string;
-  title: string;
-};
+function setTone(key: Tone) {
+  if (tone.value === key) return;
+  tone.value = key;
+  surface?.setTone(key);
+}
+function intro(replay = false) {
+  stopIntro?.();
+  stopIntro = playIntro(page.value!, replay);
+}
 
-const repositoryUrl = 'https://github.com/CWNU-Open-Source-Community/SCSWiki';
-const contributorsUrl = `${repositoryUrl}/graphs/contributors`;
-const qqGroupNumber = '1036399266';
-const qqGroupUrl = 'https://qm.qq.com/q/GKen4KYYaC';
-const fallbackContributors: Contributor[] = [
-  {
-    avatar_url: 'https://github.com/pppolf.png?size=96',
-    html_url: 'https://github.com/pppolf',
-    login: 'pppolf',
-  },
-];
-
-const contributors = ref<Contributor[]>(fallbackContributors);
-const searchShortcut = ref('Ctrl K');
-
-const quickLinks: HomeLink[] = [
-  {
-    description: '报到准备、缴费资助与新生问答',
-    href: '/start/',
-    title: '新生报到指南',
-  },
-  {
-    description: '培养方案、选课制度与开课查询',
-    href: '/course/',
-    title: '培养方案与选课',
-  },
-  {
-    description: '课程笔记、实验参考与复习资料',
-    href: '/materials/',
-    title: '课程学习资料',
-  },
-  {
-    description: '开源活动、学科竞赛与实践入口',
-    href: '/events/',
-    title: '活动与竞赛中心',
-  },
-];
-
-const hotTopics = [
-  { href: '/start/', label: '2026 新生报到' },
-  { href: '/course/xk', label: '通识选课查询' },
-  { href: '/materials/', label: '课程复习资料' },
-  { href: '/services/', label: '办事指南' },
-];
-
-const trustItems = [
-  {
-    code: '01',
-    description: '涉及政策、流程、时间、人员、联系方式、课程规则等内容，不把学生经验写成正式规定。',
-    title: '高风险信息先核验',
-  },
-  {
-    code: '02',
-    description: '缺少可靠来源时，页面应保留为 needs-review 或模板状态，等待公开资料补齐。',
-    title: '待核验内容明确标记',
-  },
-  {
-    code: '03',
-    description: '不公开真实个人联系方式、学号、手机号、群号、内部系统链接或隐私信息。',
-    title: '隐私信息不进入页面',
-  },
-];
-
-const visibleContributors = computed(() => contributors.value.slice(0, 8));
-
-const openSearch = () => {
-  if (typeof document === 'undefined') {
+function syncHash() {
+  hash.value = location.hash.slice(1);
+  menuOpen.value = searchOpen.value = false;
+  window.scrollTo(0, 0);
+}
+function handleLink(event: MouseEvent) {
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  const link = (event.target as Element).closest('a');
+  if (!link || link.pathname !== location.pathname || link.origin !== location.origin) return;
+  // Selecting the current hash again does not emit hashchange.
+  if (menuOpen.value || searchOpen.value) syncHash();
+  if (!link.closest('.air-topics') || !link.offsetWidth)
+    nextTick(() => {
+      page.value
+        ?.querySelector<HTMLElement>(section.value ? '.air-return' : '.air-logo')
+        ?.focus({ preventScroll: true });
+    });
+}
+function closeOnLeave(event: FocusEvent) {
+  if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null))
+    menuOpen.value = false;
+}
+function toggleMenu() {
+  menuOpen.value = !menuOpen.value;
+  if (menuOpen.value)
+    nextTick(() => page.value?.querySelector<HTMLElement>('.air-topics a')?.focus());
+}
+function closeSearch() {
+  searchOpen.value = false;
+  nextTick(() => origin?.focus({ preventScroll: true }));
+}
+function toggleSearch() {
+  if (searchOpen.value) {
+    closeSearch();
     return;
   }
-
-  const searchButton = document.querySelector<HTMLElement>('.DocSearch-Button');
-  searchButton?.click();
-};
-
-onMounted(async () => {
-  if (typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
-    searchShortcut.value = '⌘ K';
-  }
-
-  try {
-    const response = await fetch(withBase('/contributors.json'));
-
-    if (!response.ok) {
-      return;
+  origin = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  menuOpen.value = false;
+  searchOpen.value = true;
+  window.scrollTo(0, 0);
+}
+function handleKey(event: KeyboardEvent) {
+  if (
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.keyCode === 229 ||
+    document.querySelector('.scs-intro[open]')
+  )
+    return;
+  if (event.key === 'Escape') {
+    if (menuOpen.value) {
+      menuOpen.value = false;
+      menuButton.value?.focus();
+    } else if (searchOpen.value) {
+      event.preventDefault();
+      closeSearch();
     }
-
-    const data = (await response.json()) as Contributor[];
-    if (Array.isArray(data) && data.length > 0) {
-      contributors.value = data.filter((item) => item.login && item.avatar_url && item.html_url);
-    }
-  } catch {
-    contributors.value = fallbackContributors;
+    return;
   }
+  if (event.target instanceof Element && event.target.closest('input,textarea,[contenteditable]'))
+    return;
+  if (
+    (event.key === '/' && !event.metaKey && !event.ctrlKey) ||
+    (event.key.toLowerCase() === 'k' && (event.metaKey || event.ctrlKey))
+  ) {
+    event.preventDefault();
+    toggleSearch();
+  }
+}
+
+watch(atHome, (value) => surface?.setActive(value), { flush: 'post' });
+onMounted(() => {
+  if (location.hash) syncHash();
+  surface = mountKlein(canvas.value!, toggle.value!, reset.value!);
+  surface?.setActive(atHome.value);
+  if (!location.hash) intro();
+  window.addEventListener('hashchange', syncHash);
+  window.addEventListener('keydown', handleKey);
+});
+onBeforeUnmount(() => {
+  stopIntro?.();
+  surface?.dispose();
+  window.removeEventListener('hashchange', syncHash);
+  window.removeEventListener('keydown', handleKey);
 });
 </script>
 
 <template>
-  <main class="scs-home">
-    <section class="scs-home-hero" aria-labelledby="home-title">
-      <div class="scs-home-hero__inner">
-        <div class="scs-hero-copy">
-          <div class="scs-kicker">
-            <span class="scs-kicker__dot" aria-hidden="true" />
-            <span>西华师范大学计算机学院 · 非官方学生知识库</span>
-          </div>
-          <h1 id="home-title">SCSWiki</h1>
-          <p class="scs-hero-lead">
-            面向计算机学院同学的开放知识库，系统整理入学报到、培养方案、课程资料、学科竞赛与校园办事指南。
-          </p>
-
-          <div class="scs-hero-search-wrap">
+  <div id="scs-air" :data-tone="tone" @click="handleLink">
+    <HomeIcons />
+    <div class="air-page" ref="page">
+      <header class="air-bar" :data-open="menuOpen || undefined" @focusout="closeOnLeave">
+        <div class="air-wrap air-line">
+          <a :href="withBase('/')" class="air-logo" aria-label="SCSWiki 首页">
+            <svg width="36" height="34" viewBox="0 0 44 40" aria-hidden="true" fill="none">
+              <defs>
+                <linearGradient
+                  id="air-band"
+                  x1="2"
+                  y1="32"
+                  x2="41"
+                  y2="7"
+                  gradientUnits="userSpaceOnUse"
+                >
+                  <stop stop-color="#141416" />
+                  <stop offset=".38" stop-color="#434449" />
+                  <stop offset=".57" stop-color="#151519" />
+                  <stop offset="1" stop-color="#18181b" />
+                </linearGradient>
+              </defs>
+              <path
+                stroke="url(#air-band)"
+                stroke-width="6.35"
+                d="M22 19.95C22.2 11 24.4 5 30.97 5a9.03 9.03 0 0 1 0 18.06C24.1 23.06 19.9 16.9 13 16.9A9.05 9.05 0 1 0 22 26"
+                transform="rotate(11 22 20)"
+              />
+              <path
+                stroke="#171719"
+                stroke-width="6.35"
+                d="M21.96 25.98c.02-1.08.02-2.23.02-3.28"
+                transform="rotate(11 22 20)"
+              />
+            </svg>
+            <span>SCSWiki</span>
+          </a>
+          <nav class="air-topics" id="air-topics" aria-label="知识库栏目">
+            <SelectionMarker :selected="section?.id" />
+            <a
+              v-for="item in siteSections"
+              :key="item.id"
+              :href="'#' + item.id"
+              :aria-current="section === item ? 'page' : undefined"
+              >{{ item.title }}</a
+            >
+          </nav>
+          <div class="air-actions">
+            <span class="air-assistant" ref="assistantTarget"></span>
             <button
-              class="scs-search-bar"
+              class="air-icon air-find"
               type="button"
-              aria-label="打开知识库站内搜索"
-              @click="openSearch"
+              aria-label="搜索"
+              aria-controls="air-lookup"
+              :aria-expanded="searchOpen"
+              @click="toggleSearch"
+            >
+              <svg class="line" aria-hidden="true"><use href="#air-search" /></svg>
+            </button>
+            <a
+              class="air-icon air-github"
+              aria-label="在 GitHub 上查看 SCSWiki"
+              href="https://github.com/CWNU-Open-Source-Community/SCSWiki"
+              target="_blank"
+              rel="noopener noreferrer"
             >
               <svg
-                class="scs-search-bar__icon"
+                width="19"
+                height="19"
                 viewBox="0 0 24 24"
+                fill="currentColor"
                 aria-hidden="true"
-                focusable="false"
               >
-                <circle cx="11" cy="11" r="7" />
-                <path d="m20 20-3.8-3.8" />
-              </svg>
-              <span class="scs-search-bar__placeholder">
-                搜索文档、课程、选课制度、新生报到或办事指南...
-              </span>
-              <kbd class="scs-search-bar__kbd">{{ searchShortcut }}</kbd>
-            </button>
-            <div class="scs-hot-topics" aria-label="热门专题">
-              <span class="scs-hot-topics__label">常见查询</span>
-              <a
-                v-for="topic in hotTopics"
-                :key="topic.href"
-                class="scs-hot-topics__chip"
-                :href="withBase(topic.href)"
-              >
-                {{ topic.label }}
-              </a>
-            </div>
-          </div>
-
-          <div class="scs-actions" aria-label="主要入口">
-            <a class="scs-button primary" :href="withBase('/start/')">从新生指南开始</a>
-            <a class="scs-button secondary" href="#site-map">浏览知识库目录</a>
-          </div>
-
-          <p class="scs-hero-support">
-            来源优先，政策与流程请以学校或学院正式通知为准。交流与反馈：
-            <a
-              class="scs-qq-group-link"
-              :href="qqGroupUrl"
-              :aria-label="`通过 QQ 加入交流群 ${qqGroupNumber}`"
-              title="点击通过 QQ 加入群"
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                 <path
-                  d="M21.395 15.035a40 40 0 0 0-.803-2.264l-1.079-2.695c.001-.032.014-.562.014-.836C19.526 4.632 17.351 0 12 0S4.474 4.632 4.474 9.241c0 .274.013.804.014.836l-1.08 2.695a39 39 0 0 0-.802 2.264c-1.021 3.283-.69 4.643-.438 4.673.54.065 2.103-2.472 2.103-2.472 0 1.469.756 3.387 2.394 4.771-.612.188-1.363.479-1.845.835-.434.32-.379.646-.301.778.343.578 5.883.369 7.482.189 1.6.18 7.14.389 7.483-.189.078-.132.132-.458-.301-.778-.483-.356-1.233-.646-1.846-.836 1.637-1.384 2.393-3.302 2.393-4.771 0 0 1.563 2.537 2.103 2.472.251-.03.581-1.39-.438-4.673"
+                  d="M12 .7a11.6 11.6 0 0 0-3.66 22.6c.58.1.79-.26.79-.56v-2.17c-3.23.7-3.91-1.37-3.91-1.37-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.7.08-.7 1.16.08 1.78 1.2 1.78 1.2 1.03 1.77 2.71 1.26 3.37.97.11-.75.4-1.26.73-1.55-2.58-.29-5.29-1.29-5.29-5.74 0-1.27.45-2.31 1.2-3.12-.12-.3-.52-1.48.12-3.08 0 0 .97-.31 3.19 1.19a11.15 11.15 0 0 1 5.8 0c2.22-1.5 3.19-1.19 3.19-1.19.64 1.6.24 2.78.12 3.08.75.81 1.2 1.85 1.2 3.12 0 4.46-2.72 5.44-5.3 5.73.42.36.79 1.06.79 2.14v3.19c0 .31.21.67.8.56A11.6 11.6 0 0 0 12 .7Z"
                 />
               </svg>
-              QQ群：{{ qqGroupNumber }}
             </a>
-          </p>
-        </div>
-
-        <aside class="scs-hero-panel" aria-label="常用入口">
-          <div class="scs-panel-head">
-            <div class="scs-panel-label">快速索引</div>
-            <span class="scs-panel-caption">高频文档</span>
-          </div>
-          <div class="scs-quick-list">
-            <a
-              v-for="item in quickLinks"
-              :key="item.href"
-              class="scs-quick-link"
-              :href="withBase(item.href)"
+            <button
+              class="air-icon air-menu"
+              type="button"
+              ref="menuButton"
+              :aria-label="menuOpen ? '关闭栏目' : '打开栏目'"
+              :aria-expanded="menuOpen"
+              @click="toggleMenu"
+              aria-controls="air-topics"
             >
-              <strong>{{ item.title }}</strong>
-              <span>{{ item.description }}</span>
-            </a>
+              <svg class="line" aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M3 9H21" />
+                <path d="M3 15H21" />
+              </svg>
+            </button>
           </div>
-          <a class="scs-panel-link" :href="withBase('/faq/content-correction')">
-            <span>反馈错误或过期内容</span>
-          </a>
-        </aside>
-      </div>
-    </section>
-
-    <section
-      id="site-map"
-      class="scs-section scs-section--site-map"
-      aria-labelledby="content-title"
-    >
-      <div class="scs-section-heading scs-section-heading--split">
-        <div>
-          <span>Directory · 知识库目录</span>
-          <h2 id="content-title">按主题查阅文档</h2>
         </div>
-        <p>全站内容按六大专题归档；也可以使用搜索框快速检索具体条目。</p>
-      </div>
-
-      <div class="scs-grid" aria-label="六类内容入口">
-        <article
-          v-for="section in siteSections"
-          :key="section.primaryHref"
-          class="scs-card"
-          :class="{ featured: section.index === '01' }"
-        >
-          <div class="scs-card-topline">
-            <span class="scs-card-index" aria-hidden="true">{{ section.index }}</span>
-            <span class="scs-card-count">{{ section.links.length }} 个子栏目</span>
-          </div>
-          <a class="scs-card-heading" :href="withBase(section.primaryHref)">
-            <strong>{{ section.title }}</strong>
-            <span class="scs-card-arrow" aria-hidden="true">→</span>
-          </a>
-          <p class="scs-card-description">{{ section.description }}</p>
-          <nav class="scs-card-links" :aria-label="`${section.title}子栏目`">
-            <a v-for="link in section.links" :key="link.href" :href="withBase(link.href)">
-              {{ link.title }}
-            </a>
+      </header>
+      <main>
+        <div class="air-home" v-show="atHome">
+          <section class="air-hero air-wrap" aria-label="SCSWiki">
+            <div class="air-pitch">
+              <h1 lang="en" aria-label="Hello, CWNU!">Hello,<span>CWNU!</span></h1>
+              <p>西华师范大学计算机学院学生知识库</p>
+              <button
+                class="air-launch"
+                type="button"
+                aria-controls="air-lookup"
+                aria-label="搜索知识库"
+                @click="toggleSearch"
+              >
+                <svg class="line" aria-hidden="true"><use href="#air-search" /></svg>
+                <span>搜索课程、资料和校园服务</span><kbd aria-hidden="true">/</kbd>
+              </button>
+            </div>
+            <figure class="air-art" aria-label="克莱因瓶">
+              <div class="air-plinth">
+                <canvas
+                  ref="canvas"
+                  tabindex="0"
+                  class="air-klein"
+                  role="img"
+                  aria-label="流动的粒子克莱因瓶。拖动或按方向键旋转，空格键暂停，Home 键复位。"
+                ></canvas>
+              </div>
+              <figcaption>
+                <div class="air-colors" role="group" aria-label="克莱因瓶配色">
+                  <SelectionMarker :selected="tone" ring />
+                  <button
+                    v-for="(name, key) in colors"
+                    :key="key"
+                    type="button"
+                    :data-shade="key"
+                    :aria-pressed="tone === key"
+                    :aria-label="name"
+                    @click="setTone(key)"
+                  ></button>
+                </div>
+                <div class="air-transport">
+                  <button
+                    type="button"
+                    ref="reset"
+                    class="air-icon air-reset"
+                    aria-label="恢复初始视角"
+                  >
+                    <svg class="line" aria-hidden="true"><use href="#air-restart" /></svg>
+                  </button>
+                  <button
+                    type="button"
+                    ref="toggle"
+                    class="air-icon air-play"
+                    data-playing="true"
+                    aria-label="暂停光点"
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="currentColor"
+                      width="20"
+                      height="20"
+                      aria-hidden="true"
+                    >
+                      <g class="air-pause-shape">
+                        <rect x="6" y="4.5" width="4.1" height="15" rx="1.6" />
+                        <rect x="13.9" y="4.5" width="4.1" height="15" rx="1.6" />
+                      </g>
+                      <path
+                        class="air-play-shape"
+                        d="M6.5 5.7a1.5 1.5 0 0 1 2.24-1.32l11.05 6.3a1.51 1.51 0 0 1 0 2.64l-11.05 6.3A1.5 1.5 0 0 1 6.5 18.3z"
+                      />
+                    </svg>
+                  </button>
+                </div>
+              </figcaption>
+            </figure>
+          </section>
+          <nav class="air-dock" aria-label="常用入口">
+            <div class="air-wrap air-shortcuts">
+              <a v-for="item in shortcuts" :key="item.icon" :href="withBase(item.href)">
+                <svg viewBox="0 0 32 32" aria-hidden="true">
+                  <use :href="'#air-' + item.icon" />
+                </svg>
+                <span>{{ item.title }}</span>
+              </a>
+            </div>
           </nav>
-        </article>
-      </div>
-    </section>
-
-    <section class="scs-section scs-section--trust" aria-labelledby="trust-title">
-      <div class="scs-section-heading">
-        <span>Trust Boundary · 收录与核验规范</span>
-        <h2 id="trust-title">把可信度写在每一页里</h2>
-      </div>
-
-      <div class="scs-trust-grid">
-        <div v-for="item in trustItems" :key="item.title" class="scs-trust-item">
-          <span class="scs-trust-code" aria-hidden="true">{{ item.code }}</span>
-          <strong>{{ item.title }}</strong>
-          <p>{{ item.description }}</p>
         </div>
-      </div>
-    </section>
-
-    <section class="scs-community-section" aria-label="开源维护">
-      <div class="scs-community-copy">
-        <span>Open Source · 开源共建</span>
-        <strong>由同学持续维护，也欢迎你一起修正与补充。</strong>
-        <p>
-          发现内容错误、来源缺失或页面过期时，可以通过仓库 Issue、Pull Request
-          或每页底部的编辑入口参与维护。
-        </p>
-      </div>
-      <div class="scs-github-strip" aria-label="GitHub 贡献者">
-        <span>Contributors</span>
-        <div class="scs-avatar-group">
-          <a
-            v-for="contributor in visibleContributors"
-            :key="contributor.login"
-            class="scs-avatar-link"
-            :href="contributor.html_url"
-            :aria-label="`${contributor.login} 的 GitHub 主页`"
-            :title="`${contributor.login}${contributor.contributions ? ` · ${contributor.contributions} commits` : ''}`"
-          >
-            <img :src="contributor.avatar_url" :alt="contributor.login" />
-          </a>
+        <HomeSearch v-if="searchOpen" @close="closeSearch" />
+        <HomeBrowse v-else-if="section" :key="hash" :section="section" :course-id="courseId" />
+      </main>
+      <footer class="air-footer" v-show="atHome">
+        <div class="air-wrap">
+          <span>由西华师大学生维护，非学校官方网站。</span>
+          <div>
+            <button type="button" @click="intro(true)">
+              <svg class="line" aria-hidden="true"><use href="#air-restart" /></svg>重播开场
+            </button>
+            <a :href="withBase('/faq/content-correction')">内容纠错</a>
+            <a href="#about">关于本站</a>
+          </div>
         </div>
-        <div class="scs-repo-actions">
-          <a class="scs-repo-link" :href="contributorsUrl">贡献者列表</a>
-          <a class="scs-repo-link subtle" :href="repositoryUrl">GitHub 仓库</a>
-        </div>
-      </div>
-    </section>
-  </main>
+      </footer>
+    </div>
+  </div>
 </template>

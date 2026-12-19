@@ -96,7 +96,6 @@ export default defineConfig({
       text: '在 GitHub 上编辑此页',
     },
     footer: {
-      message: '学生维护的非官方知识库。学校特定信息请以正式通知为准。',
       copyright: 'Code: MIT. Content: CC BY-SA 4.0.',
     },
   },

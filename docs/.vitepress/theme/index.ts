@@ -4,7 +4,6 @@ import { defineAsyncComponent } from 'vue';
 import AutoMergeTable from './components/AutoMergeTable.vue';
 import ContentMeta from './components/ContentMeta.vue';
 import ElectiveCourseTable from './components/ElectiveCourseTable.vue';
-import HomePage from './components/HomePage.vue';
 import EventCenter from './components/EventCenter.vue';
 import EventDetails from './components/EventDetails.vue';
 import MaterialResourceList from './components/MaterialResourceList.vue';
@@ -20,7 +19,10 @@ export default {
     app.component('AutoMergeTable', AutoMergeTable);
     app.component('ContentMeta', ContentMeta);
     app.component('ElectiveCourseTable', ElectiveCourseTable);
-    app.component('HomePage', HomePage);
+    app.component(
+      'HomePage',
+      defineAsyncComponent(() => import('./components/HomePage.vue')),
+    );
     app.component('EventCenter', EventCenter);
     app.component('EventDetails', EventDetails);
     app.component('MaterialResourceList', MaterialResourceList);

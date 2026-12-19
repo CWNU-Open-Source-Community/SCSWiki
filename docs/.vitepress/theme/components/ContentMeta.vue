@@ -61,9 +61,6 @@ const audience = computed(() => {
   const value = frontmatter.value.audience;
   return Array.isArray(value) && value.length > 0 ? value.join('、') : '所有读者';
 });
-
-const needsStatusWarning = computed(() => ['draft', 'needs-review'].includes(status.value));
-const isExperience = computed(() => contentType.value === 'experience');
 </script>
 
 <template>
@@ -96,27 +93,18 @@ const isExperience = computed(() => contentType.value === 'experience');
         </div>
       </dl>
     </div>
-    <div class="content-meta__sources">
+    <div v-if="sources.length" class="content-meta__sources">
       <span class="content-meta__label">参考来源</span>
-      <template v-if="sources.length > 0">
-        <a
-          v-for="source in sources"
-          :key="source.url"
-          class="content-meta__source"
-          :href="source.url"
-          target="_blank"
-          rel="noreferrer"
-        >
-          {{ source.name }}
-        </a>
-      </template>
-      <span v-else class="content-meta__empty">暂无公开来源，需补充核验</span>
-    </div>
-    <div v-if="isExperience || needsStatusWarning" class="content-meta__warning" role="note">
-      <p v-if="isExperience">本页属于学生经验整理，仅供学习参考，不应视为学校正式规定。</p>
-      <p v-if="needsStatusWarning">
-        本页处于{{ statusLabels[status] }}状态，内容尚未完成充分核验，请结合官方通知确认。
-      </p>
+      <a
+        v-for="source in sources"
+        :key="source.url"
+        class="content-meta__source"
+        :href="source.url"
+        target="_blank"
+        rel="noreferrer"
+      >
+        {{ source.name }}
+      </a>
     </div>
   </section>
 </template>

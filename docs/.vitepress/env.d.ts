@@ -14,3 +14,7 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+declare module '@localSearchIndex' {
+  const loaders: Record<string, () => Promise<{ default: string }>>;
+  export default loaders;
+}
