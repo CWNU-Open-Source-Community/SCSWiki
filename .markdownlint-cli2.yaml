@@ -13,6 +13,7 @@ config:
       - HomePage
       - EventCenter
       - EventDetails
+      - MaterialIndex
       - MaterialResourceList
       - PdfReader
       - ProgrammingLanguageNav

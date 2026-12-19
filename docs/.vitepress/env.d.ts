@@ -1,3 +1,9 @@
+declare module '*?url' {
+  const url: string;
+  export default url;
+}
+declare const __PDF_DEV_ROOT__: string;
+
 declare module '*.vue' {
   import type { DefineComponent } from 'vue';
 
@@ -8,6 +14,7 @@ declare module '*.vue' {
 declare module 'markdown-it-katex';
 
 interface ImportMetaEnv {
+  readonly DEV: boolean;
   readonly VITE_SCS_ASSISTANT_API_BASE?: string;
 }
 

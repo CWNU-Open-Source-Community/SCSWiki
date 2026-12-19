@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useData } from 'vitepress';
+import ReaderIcon from './ReaderIcon.vue';
 
 type Source = {
   name: string;
@@ -64,47 +65,46 @@ const audience = computed(() => {
 </script>
 
 <template>
-  <section class="content-meta" aria-label="内容可信度信息">
-    <div class="content-meta__header">
-      <div class="content-meta__badges">
-        <span class="content-meta__badge" :class="`is-type-${contentType}`">
-          {{ contentTypeLabels[contentType] ?? contentType }}
-        </span>
-        <span
-          class="content-meta__badge content-meta__badge--status"
-          :class="`is-status-${status}`"
-        >
-          <span class="content-meta__dot" aria-hidden="true" />
-          {{ statusLabels[status] ?? status }}
-        </span>
-      </div>
-      <dl class="content-meta__facts">
-        <div class="content-meta__fact">
+  <details class="content-meta" aria-label="内容可信度信息">
+    <summary>
+      <span>{{ contentTypeLabels[contentType] ?? contentType }}</span>
+      <span v-if="status !== 'active'" class="content-meta__notice">
+        {{ statusLabels[status] ?? status }}
+      </span>
+      <span v-if="sources.length">{{ sources.length }} 个来源</span>
+      <ReaderIcon name="next" />
+    </summary>
+    <div class="content-meta__body">
+      <dl>
+        <div>
           <dt>适用对象</dt>
           <dd>{{ audience }}</dd>
         </div>
-        <div class="content-meta__fact">
+        <div>
           <dt>维护者</dt>
           <dd>{{ maintainers }}</dd>
         </div>
-        <div class="content-meta__fact">
+        <div>
           <dt>更新于</dt>
           <dd>{{ formatDateTime(lastUpdated) }}</dd>
         </div>
+        <div>
+          <dt>内容状态</dt>
+          <dd>{{ statusLabels[status] ?? status }}</dd>
+        </div>
       </dl>
+      <div v-if="sources.length" class="content-meta__sources">
+        <a
+          v-for="source in sources"
+          :key="source.url"
+          class="content-meta__source"
+          :href="source.url"
+          target="_blank"
+          rel="noreferrer"
+        >
+          {{ source.name }}<ReaderIcon name="open" />
+        </a>
+      </div>
     </div>
-    <div v-if="sources.length" class="content-meta__sources">
-      <span class="content-meta__label">参考来源</span>
-      <a
-        v-for="source in sources"
-        :key="source.url"
-        class="content-meta__source"
-        :href="source.url"
-        target="_blank"
-        rel="noreferrer"
-      >
-        {{ source.name }}
-      </a>
-    </div>
-  </section>
+  </details>
 </template>

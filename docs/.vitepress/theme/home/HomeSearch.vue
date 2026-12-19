@@ -4,11 +4,14 @@ import { useData } from 'vitepress';
 import type MiniSearch from 'minisearch';
 import { searchCatalog, type Entry } from './catalog';
 import { shortcuts } from '../../site-map';
+import MaterialPreview from '../components/MaterialPreview.vue';
+import ReaderIcon from '../components/ReaderIcon.vue';
 import HomeRow from './HomeRow.vue';
 
 defineEmits<{ close: [] }>();
 const { localeIndex, site } = useData();
 const query = ref('');
+const preview = ref<Entry>();
 const input = ref<HTMLInputElement>();
 const results = ref<HTMLElement>();
 const index = shallowRef<MiniSearch<{ title: string; titles: string[] }>>();
@@ -53,7 +56,7 @@ const entries = computed<Entry[]>(() => {
 function navigate(event: KeyboardEvent) {
   if (event.isComposing || event.keyCode === 229 || event.altKey || event.metaKey || event.ctrlKey)
     return;
-  const rows = Array.from(results.value!.querySelectorAll('a'));
+  const rows = Array.from(results.value!.querySelectorAll<HTMLElement>('.air-row'));
   if (!rows.length) return;
   if (event.key === 'Enter' && event.target === input.value) {
     event.preventDefault();
@@ -96,7 +99,28 @@ function navigate(event: KeyboardEvent) {
         {{ index || failed ? '没有找到相关内容，试试课程简称或其他关键词。' : '正在搜索…' }}
       </p>
       <p v-if="failed" class="air-caption">全站索引暂时无法加载，仍可搜索课程和常用入口。</p>
-      <HomeRow v-for="entry in entries" :key="entry.href" :entry="entry" />
+      <template v-for="entry in entries" :key="entry.href">
+        <button
+          v-if="entry.format === 'PDF'"
+          type="button"
+          class="air-row air-search-pdf"
+          @click="preview = entry"
+        >
+          <ReaderIcon name="file" />
+          <span class="air-row-copy"
+            ><span class="air-row-title">{{ entry.title }}</span
+            ><span class="air-note">{{ entry.note }}</span></span
+          >
+          <span class="air-type">预览 PDF</span>
+        </button>
+        <HomeRow v-else :entry="entry" />
+      </template>
     </div>
+    <MaterialPreview
+      v-if="preview"
+      :file="{ ...preview, format: 'PDF' }"
+      modal
+      @close="preview = undefined"
+    />
   </section>
 </template>

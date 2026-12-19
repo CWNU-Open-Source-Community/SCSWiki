@@ -7,6 +7,7 @@ import { mountKlein, type Tone } from '../home/klein';
 import { playIntro } from '../home/channel';
 import HomeIcons from '../home/HomeIcons.vue';
 import HomeBrowse from '../home/HomeBrowse.vue';
+import HomeContributors from '../home/HomeContributors.vue';
 import HomeSearch from '../home/HomeSearch.vue';
 import SelectionMarker from '../home/SelectionMarker.vue';
 import '../home/home.css';
@@ -20,6 +21,7 @@ const menuButton = ref<HTMLButtonElement>();
 const colors = { silver: '银灰', graphite: '石墨', lilac: '雾紫' };
 const tone = ref<Tone>('silver');
 const hash = ref('');
+const hashReady = ref(false);
 const menuOpen = ref(false);
 const searchOpen = ref(false);
 const section = computed(() => allSections.find((item) => item.id === hash.value.split('/')[0]));
@@ -28,6 +30,7 @@ const atHome = computed(() => !section.value && !searchOpen.value);
 let surface: ReturnType<typeof mountKlein>;
 let stopIntro: ReturnType<typeof playIntro>;
 let origin: HTMLElement | null = null;
+let searchScroll = 0;
 
 function setTone(key: Tone) {
   if (tone.value === key) return;
@@ -50,6 +53,7 @@ function handleLink(event: MouseEvent) {
   if (!link || link.pathname !== location.pathname || link.origin !== location.origin) return;
   // Selecting the current hash again does not emit hashchange.
   if (menuOpen.value || searchOpen.value) syncHash();
+  if (link.matches('.air-return[href="#courses"]')) return;
   if (!link.closest('.air-topics') || !link.offsetWidth)
     nextTick(() => {
       page.value
@@ -68,7 +72,10 @@ function toggleMenu() {
 }
 function closeSearch() {
   searchOpen.value = false;
-  nextTick(() => origin?.focus({ preventScroll: true }));
+  nextTick(() => {
+    window.scrollTo(0, searchScroll);
+    origin?.focus({ preventScroll: true });
+  });
 }
 function toggleSearch() {
   if (searchOpen.value) {
@@ -76,6 +83,7 @@ function toggleSearch() {
     return;
   }
   origin = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  searchScroll = window.scrollY;
   menuOpen.value = false;
   searchOpen.value = true;
   window.scrollTo(0, 0);
@@ -85,7 +93,7 @@ function handleKey(event: KeyboardEvent) {
     event.defaultPrevented ||
     event.isComposing ||
     event.keyCode === 229 ||
-    document.querySelector('.scs-intro[open]')
+    document.querySelector('dialog[open]')
   )
     return;
   if (event.key === 'Escape') {
@@ -112,6 +120,7 @@ function handleKey(event: KeyboardEvent) {
 watch(atHome, (value) => surface?.setActive(value), { flush: 'post' });
 onMounted(() => {
   if (location.hash) syncHash();
+  hashReady.value = true;
   surface = mountKlein(canvas.value!, toggle.value!, reset.value!);
   surface?.setActive(atHome.value);
   if (!location.hash) intro();
@@ -133,35 +142,7 @@ onBeforeUnmount(() => {
       <header class="air-bar" :data-open="menuOpen || undefined" @focusout="closeOnLeave">
         <div class="air-wrap air-line">
           <a :href="withBase('/')" class="air-logo" aria-label="SCSWiki 首页">
-            <svg width="36" height="34" viewBox="0 0 44 40" aria-hidden="true" fill="none">
-              <defs>
-                <linearGradient
-                  id="air-band"
-                  x1="2"
-                  y1="32"
-                  x2="41"
-                  y2="7"
-                  gradientUnits="userSpaceOnUse"
-                >
-                  <stop stop-color="#141416" />
-                  <stop offset=".38" stop-color="#434449" />
-                  <stop offset=".57" stop-color="#151519" />
-                  <stop offset="1" stop-color="#18181b" />
-                </linearGradient>
-              </defs>
-              <path
-                stroke="url(#air-band)"
-                stroke-width="6.35"
-                d="M22 19.95C22.2 11 24.4 5 30.97 5a9.03 9.03 0 0 1 0 18.06C24.1 23.06 19.9 16.9 13 16.9A9.05 9.05 0 1 0 22 26"
-                transform="rotate(11 22 20)"
-              />
-              <path
-                stroke="#171719"
-                stroke-width="6.35"
-                d="M21.96 25.98c.02-1.08.02-2.23.02-3.28"
-                transform="rotate(11 22 20)"
-              />
-            </svg>
+            <img :src="withBase('/logo.svg')" width="36" height="34" alt="" />
             <span>SCSWiki</span>
           </a>
           <nav class="air-topics" id="air-topics" aria-label="知识库栏目">
@@ -309,9 +290,16 @@ onBeforeUnmount(() => {
               </a>
             </div>
           </nav>
+          <HomeContributors v-if="hashReady && !section" />
         </div>
         <HomeSearch v-if="searchOpen" @close="closeSearch" />
-        <HomeBrowse v-else-if="section" :key="hash" :section="section" :course-id="courseId" />
+        <HomeBrowse
+          v-if="section"
+          v-show="!searchOpen"
+          :key="section.id"
+          :section="section"
+          :course-id="courseId"
+        />
       </main>
       <footer class="air-footer" v-show="atHome">
         <div class="air-wrap">

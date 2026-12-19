@@ -1,0 +1,408 @@
+/* The static controls filter their background. The moving lens can also bend lettering. */
+:root {
+  --lens-round: var(--warp-round, blur(6px)) saturate(135%);
+  --lens-pill: var(--warp-pill, blur(9px)) saturate(132%);
+  --rim:
+    0 0 0 0.65px #30456d2b, 0 2px 3px #1720430f, 0 8px 16px -8px #14284938,
+    inset 0 1.8px 1px #fffffffa, inset 1.45px 0 1px #ffffffcf, inset -1.45px 0 1px #ffffff98,
+    inset 0 -1.7px 1px #ffffffef, inset 0 -3.5px 4px #4d617d29;
+  --spring: cubic-bezier(0.25, 1.45, 0.41, 1);
+}
+:where(
+  .air-launch,
+  .air-transport button,
+  .air-colors,
+  .air-actions button,
+  .shelf-filter,
+  .air-query,
+  .resource-tabs,
+  .events-tabs,
+  .events-view-switch,
+  .scs-back-to-top,
+  .scs-assistant__toggle,
+  .reader-head,
+  .reader-tools,
+  .paper-action,
+  .air-icon
+) {
+  --glass-shine:
+    radial-gradient(ellipse 50% 49% at var(--light-x, 25%) 0%, #fff, transparent),
+    radial-gradient(
+      ellipse 52% 45% at calc(100% - var(--light-x, 25%)) 105%,
+      #cadbfa70,
+      transparent
+    ),
+    linear-gradient(137deg, #ffffffac 5%, #e2e9f43d 33%, #d2ddee25 65%, #ffffff97);
+}
+:root:has(.glass-optics) {
+  --warp-round: url('#scs-lens-round');
+  --warp-pill: url('#scs-lens-pill');
+}
+#scs-air .material-reading {
+  top: 82px;
+}
+/* The optical surface sits ABOVE the labels. It is clear in the middle;
+   only its curved rim samples the lettering and colour chips as it passes. */
+#scs-air .air-topics {
+  isolation: isolate;
+}
+#scs-air .air-topics a[aria-current] {
+  font-weight: 580;
+}
+#scs-air .air-topics .liquid-lens {
+  --lip: max(-15px, -1.04cqw);
+}
+#scs-air .air-colors .liquid-lens {
+  height: 31px;
+  --liquid-filter: var(--warp-round);
+  --edge-shade: #313a5461;
+}
+#scs-air .air-page .liquid-lens[aria-hidden],
+.material-library .resource-tabs .liquid-lens,
+.events-page .liquid-lens {
+  pointer-events: none;
+  z-index: 1;
+  border-radius: 100px;
+  transform-origin: center;
+}
+.liquid-lens[data-moving] {
+  will-change: transform;
+}
+.liquid-lens[data-moving] ~ :is(button, a) {
+  transform: var(--lens-zoom, none);
+}
+.liquid-lens .liquid-glass,
+.liquid-lens::before {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0 var(--lip, 0px);
+  border-radius: inherit;
+}
+.liquid-lens::before {
+  background:
+    radial-gradient(ellipse 58% 38% at var(--light-x, 27%) 0%, #ffffffed, #fff0 98%),
+    radial-gradient(ellipse 48% 26% at 71% 100%, #bed2fc7a, #fff0),
+    linear-gradient(155deg, #ffffff63 0%, transparent 32% 62%, #ffffff70);
+  box-shadow:
+    0 1px 3px var(--edge-shade, #25345936),
+    inset 0 0 0 1px #ffffffdc,
+    inset 0 -2.5px 4px #586d8d25;
+  -webkit-backdrop-filter: brightness(1.06) saturate(130%);
+  backdrop-filter: brightness(1.06) saturate(130%);
+}
+/* Fade the bend with velocity. The lettering stays sharp at rest, including
+   on small screens where the labels extend into the curved ends. */
+.liquid-lens[data-moving] .liquid-glass {
+  z-index: -1;
+  opacity: calc(1.7 * max(var(--glide), -1 * var(--glide)));
+  backdrop-filter: var(--liquid-filter, var(--warp-pill, none));
+}
+/* Keep displaced strokes away from the top and bottom of the pill. */
+.air-sweep[data-moving] .liquid-glass {
+  mask-image: linear-gradient(transparent 18%, #000 36% 64%, transparent 82%);
+}
+.liquid-lens[data-moving]::before {
+  --light-x: calc(50% + 45% * var(--glide, 0));
+}
+#scs-air .air-groups,
+.material-library .material-shelf .resource-tabs,
+.events-page :is(.events-view-switch, .events-tabs) {
+  border-radius: 48px;
+  background: linear-gradient(175deg, #dfe3ecaa, #eff1f6ae 55%, #dce2edbb), #eceef3;
+  box-shadow:
+    inset 0 1.5px 3px #1629541c,
+    inset 0 0 0 0.6px #2937570f,
+    0 1px 0 #fff;
+}
+#scs-air .air-colors {
+  padding-inline: 6px;
+  isolation: isolate;
+}
+#scs-air .air-groups button,
+.material-library .resource-tabs button {
+  color: #4a4d56;
+  border-radius: 45px;
+}
+#scs-air .air-groups button[aria-pressed='true'],
+.material-library .resource-tabs button[aria-pressed='true'] {
+  font-weight: 620;
+  color: #15161b;
+}
+#scs-air .air-launch,
+#scs-air .shelf-filter,
+#scs-air .air-query input,
+#scs-air .air-colors {
+  background: var(--glass-shine), #e7eaf08a;
+  box-shadow: var(--rim);
+  color: #444954;
+  border-radius: 80px;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: var(--lens-pill);
+}
+#scs-air .air-query input {
+  color: var(--jet);
+}
+#scs-air .air-query > .line {
+  z-index: 1;
+}
+#scs-air .shelf-filter:focus-within {
+  outline: 2px solid #1465be;
+  outline-offset: 2px;
+}
+#scs-air .air-launch:hover {
+  background-color: #e2e6f0aa;
+  color: #16191e;
+}
+#scs-air .air-transport .air-icon::before {
+  width: 36px;
+  height: 36px;
+  background: var(--glass-shine), #e1e6ef8a;
+  box-shadow: var(--rim);
+  -webkit-backdrop-filter: blur(9px);
+  backdrop-filter: var(--lens-round);
+}
+#scs-air .air-transport .air-icon:hover::before {
+  background-color: #d9dfeabf;
+}
+#scs-air .guide-leads a:first-child,
+.scs-intro[open] button {
+  background:
+    radial-gradient(ellipse 63% 83% at var(--light-x, 20%) -12%, #ffffff4a, transparent),
+    linear-gradient(155deg, #ffffff24, transparent 54%, #ffffff12),
+    color-mix(in srgb, var(--tone, #303035) 38%, #11121a 62%);
+  box-shadow:
+    inset 0 1px 1px #ffffff8a,
+    inset 0 -1px 2px #0002,
+    0 0 0 0.7px #2022321a,
+    0 4px 10px -3px #10132c38;
+  -webkit-backdrop-filter: blur(9px);
+  backdrop-filter: var(--lens-pill);
+}
+.scs-intro[open] button {
+  background-color: #181920b8;
+}
+#scs-air .guide-leads a:first-child:hover {
+  opacity: 1;
+  filter: brightness(1.16);
+}
+/* Secondary actions only lift a lens on interaction, keeping dense toolbars legible. */
+#scs-air .air-actions :is(.air-icon, .scs-assistant__toggle),
+.reader :is(.reader-tools, .reader-head) :is(button, a),
+.material-library .paper-row .paper-action {
+  position: relative;
+  isolation: isolate;
+}
+#scs-air .air-actions :is(.air-icon, .scs-assistant__toggle)::before,
+.reader :is(.reader-tools, .reader-head) :is(button, a)::before,
+.material-library .paper-row .paper-action::before {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border-radius: 50px;
+  pointer-events: none;
+  z-index: -1;
+  opacity: 0;
+  scale: 0.84;
+  background: var(--glass-shine), #ffffff4a;
+  box-shadow: var(--rim);
+  transition:
+    opacity 0.21s,
+    scale 0.36s var(--spring);
+}
+#scs-air
+  .air-actions
+  :is(.air-icon, .scs-assistant__toggle):is(
+    :hover,
+    :active,
+    :focus-visible,
+    [aria-expanded='true']
+  )::before,
+.reader
+  :is(.reader-tools, .reader-head)
+  :is(button, a):not(:disabled):is(:hover, :active, :focus-visible)::before,
+.material-library .paper-row .paper-action:is(:hover, :active, :focus-visible)::before {
+  opacity: 1;
+  scale: 1;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: var(--lens-round);
+}
+.scs-floating-actions .scs-back-to-top,
+.scs-assistant > .scs-assistant__toggle {
+  background: var(--glass-shine), #ffffff85;
+  box-shadow: var(--rim);
+  border-color: transparent;
+  color: #1b2435;
+  -webkit-backdrop-filter: blur(9px);
+  backdrop-filter: var(--lens-round);
+}
+.dark .vp-doc .material-library .paper-action,
+.dark body:not(:has(#scs-air)) :is(.scs-assistant__toggle, .scs-back-to-top) {
+  --glass-shine:
+    radial-gradient(ellipse 55% 95% at var(--light-x, 22%) -15%, #ffffff2e, transparent 80%),
+    linear-gradient(135deg, #ffffff0d, #28283333);
+  --rim:
+    inset 0 1px 0.8px #ffffff50, inset 0 -1.5px 2px #ffffff1a, 0 0 0 0.6px #ffffff24,
+    0 4px 8px #0002;
+}
+.dark .vp-doc .material-library .material-shelf .resource-tabs,
+.dark .events-page :is(.events-tabs, .events-view-switch) {
+  background: #232328;
+  box-shadow:
+    inset 0 1px 2px #0004,
+    0 1px 0 #ffffff12;
+}
+.dark :is(.events-page, .vp-doc .material-library) .liquid-lens::before {
+  background:
+    radial-gradient(ellipse 65% 45% at var(--light-x, 27%) -9%, #ffffff54, transparent),
+    linear-gradient(155deg, #ffffff1a, transparent 62%, #818dae32), #ffffff18;
+  box-shadow:
+    0 1px 3px #070b185e,
+    inset 0 0 0 1px #ffffff42,
+    inset 0 -3px 4px #bacff02e;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.dark .vp-doc .material-library .resource-tabs button {
+  color: #c8c9cc;
+}
+.dark .vp-doc .material-library .resource-tabs button[aria-pressed='true'] {
+  color: white;
+}
+.dark .vp-doc .material-library .paper-row .paper-action::before,
+.dark body:not(:has(#scs-air)) :is(.scs-assistant__toggle, .scs-back-to-top) {
+  background: var(--glass-shine), #42434bd1;
+  color: #fff;
+}
+.VPNav :is(.DocSearch-Button, .scs-assistant__toggle, .VPSwitchAppearance) {
+  border-radius: 32px;
+  background:
+    radial-gradient(ellipse 70% 75% at var(--light-x, 23%) 0%, #ffffff96, transparent), #e8ebf289;
+  box-shadow: var(--rim);
+  border-color: transparent;
+  -webkit-backdrop-filter: blur(9px);
+  backdrop-filter: var(--lens-pill);
+}
+.dark .VPNav :is(.DocSearch-Button, .scs-assistant__toggle, .VPSwitchAppearance) {
+  background: linear-gradient(155deg, #ffffff12, transparent 54%), #393940de;
+  box-shadow:
+    inset 0 1px 1px #ffffff45,
+    inset 0 -1px 1px #ffffff18,
+    0 3px 7px #1213182e;
+}
+@media (prefers-reduced-motion: reduce) {
+  #scs-air button:active,
+  #scs-air .air-colors button:active:before {
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #scs-air
+    :is(
+      .air-bar button,
+      .air-bar a,
+      .air-launch,
+      .air-groups button,
+      .air-transport button,
+      .guide-leads a,
+      .air-close,
+      .air-footer button,
+      .air-return
+    ),
+  .material-library :is(.resource-tabs button, .paper-action),
+  .reader :is(button, a),
+  .VPNav
+    :is(
+      .DocSearch-Button,
+      .scs-assistant__toggle,
+      .VPNavBarMenuGroup > .button,
+      .VPNavBarHamburger,
+      .VPSwitchAppearance
+    ),
+  .scs-intro button,
+  .events-tabs button,
+  .events-view-switch button,
+  .events-button,
+  .xingshu-map-actions button,
+  .scs-section-link {
+    transition:
+      scale 0.43s var(--spring),
+      background-color 0.25s,
+      color 0.2s,
+      box-shadow 0.25s,
+      filter 0.22s;
+  }
+  #scs-air
+    :is(
+      .air-bar button,
+      .air-bar a,
+      .air-launch,
+      .air-groups button,
+      .air-transport button,
+      .guide-leads a,
+      .air-close,
+      .air-footer button,
+      .air-return
+    ):active,
+  .material-library :is(.resource-tabs button, .paper-action):active,
+  .reader :is(button, a):not(:disabled):active,
+  .VPNav
+    :is(
+      .DocSearch-Button,
+      .scs-assistant__toggle,
+      .VPNavBarMenuGroup > .button,
+      .VPNavBarHamburger,
+      .VPSwitchAppearance
+    ):active,
+  .scs-intro button:active,
+  .events-tabs button:active,
+  .events-view-switch button:active,
+  .events-button:active,
+  .xingshu-map-actions button:active,
+  .scs-section-link:active {
+    transform: none;
+    scale: 0.954 0.923;
+    transition-duration: 85ms;
+  }
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active), (prefers-contrast: more) {
+  :root,
+  :root:has(.glass-optics) {
+    --lens-round: none;
+    --lens-pill: none;
+    --rim: 0 0 0 1px currentColor;
+  }
+  .scs-floating-actions .scs-back-to-top,
+  .scs-assistant > .scs-assistant__toggle {
+    background: #fff;
+  }
+  .liquid-lens .liquid-glass {
+    display: none;
+  }
+  .liquid-lens[data-moving] ~ :is(button, a) {
+    transform: none;
+  }
+  .liquid-lens::before {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    background: none !important;
+    box-shadow: 0 0 0 1px currentColor !important;
+  }
+  .dark body:not(:has(#scs-air)) :is(.scs-assistant__toggle, .scs-back-to-top) {
+    background: #33343a;
+  }
+  #scs-air .air-bar {
+    background: #fff;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .scs-intro[open] button {
+    background: #181920;
+  }
+}
+@media (forced-colors: active) {
+  [aria-pressed='true'],
+  #scs-air .air-topics a[aria-current] {
+    outline: 1px solid Highlight;
+  }
+}

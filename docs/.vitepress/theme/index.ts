@@ -11,6 +11,7 @@ import ProgrammingLanguageNav from './components/ProgrammingLanguageNav.vue';
 import ScsLayout from './components/ScsLayout.vue';
 import 'katex/dist/katex.min.css';
 import './custom.css';
+import './home/glass.css';
 
 export default {
   extends: DefaultTheme,
@@ -26,6 +27,10 @@ export default {
     app.component('EventCenter', EventCenter);
     app.component('EventDetails', EventDetails);
     app.component('MaterialResourceList', MaterialResourceList);
+    app.component(
+      'MaterialIndex',
+      defineAsyncComponent(() => import('./home/MaterialIndex.vue')),
+    );
     app.component('ProgrammingLanguageNav', ProgrammingLanguageNav);
     app.component(
       'PdfReader',

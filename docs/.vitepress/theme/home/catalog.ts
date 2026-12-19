@@ -25,7 +25,10 @@ const textbooks: Record<string, string> = {
   'web-frontend': '/study/web-frontend#教材信息',
 };
 
-function courseEntry([id, course]: [string, CourseMaterials]) {
+export type CourseId = keyof typeof courseMaterials;
+
+function courseEntry(id: CourseId) {
+  const course: CourseMaterials = courseMaterials[id];
   const groups = course.categories
     .map((category) => ({
       title: category.title,
@@ -59,9 +62,20 @@ const featured = [
   'computer-organization',
 ];
 const rank = (id: string) => (featured.includes(id) ? featured.indexOf(id) : featured.length);
-export const courses = Object.entries(courseMaterials)
+export const courses = (Object.keys(courseMaterials) as CourseId[])
   .map(courseEntry)
   .sort((a, b) => rank(a.id) - rank(b.id));
+
+export type Course = (typeof courses)[number];
+
+export function filterCourses(query: string, group: string) {
+  const term = normalize(query);
+  return courses.filter(
+    (course) =>
+      (!group || course.groups.some((category) => category.title === group)) &&
+      course.aliases.some((name) => normalize(name).includes(term)),
+  );
+}
 
 export const allSections = [...siteSections, aboutSection];
 const guides = allSections.flatMap((section) => [

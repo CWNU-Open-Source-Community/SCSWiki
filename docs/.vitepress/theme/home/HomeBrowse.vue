@@ -1,108 +1,152 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { withBase } from 'vitepress';
-import { type SiteSection } from '../../site-map';
+import type { SiteSection } from '../../site-map';
 import { courses } from './catalog';
-import HomeRow from './HomeRow.vue';
-import SelectionMarker from './SelectionMarker.vue';
+import { contributorsUrl } from './contributors';
+import { covers, coverStyle } from './covers';
+import CoverArt from './CoverArt.vue';
+import CourseShelf from './CourseShelf.vue';
+import GuideArt from './GuideArt.vue';
+import GuideIcon from './GuideIcon.vue';
+import HomeContributors from './HomeContributors.vue';
+import MaterialResourceList from '../components/MaterialResourceList.vue';
+import ReaderIcon from '../components/ReaderIcon.vue';
+import './browse.css';
 
 const props = defineProps<{ section: SiteSection; courseId?: string }>();
 const course = computed(() =>
   props.section.id === 'courses' ? courses.find((item) => item.id === props.courseId) : undefined,
 );
-const isCourses = computed(() => props.section.id === 'courses' && !course.value);
-const current = ref(0);
-const links = computed(() => (isCourses.value ? courses : props.section.links));
-const group = computed(() => course.value?.groups[current.value]);
-const repository = 'https://github.com/CWNU-Open-Source-Community/SCSWiki';
+const selected = ref('');
+const query = ref('');
+const browse = ref<HTMLElement>();
+
+// Return to the book the reader just closed, even far down the mobile shelf.
+watch(
+  course,
+  (next, previous) => {
+    if (!previous || next) return;
+    const book = browse.value?.querySelector<HTMLElement>(
+      '.shelf-book[href="' + previous.href + '"]',
+    );
+    book?.focus({ preventScroll: true });
+    book?.scrollIntoView({ block: 'nearest' });
+  },
+  { flush: 'post' },
+);
+
 const community = [
-  { href: repository + '/graphs/contributors', title: '贡献者列表' },
-  { href: 'https://qm.qq.com/q/GKen4KYYaC', title: '加入交流群' },
+  {
+    href: contributorsUrl,
+    title: '贡献者列表',
+    icon: 'users',
+    note: '在 GitHub 查看项目贡献记录',
+  },
+  {
+    href: 'https://qm.qq.com/q/GKen4KYYaC',
+    title: '加入交流群',
+    icon: 'chat',
+    note: '与其他同学交流资料和使用反馈',
+  },
 ];
-type Contributor = { avatar_url: string; html_url: string; login: string };
-const contributors = ref<Contributor[]>([]);
-onMounted(async () => {
-  if (props.section.id !== 'about') return;
-  try {
-    const response = await fetch(withBase('/contributors.json'));
-    if (!response.ok) return;
-    const list: Contributor[] = await response.json();
-    contributors.value = list
-      .filter((item) => item.login && item.avatar_url && item.html_url)
-      .slice(0, 8);
-  } catch (error) {
-    console.warn('贡献者头像加载失败', error);
-  }
-});
+
+const featured: Record<string, string[]> = {
+  campus: ['/start/', '/start/xingshu-campus-map'],
+  services: ['/services/transfer-major', '/services/'],
+  research: ['/events/#explore', '/research/platforms'],
+  career: ['/career/postgraduate-exam'],
+  faculty: ['/teacher/'],
+  about: ['/about/', '/about/contribute'],
+};
+const actions = computed(() =>
+  props.section.links.filter((link) => featured[props.section.id]?.includes(link.href)),
+);
+const remaining = computed(() =>
+  props.section.links.filter((link) => !actions.value.includes(link)),
+);
 </script>
 <template>
   <section
+    ref="browse"
     class="air-wrap air-browse"
     aria-labelledby="air-heading"
-    :data-list="course ? 'files' : isCourses ? 'courses' : 'guide'"
+    :data-section="section.id"
   >
-    <div class="air-path">
-      <a class="air-return" :href="course ? '#courses' : withBase('/')">
-        <svg class="line" aria-hidden="true"><use href="#air-back" /></svg>
-        {{ course ? '课程资料' : '首页' }}
-      </a>
-    </div>
-    <div class="air-heading-line">
-      <h1 id="air-heading">{{ course?.title ?? section.title }}</h1>
-      <a v-if="isCourses" class="air-external air-extra" :href="withBase('/materials/')">
-        全部课程<svg class="line" aria-hidden="true"><use href="#air-out" /></svg>
-      </a>
-    </div>
-    <template v-if="course">
-      <div v-if="course.groups.length > 1" class="air-groups" role="group" aria-label="资料类型">
-        <SelectionMarker :selected="group?.title" />
-        <button
-          v-for="(item, i) in course.groups"
-          :key="item.title"
-          type="button"
-          :aria-pressed="current === i"
-          @click="current = i"
+    <nav class="air-path" aria-label="当前位置">
+      <a :key="course?.id" class="air-return" :href="course ? '#courses' : withBase('/')"
+        ><ReaderIcon name="prev" />{{ course ? '课程资料' : '首页' }}</a
+      >
+      <div v-if="course" class="shelf-related">
+        <a v-if="course.textbook" :href="withBase(course.textbook)"
+          ><ReaderIcon name="book" />教材信息</a
         >
-          {{ item.title }}
-        </button>
+        <a :href="withBase(course.overview)">课程资料详情<ReaderIcon name="open" /></a>
       </div>
-      <div class="air-list" aria-live="polite" :key="group?.title">
-        <HomeRow v-for="file in group?.files" :key="file.href" :entry="file" />
-      </div>
-      <div class="air-file-links">
-        <a class="air-external" :href="withBase(course.overview)"
-          >课程资料详情<svg class="line" aria-hidden="true"><use href="#air-out" /></svg
-        ></a>
-        <a v-if="course.textbook" class="air-external" :href="withBase(course.textbook)"
-          >教材信息<svg class="line" aria-hidden="true"><use href="#air-out" /></svg
-        ></a>
-      </div>
-    </template>
-    <template v-else>
-      <div class="air-list">
-        <HomeRow v-for="item in links" :key="item.href" :entry="item" />
-      </div>
-      <div v-if="isCourses" class="air-more">
-        <HomeRow
-          v-for="item in section.links.filter((link) => link.href !== '/materials/')"
-          :key="item.href"
-          :entry="item"
-        />
-      </div>
-      <div v-else-if="section.id === 'about'" class="air-more">
-        <HomeRow v-for="item in community" :key="item.href" :entry="item" />
-        <div v-if="contributors.length" class="air-avatars">
-          <a v-for="person in contributors" :key="person.login" :href="person.html_url">
-            <img
-              :src="person.avatar_url"
-              :alt="person.login"
-              width="30"
-              height="30"
-              loading="lazy"
-            />
-          </a>
+    </nav>
+
+    <template v-if="course">
+      <div class="course-heading" :style="coverStyle(course.id)">
+        <div class="course-badge"><CoverArt :course="course.id" /></div>
+        <div>
+          <h1 id="air-heading">{{ course.title }}</h1>
+          <span lang="en">{{ covers[course.id][0] }}</span>
         </div>
       </div>
+      <MaterialResourceList :key="course.id" :course="course.id" :initial-group="selected" />
+    </template>
+
+    <template v-else-if="section.id === 'courses'">
+      <div class="library-title">
+        <h1 id="air-heading">{{ section.title }}</h1>
+        <nav aria-label="课程相关页面" class="shelf-related">
+          <a v-for="item in section.links" :key="item.href" :href="withBase(item.href)"
+            >{{ item.title }}<ReaderIcon name="open"
+          /></a>
+        </nav>
+      </div>
+      <CourseShelf v-model:group="selected" v-model:query="query" />
+    </template>
+    <template v-else>
+      <div class="guide-cover">
+        <GuideArt :section="section.id" />
+        <div>
+          <h1 id="air-heading">{{ section.title }}</h1>
+          <nav class="guide-leads" :aria-label="section.title + '常用入口'">
+            <a v-for="item in actions" :key="item.href" :href="withBase(item.href)"
+              >{{ item.title }}<ReaderIcon name="next"
+            /></a>
+          </nav>
+        </div>
+      </div>
+      <div
+        class="guide-links"
+        :class="{ 'guide-three': remaining.length === 3 || remaining.length === 6 }"
+      >
+        <a v-for="item in remaining" :key="item.href" :href="withBase(item.href)">
+          <GuideIcon :icon="item.icon" />
+          <span
+            >{{ item.title }}<small>{{ item.note }}</small></span
+          >
+          <ReaderIcon name="next" />
+        </a>
+      </div>
+      <template v-if="section.id === 'about'">
+        <div class="guide-links">
+          <a
+            v-for="item in community"
+            :key="item.href"
+            :href="item.href"
+            target="_blank"
+            rel="noopener"
+          >
+            <GuideIcon :icon="item.icon" /><span
+              >{{ item.title }}<small>{{ item.note }}</small></span
+            ><ReaderIcon name="open" />
+          </a>
+        </div>
+        <HomeContributors compact />
+      </template>
     </template>
   </section>
 </template>
