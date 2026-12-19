@@ -20,8 +20,6 @@ aside: true
 outline: [2, 2]
 ---
 
-<ProgrammingLanguageNav />
-
 # 15 种主流程序设计语言 {#overview}
 
 15 门常见程序设计语言，从语法风格、设计取向到典型代码，放在同一页里对照着看。

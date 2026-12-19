@@ -1,6 +1,6 @@
 /* The catalogue stays in its light appearance, even when the reader is dark. */
 :root,
-#scs-air {
+#scs-air:not(.site-chrome) {
   --inside-bg: #f5f6fa;
   --inside-paper: #fff;
   --inside-ink: #181b28;

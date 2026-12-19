@@ -50,7 +50,7 @@ sources:
 ### 成员速览
 
 <div class="teacher-grid">
-  <a class="teacher-card is-ready" href="#张波主任">
+  <a class="teacher-card is-ready" href="#张波-主任">
     <span class="teacher-card-kicker">办公室主任</span>
     <strong>张波</strong>
     <span>方向：大学生思想政治教育、职业发展与就业创业指导</span>

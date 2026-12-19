@@ -10,13 +10,12 @@ config:
       - ClientOnly
       - ContentMeta
       - ElectiveCourseTable
-      - HomePage
       - EventCenter
       - EventDetails
       - MaterialIndex
       - MaterialResourceList
       - PdfReader
-      - ProgrammingLanguageNav
+      - PackingList
       - XingshuCampusMap
       - a
       - div

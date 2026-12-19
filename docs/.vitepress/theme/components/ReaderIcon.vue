@@ -1,6 +1,14 @@
 <script setup lang="ts">
 defineProps<{ name: keyof typeof paths }>();
 const paths = {
+  pin: 'M19 10c0 4-7 11-7 11S5 14 5 10a7 7 0 0 1 14 0Zm-4.5 0a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z',
+  locate:
+    'M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0ZM12 2v4m0 12v4M2 12h4m12 0h4m-7 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
+  shrink: 'M9 4v5H4m16 0h-5V4M4 15h5v5m6 0v-5h5',
+  sun: 'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
+  moon: 'M20.5 14.7A9 9 0 0 1 9.3 3.5a9 9 0 1 0 11.2 11.2Z',
+  link: 'M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7',
+  check: 'm4 12 5 5L20 6',
   search: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6',
   download: 'M12 3v12m-5-5 5 5 5-5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3',
   expand: 'M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5',

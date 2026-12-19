@@ -7,7 +7,12 @@ import ReaderIcon from './ReaderIcon.vue';
 import type { MaterialFile } from '../../materials';
 
 // A keyed instance owns one file, including its worker, render task and text layer.
-const props = defineProps<{ file: MaterialFile; modal?: boolean }>();
+const props = defineProps<{
+  file: MaterialFile;
+  modal?: boolean;
+  downloadName?: string;
+  pages?: number;
+}>();
 const emit = defineEmits<{ close: [] }>();
 const href = computed(() => withBase(props.file.href));
 const dialog = ref<HTMLDialogElement>();
@@ -25,7 +30,7 @@ const expanded = ref(false);
 let resize: ResizeObserver;
 let loading: PDFDocumentLoadingTask | undefined;
 let renderer: typeof import('pdfjs-dist');
-let disposed = false;
+const request = new AbortController();
 let inlineHeight = 0;
 let returnToButton = false;
 let renderedPage = 0;
@@ -79,31 +84,42 @@ watch([page, zoom], () => {
     });
 });
 
+async function fetchPdf() {
+  // PDF.js 4 can reject inside its worker if destroyed while waiting for a network response.
+  const response = await fetch(href.value, { signal: request.signal });
+  if (!response.ok) throw new Error(`PDF 请求失败（HTTP ${response.status}）`);
+  return response.arrayBuffer();
+}
+
 onMounted(async () => {
   if (props.modal) await expand();
-  if (disposed) return;
+  if (request.signal.aborted) return;
   resize = new ResizeObserver(([entry]) => {
     if (entry.contentRect.width) width.value = Math.floor(entry.contentRect.width);
   });
   resize.observe(viewer.value!);
   try {
-    renderer = await import('pdfjs-dist/legacy/build/pdf.mjs');
-    if (disposed) return;
+    const [module, data] = await Promise.all([
+      import('pdfjs-dist/legacy/build/pdf.mjs'),
+      fetchPdf(),
+    ]);
+    if (request.signal.aborted) return;
+    renderer = module;
     renderer.GlobalWorkerOptions.workerSrc = worker;
     const root = new URL(
       import.meta.env.DEV ? __PDF_DEV_ROOT__ : withBase('/pdfjs/'),
       document.baseURI,
     );
     loading = renderer.getDocument({
-      url: href.value,
+      data,
       cMapUrl: root + 'cmaps/',
       standardFontDataUrl: root + 'standard_fonts/',
       isEvalSupported: false,
     });
     const doc = await loading.promise;
-    if (!disposed) pdf.value = doc;
+    if (!request.signal.aborted) pdf.value = doc;
   } catch (error) {
-    if (!disposed) {
+    if (!request.signal.aborted) {
       failed.value = true;
       busy.value = false;
       console.warn('无法读取课程资料', error);
@@ -182,7 +198,7 @@ watch(
 );
 
 onBeforeUnmount(() => {
-  disposed = true;
+  request.abort();
   resize?.disconnect();
   void loading?.destroy();
 });
@@ -199,7 +215,9 @@ onBeforeUnmount(() => {
   <Teleport :to="dialog ?? 'body'" :disabled="!expanded">
     <section ref="reader" class="reader" aria-label="PDF 预览" @keydown="handleKey">
       <header class="reader-head">
-        <strong :title="file.title">{{ file.title }}</strong>
+        <strong :title="file.title">{{
+          pages && !expanded ? 'PDF · ' + pages + ' 页' : file.title
+        }}</strong>
         <a
           v-if="!failed"
           :href="href"
@@ -208,7 +226,7 @@ onBeforeUnmount(() => {
           :aria-label="'打开原文件 ' + file.title"
           ><ReaderIcon name="external" /><span>原文件</span></a
         >
-        <a :href="href" download :aria-label="'下载' + file.title"
+        <a :href="href" :download="downloadName ?? ''" :aria-label="'下载' + file.title"
           ><ReaderIcon name="download" /><span>下载</span></a
         >
         <button

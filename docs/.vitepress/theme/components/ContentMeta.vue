@@ -11,7 +11,7 @@ type Source = {
 const { frontmatter, page } = useData();
 
 const contentTypeLabels: Record<string, string> = {
-  'official-source': '公开正式来源整理',
+  'official-source': '据官方资料整理',
   verified: '维护者核验',
   experience: '学生经验',
   archived: '历史归档',
@@ -65,7 +65,7 @@ const audience = computed(() => {
 </script>
 
 <template>
-  <details class="content-meta" aria-label="内容可信度信息">
+  <details class="content-meta" aria-label="资料来源与更新信息">
     <summary>
       <span>{{ contentTypeLabels[contentType] ?? contentType }}</span>
       <span v-if="status !== 'active'" class="content-meta__notice">

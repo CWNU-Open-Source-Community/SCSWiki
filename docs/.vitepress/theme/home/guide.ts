@@ -95,7 +95,7 @@ export const guides: Record<string, Guide> = {
   },
   research: {
     overview: page('/competitions/'),
-    lead: page('/events/#explore'),
+    lead: page('/events/'),
     action: '浏览活动',
     preview: topic('/research/platforms', [
       ['物联网与大数据分析实验室', '物联网感知与大数据分析南充市重点实验室'],

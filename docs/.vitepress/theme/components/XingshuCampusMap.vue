@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { withBase } from 'vitepress';
+import ReaderIcon from './ReaderIcon.vue';
+import SelectionMarker from '../home/SelectionMarker.vue';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -66,6 +68,10 @@ const host = ref<HTMLElement>();
 const shell = ref<HTMLElement>();
 const manifest = ref<CampusManifest>();
 const selectedId = ref('');
+const view = ref<'top' | 'angle'>();
+function clearView() {
+  view.value = undefined;
+}
 const loadingText = ref('正在加载地图…');
 const errorMessage = ref('');
 const isReady = ref(false);
@@ -177,6 +183,7 @@ function focusSelected() {
   const center = box.getCenter(new THREE.Vector3());
   const size = box.getSize(new THREE.Vector3());
   const distance = Math.max(42, size.length() * 2.25);
+  clearView();
   controls.target.copy(center);
   camera.up.set(0, 1, 0);
   camera.position.set(center.x + distance, center.y + distance * 0.72, center.z + distance);
@@ -186,6 +193,7 @@ function focusSelected() {
 
 function fitCampus(topView = true) {
   if (!campusBounds || !camera || !controls) return;
+  view.value = topView ? 'top' : 'angle';
   const center = campusBounds.getCenter(new THREE.Vector3());
   const size = campusBounds.getSize(new THREE.Vector3());
   const span = Math.max(size.x, size.z);
@@ -398,6 +406,7 @@ async function initializeMap() {
     camera = new THREE.PerspectiveCamera(44, 1, 1, 1800);
     controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
+    controls.addEventListener('start', clearView);
     controls.maxPolarAngle = Math.PI * 0.49;
     controls.minDistance = 35;
     controls.maxDistance = 1500;
@@ -480,6 +489,7 @@ function disposeMap() {
     renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
     renderer.domElement.removeEventListener('pointerup', handlePointerUp);
   }
+  controls?.removeEventListener('start', clearView);
   controls?.dispose();
   if (selectionHelper) disposeHelper(selectionHelper);
   if (referenceMapMesh) {
@@ -514,19 +524,46 @@ onBeforeUnmount(disposeMap);
   >
     <div class="xingshu-map-toolbar" aria-label="地图控制栏">
       <label class="xingshu-map-select">
-        <span>选择建筑</span>
-        <select :value="selectedId" :disabled="!isReady" @change="handleSelectChange">
+        <ReaderIcon name="pin" />
+        <select
+          aria-label="选择建筑"
+          :value="selectedId"
+          :disabled="!isReady"
+          @change="handleSelectChange"
+        >
           <option v-for="feature in features" :key="feature.id" :value="feature.id">
             {{ feature.name }} · {{ feature.id }}
           </option>
         </select>
+        <ReaderIcon name="next" />
       </label>
       <div class="xingshu-map-actions">
-        <button type="button" :disabled="!isReady" @click="fitCampus(true)">顶视图</button>
-        <button type="button" :disabled="!isReady" @click="fitCampus(false)">斜视图</button>
-        <button type="button" :disabled="!isReady" @click="focusSelected">定位建筑</button>
+        <div class="map-views" role="group" aria-label="地图视角">
+          <SelectionMarker :selected="view" />
+          <button
+            type="button"
+            :aria-pressed="view === 'top'"
+            :disabled="!isReady"
+            @click="fitCampus(true)"
+          >
+            顶视图
+          </button>
+          <button
+            type="button"
+            :aria-pressed="view === 'angle'"
+            :disabled="!isReady"
+            @click="fitCampus(false)"
+          >
+            斜视图
+          </button>
+        </div>
+        <button type="button" :disabled="!isReady" @click="focusSelected">
+          <ReaderIcon name="locate" />定位建筑
+        </button>
         <button type="button" :disabled="!isReady" @click="toggleFullscreen">
-          {{ isFullscreen ? '退出全屏' : '全屏查看' }}
+          <ReaderIcon :name="isFullscreen ? 'shrink' : 'expand'" />{{
+            isFullscreen ? '退出全屏' : '全屏查看'
+          }}
         </button>
       </div>
     </div>
@@ -589,12 +626,12 @@ onBeforeUnmount(disposeMap);
 <style scoped>
 .xingshu-map-shell {
   --map-paper: #e1e5f0;
-  --map-accent: var(--scs-active);
+  --map-accent: var(--inside-accent);
   background: var(--scs-surface);
   border: 1px solid var(--scs-line);
-  border-radius: 16px;
-  color: var(--scs-text);
-  margin: 24px 0;
+  border-radius: 22px;
+  color: var(--inside-ink);
+  margin: 12px 0 22px;
   overflow: hidden;
 }
 
@@ -604,66 +641,93 @@ onBeforeUnmount(disposeMap);
 }
 
 .xingshu-map-toolbar {
-  align-items: end;
-  background: var(--scs-soft-bg);
   display: grid;
-  gap: 10px;
-  grid-template-columns: minmax(220px, 1fr) auto;
+  gap: 18px;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
 }
-
-.xingshu-map-select {
-  color: var(--scs-subtle);
-  display: grid;
-  font-size: 12px;
-  font-weight: 600;
-  gap: 6px;
-  min-width: 0;
-}
-
-.xingshu-map-select select,
+.xingshu-map-select,
+.xingshu-map-actions,
+.map-views,
 .xingshu-map-actions button {
-  background: var(--vp-c-bg);
-  border: 1px solid var(--scs-line-strong);
-  border-radius: 8px;
-  color: var(--scs-text);
-  font: inherit;
-  font-size: 13px;
-  min-height: 42px;
-  transition:
-    border-color 150ms ease,
-    color 150ms ease,
-    background-color 150ms ease;
+  display: flex;
+  align-items: center;
 }
-
-.xingshu-map-select select {
-  padding: 0 10px;
+.xingshu-map-select {
+  position: relative;
   min-width: 0;
-  max-width: 100%;
-  width: 100%;
+  color: var(--inside-muted);
 }
-
+.xingshu-map-select select {
+  appearance: none;
+  padding: 0 38px 0 41px;
+  width: 100%;
+  cursor: pointer;
+  height: 44px;
+  color: var(--inside-ink);
+  background: var(--inside-bg);
+  border: 1px solid var(--inside-line);
+  border-radius: 24px;
+  font-size: 15px;
+  text-overflow: ellipsis;
+}
+.xingshu-map-select svg {
+  position: absolute;
+  pointer-events: none;
+  left: 14px;
+}
+.xingshu-map-select svg:last-child {
+  left: auto;
+  right: 15px;
+  width: 16px;
+  transform: rotate(90deg);
+}
 .xingshu-map-select select:focus-visible,
 .xingshu-map-actions button:focus-visible {
-  outline: 3px solid var(--vp-c-brand-soft);
+  outline: 2px solid var(--map-accent);
   outline-offset: 2px;
 }
-
 .xingshu-map-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
 }
-
 .xingshu-map-actions button {
+  justify-content: center;
   cursor: pointer;
-  font-weight: 600;
-  padding: 0 12px;
+  font-size: 14px;
+  font-weight: 520;
+  min-height: 42px;
+  gap: 6px;
+  padding: 0 14px;
+  white-space: nowrap;
+  color: var(--inside-muted);
+  border-radius: 24px;
 }
-
-.xingshu-map-actions button:hover:not(:disabled) {
-  background: var(--vp-c-brand-soft);
-  border-color: var(--map-accent);
-  color: var(--map-accent);
+.map-views {
+  position: relative;
+  padding: 3px;
+  isolation: isolate;
+}
+.map-views :deep(.liquid-lens) {
+  position: absolute;
+  left: 0;
+  top: 3px;
+  bottom: 3px;
+}
+.map-views button {
+  flex: 1;
+  min-height: 36px;
+}
+.xingshu-map-actions > button {
+  background: var(--inside-bg);
+  color: var(--inside-accent);
+}
+.xingshu-map-actions button:hover:not(:disabled),
+.xingshu-map-actions button[aria-pressed='true'] {
+  color: var(--inside-ink);
+  font-weight: 620;
+}
+.xingshu-map-actions button:hover:not(:disabled, [aria-pressed]) {
+  background: var(--inside-soft);
 }
 
 .xingshu-map-actions button:disabled,
@@ -834,7 +898,7 @@ onBeforeUnmount(disposeMap);
   height: 100%;
 }
 
-@media (max-width: 820px), (min-width: 960px) and (max-width: 1100px) {
+@media (max-width: 840px) {
   .xingshu-map-toolbar,
   .xingshu-map-footer {
     padding: 12px;
@@ -846,8 +910,19 @@ onBeforeUnmount(disposeMap);
     grid-template-columns: 1fr;
   }
 
+  .xingshu-map-toolbar {
+    gap: 10px;
+  }
+  .xingshu-map-actions {
+    display: grid;
+    grid-template-columns: minmax(155px, 1.2fr) repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
   .xingshu-map-actions button {
-    flex: 1 1 calc(50% - 7px);
+    padding-inline: 8px;
+  }
+  .xingshu-map-select select {
+    font-size: 16px;
   }
 
   .xingshu-map-stage {
@@ -866,6 +941,32 @@ onBeforeUnmount(disposeMap);
   }
 }
 
+@media (max-width: 540px) {
+  .xingshu-map-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .map-views {
+    grid-column: 1/-1;
+  }
+  .xingshu-map-actions > button {
+    font-size: 13px;
+  }
+  .xingshu-map-toolbar,
+  .xingshu-map-footer {
+    padding: 10px;
+  }
+}
+@media (max-height: 520px) {
+  .xingshu-map-shell:fullscreen .xingshu-map-footer {
+    max-height: 26svh;
+    overflow-y: auto;
+    padding: 6px 12px;
+    gap: 5px;
+  }
+  .xingshu-map-shell:fullscreen .xingshu-map-hint {
+    display: none;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .xingshu-map-actions button {
     transition: none;

@@ -61,9 +61,6 @@ const artworkLabels = {
         </p>
       </div>
     </div>
-    <p class="event-guide-note">
-      学习建议由本站整理，参赛资格、报名和评审规则以主办方当届通知为准。
-    </p>
   </section>
 </template>
 
@@ -141,8 +138,7 @@ const artworkLabels = {
 }
 
 .event-guide-cover figcaption,
-.event-guide-profile .event-guide-aliases,
-.event-guide-profile .event-guide-note {
+.event-guide-profile .event-guide-aliases {
   margin: 0;
   font-size: 0.84375rem;
   color: var(--inside-muted);
@@ -187,11 +183,6 @@ const artworkLabels = {
 
 .event-guide-profile .event-guide-aliases {
   margin-top: 14px;
-}
-
-.event-guide-profile .event-guide-note {
-  padding-top: 12px;
-  border-top: 1px solid var(--inside-line);
 }
 
 @container (max-width: 550px) {

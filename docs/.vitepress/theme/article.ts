@@ -2,6 +2,32 @@ import { courseMaterials } from '../materials';
 import { data as events } from '../events.data';
 import { aboutSection, siteSections, type SiteLink } from '../site-map';
 
+// A document with its own interactive visual keeps that visual in the foreground.
+const illustrations: Record<string, string> = {
+  'start/accommodation.md': 'bed',
+  'start/sh.md': 'clock',
+  'start/international-exchange.md': 'compass',
+  'start/online-registration.md': 'laptop',
+  'start/programming-languages.md': 'laptop',
+  'start/records-and-household.md': 'folder',
+  'start/arrival-safety.md': 'compass',
+  'campus/network.md': 'laptop',
+};
+
+export function readerArt(path: string, section?: string) {
+  if (
+    !section ||
+    /^(events|materials)\//.test(path) ||
+    ['start/xingshu-campus-map.md', 'development/ai.md', 'course/xk.md'].includes(path)
+  )
+    return;
+  if (illustrations[path]) return illustrations[path];
+  if (path.startsWith('development/')) return 'laptop';
+  if (path.startsWith('study/')) return 'study';
+  if (path.startsWith('party/') || path.startsWith('course/')) return 'folder';
+  return section;
+}
+
 const destinations: SiteLink[] = [
   ...siteSections.flatMap((section) => section.links),
   ...aboutSection.links,

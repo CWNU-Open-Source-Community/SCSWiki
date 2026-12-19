@@ -36,7 +36,7 @@ const maps = ref<Record<string, string>>();
 
 // Follow the pointer on the glass surface, never on a page-wide animation loop.
 const surfaces =
-  '.air-launch,.air-transport button,.air-colors,.air-actions button,.guide-leads a,.shelf-filter,.air-query,.air-groups,.resource-tabs,.events-tabs,.events-view-switch,.VPNav .DocSearch-Button,.VPNav .scs-assistant__toggle,.scs-intro button,.scs-back-to-top';
+  '.air-launch,.air-transport button,.air-colors,.air-actions button,.guide-leads a,.shelf-filter,.air-query,.air-groups,.resource-tabs,.events-tabs,.events-view-switch,.reader-actions button,.scs-intro button,.scs-back-to-top';
 function light(event: PointerEvent) {
   if (!(event.target instanceof Element)) return;
   const surface = event.target.closest<HTMLElement>(surfaces);

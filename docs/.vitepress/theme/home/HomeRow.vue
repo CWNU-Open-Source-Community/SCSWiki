@@ -1,13 +1,15 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import { withBase } from 'vitepress';
 import type { Entry } from './catalog';
 
-defineProps<{ entry: Entry }>();
+const props = defineProps<{ entry: Entry }>();
+const topic = computed(() => props.entry.href.startsWith('/guide/'));
 </script>
 <template>
   <a
     class="air-row"
-    :class="{ 'is-local': entry.href.startsWith('#') }"
+    :class="{ 'is-local': topic }"
     :href="withBase(entry.href)"
     :target="entry.href.startsWith('https://') ? '_blank' : undefined"
     :download="entry.format === 'ZIP' || undefined"
@@ -19,7 +21,7 @@ defineProps<{ entry: Entry }>();
     </span>
     <span v-if="entry.format" class="air-type">{{ entry.format }}</span>
     <svg class="line" aria-hidden="true">
-      <use :href="entry.href.startsWith('#') ? '#air-right' : '#air-out'" />
+      <use :href="topic ? '#air-right' : '#air-out'" />
     </svg>
   </a>
 </template>

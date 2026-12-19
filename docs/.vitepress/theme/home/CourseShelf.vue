@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import { withBase } from 'vitepress';
 import { filterCourses } from './catalog';
 import { covers, coverStyle } from './covers';
 import CoverArt from './CoverArt.vue';
@@ -54,7 +55,7 @@ const search = ref<HTMLInputElement>();
     <a
       v-for="course in results"
       :key="course.id"
-      :href="course.href"
+      :href="withBase(course.href)"
       class="shelf-book"
       :style="coverStyle(course.id)"
     >

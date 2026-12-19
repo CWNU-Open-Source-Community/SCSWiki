@@ -1,5 +1,5 @@
 import { courseMaterials, type CourseMaterials } from '../../materials';
-import { aboutSection, siteSections, type SiteLink } from '../../site-map';
+import { aboutSection, sectionHref, siteSections, type SiteLink } from '../../site-map';
 
 export type Entry = SiteLink & { note?: string; format?: string };
 
@@ -45,7 +45,7 @@ function courseEntry(id: CourseId) {
   return {
     id,
     title: course.title,
-    href: '#courses/' + id,
+    href: sectionHref('courses', id),
     aliases: [course.title, ...(aliases[id] ?? [])],
     note: groups.map((group) => group.title).join(' · '),
     groups,
@@ -79,7 +79,7 @@ export function filterCourses(query: string, group: string) {
 
 export const allSections = [...siteSections, aboutSection];
 const guides = allSections.flatMap((section) => [
-  { title: section.title, href: '#' + section.id },
+  { title: section.title, href: sectionHref(section.id) },
   ...section.links,
 ]);
 
