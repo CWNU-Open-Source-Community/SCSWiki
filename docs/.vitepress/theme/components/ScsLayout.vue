@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import DefaultTheme from 'vitepress/theme';
 import { inBrowser, useRoute } from 'vitepress';
-import { nextTick, onMounted, onUnmounted, watch } from 'vue';
+import { nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue';
 import ScsAssistant from './ScsAssistant.vue';
 import ScsCurrentPageTitle from './ScsCurrentPageTitle.vue';
 import ScsFloatingActions from './ScsFloatingActions.vue';
@@ -9,6 +9,8 @@ import ScsNotFound from './ScsNotFound.vue';
 
 const { Layout } = DefaultTheme;
 const route = useRoute();
+const assistantTarget = ref<HTMLElement | null>(null);
+provide('scsAssistantTarget', assistantTarget);
 
 let lastY = 0;
 let frame = 0;
@@ -86,6 +88,6 @@ watch(
       <ScsNotFound />
     </template>
   </Layout>
-  <ScsAssistant />
+  <ScsAssistant :target="assistantTarget" />
   <ScsFloatingActions />
 </template>
