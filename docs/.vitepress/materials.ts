@@ -325,6 +325,19 @@ export const courseMaterials = {
         description: '试卷、练习题和对应答案放在同一个资料组中。',
         resources: [
           {
+            title: '2024–2025 学年第一学期',
+            description: '闭卷 120 分钟，满分 100 分。共 2 页，不含答案。',
+            status: '已授权公开',
+            files: [
+              {
+                title: '高等数学 A 模拟试题',
+                href: '/materials/advanced-math/calculus-a-2024-fall-mock-exam.pdf',
+                format: 'PDF',
+                role: '试卷',
+              },
+            ],
+          },
+          {
             title: '2012级高等数学试卷',
             description: '2012级高等数学 A、B 卷及 A 卷参考答案。',
             status: '已核验',
