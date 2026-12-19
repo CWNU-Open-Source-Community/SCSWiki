@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { withBase } from 'vitepress';
-import type { SiteSection } from '../../site-map';
+import { sectionHref, type SiteSection } from '../../site-map';
 import { courses } from './catalog';
-import { covers, coverStyle } from './covers';
-import CoverArt from './CoverArt.vue';
+import { covers } from './covers';
+import CourseBadge from './CourseBadge.vue';
 import CourseShelf from './CourseShelf.vue';
 import SectionGuide from './SectionGuide.vue';
 import MaterialResourceList from '../components/MaterialResourceList.vue';
@@ -25,10 +25,15 @@ watch(
   (next, previous) => {
     if (!previous || next) return;
     const book = browse.value?.querySelector<HTMLElement>(
-      '.shelf-book[href="' + previous.href + '"]',
+      '.shelf-book[href="' + withBase(previous.href) + '"]',
     );
     book?.focus({ preventScroll: true });
-    book?.scrollIntoView({ block: 'nearest' });
+    // VitePress resets the scroll position at the end of a route change.
+    if (book)
+      requestAnimationFrame(() => {
+        if (document.activeElement === book)
+          book.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+      });
   },
   { flush: 'post' },
 );
@@ -41,7 +46,10 @@ watch(
     :data-section="section.id"
   >
     <nav class="air-path" aria-label="当前位置">
-      <a :key="course?.id" class="air-return" :href="course ? '#courses' : withBase('/')"
+      <a
+        :key="course?.id"
+        class="air-return"
+        :href="withBase(course ? sectionHref('courses') : '/')"
         ><ReaderIcon name="prev" />{{ course ? '课程资料' : '首页' }}</a
       >
       <div v-if="course" class="shelf-related">
@@ -53,8 +61,8 @@ watch(
     </nav>
 
     <template v-if="course">
-      <div class="course-heading" :style="coverStyle(course.id)">
-        <div class="course-badge"><CoverArt :course="course.id" /></div>
+      <div class="course-heading">
+        <CourseBadge :course="course.id" />
         <div>
           <h1 id="air-heading">{{ course.title }}</h1>
           <span lang="en">{{ covers[course.id][0] }}</span>

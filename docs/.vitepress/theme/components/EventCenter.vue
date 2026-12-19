@@ -103,10 +103,6 @@ async function loadMore(event: MouseEvent) {
 <template>
   <main id="explore" class="events-page" aria-labelledby="events-title">
     <div class="events-wrap">
-      <nav class="events-breadcrumb" aria-label="当前位置">
-        <a :href="withBase('/')">首页</a><ReaderIcon name="next" />
-        <a :href="withBase('/#research')">竞赛科研</a>
-      </nav>
       <header class="events-heading">
         <h1 id="events-title">活动与竞赛</h1>
         <div class="events-view-switch" role="group" aria-label="活动时间范围">

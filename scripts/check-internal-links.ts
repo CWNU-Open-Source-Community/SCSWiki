@@ -2,10 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import fg from 'fast-glob';
+import { guidePages } from '../docs/.vitepress/theme/home/routes';
 
 const externalPattern = /^(?:[a-z][a-z0-9+.-]*:|#)/i;
 const docsRoot = path.resolve('docs');
 const publicRoot = path.join(docsRoot, 'public');
+const guides = new Set(guidePages.map(({ section }) => path.resolve(docsRoot, 'guide', section)));
 
 export type LinkResolution =
   | { ok: true; expectedPath: string; anchor?: string }
@@ -60,6 +62,8 @@ function candidateFiles(baseDir: string, linkTarget: string) {
 
   if (ext) {
     candidates.push(base);
+  } else if (guides.has(base)) {
+    candidates.push(path.join(docsRoot, 'guide', '[section].md'));
   } else {
     candidates.push(`${base}.md`, path.join(base, 'index.md'), base);
   }
@@ -76,6 +80,7 @@ function markdownAnchors(markdown: string) {
   const headingPattern = /^(#{1,6})\s+(.+)$/gm;
   for (const match of markdown.matchAll(headingPattern)) {
     const text = match[2]
+      .replace(/[（）]/gu, ' ')
       .replace(/`([^`]+)`/g, '$1')
       .replace(/[^\p{L}\p{N}\s-]/gu, '')
       .trim()

@@ -31,7 +31,10 @@ export default defineConfig({
     }
   },
   transformPageData(page) {
-    if (page.relativePath === 'index.md') {
+    if (page.params?.sectionId) {
+      page.title = page.params.title;
+    }
+    if (page.params?.sectionId === 'campus') {
       page.frontmatter.timetables = readTimetables(
         readFileSync(path.join(repoRoot, 'docs/start/sh.md'), 'utf8'),
       );
@@ -46,6 +49,7 @@ export default defineConfig({
     }
   },
   cleanUrls: true,
+  scrollOffset: 88,
   head: [['link', { href: '/logo.svg', rel: 'icon', type: 'image/svg+xml' }]],
   lastUpdated: true,
   ignoreDeadLinks: false,

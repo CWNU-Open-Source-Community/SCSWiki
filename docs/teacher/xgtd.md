@@ -44,12 +44,12 @@ sources:
 ## 成员速览
 
 <div class="teacher-grid">
-  <a class="teacher-card is-ready" href="#杨兴琼党委副书记">
+  <a class="teacher-card is-ready" href="#杨兴琼-党委副书记">
     <span class="teacher-card-kicker">党委副书记 / 纪委书记</span>
     <strong>杨兴琼</strong>
     <span>方向：学生思想政治教育、就业与创业指导</span>
   </a>
-  <a class="teacher-card is-ready" href="#牛亚丽团委书记">
+  <a class="teacher-card is-ready" href="#牛亚丽-团委书记">
     <span class="teacher-card-kicker">团委书记</span>
     <strong>牛亚丽</strong>
     <span>方向：大学生心理健康教育、大学生思想政治研究</span>

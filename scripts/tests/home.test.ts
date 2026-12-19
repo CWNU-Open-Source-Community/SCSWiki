@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { courseMaterials } from '../../docs/.vitepress/materials';
 import { nav } from '../../docs/.vitepress/nav';
-import { shortcuts, siteSections } from '../../docs/.vitepress/site-map';
+import { sectionHref, shortcuts, siteSections } from '../../docs/.vitepress/site-map';
 import {
   allSections,
   courses,
@@ -9,9 +9,29 @@ import {
   searchCatalog,
 } from '../../docs/.vitepress/theme/home/catalog';
 import { covers } from '../../docs/.vitepress/theme/home/covers';
+import { guidePages, legacyGuideHref } from '../../docs/.vitepress/theme/home/routes';
 import { resolveInternalLink } from '../check-internal-links';
 
 describe('home navigation', () => {
+  it('gives each section and book its own static URL and accepts its former bookmark', () => {
+    const urls = [
+      ...allSections.map(({ id }) => sectionHref(id)),
+      ...courses.map(({ id }) => sectionHref('courses', id)),
+    ];
+    expect(new Set(urls).size).toEqual(urls.length);
+    expect(guidePages.map(({ section }) => '/guide/' + section).sort()).toEqual(urls.sort());
+    for (const { section, sectionId, courseId } of guidePages) {
+      const href = sectionHref(sectionId, courseId);
+      expect(href).not.toContain('#');
+      expect(legacyGuideHref('#' + section)).toBe(href);
+      expect(resolveInternalLink('docs/index.md', href).ok, href).toBe(true);
+    }
+    expect(resolveInternalLink('docs/index.md', '/guide/courses/invalid').ok).toBe(false);
+    for (const hash of ['', '#', '#学校统一卧具', '#courses/unlisted', '#//example.org']) {
+      expect(legacyGuideHref(hash)).toBeUndefined();
+    }
+  });
+
   it('assigns each guide to just one active section', () => {
     for (const section of allSections) {
       for (const link of section.links) {
@@ -32,7 +52,7 @@ describe('home navigation', () => {
   });
   it('routes every shortcut to a section or one of its guides', () => {
     const targets = siteSections.flatMap((item) => [
-      '#' + item.id,
+      sectionHref(item.id),
       ...item.links.map((link) => link.href),
     ]);
     for (const shortcut of shortcuts) expect(targets).toContain(shortcut.href);
@@ -83,12 +103,12 @@ describe('course shelf', () => {
 describe('home search', () => {
   it.each([
     ['计网题库', '/materials/computer-network/question-bank.pdf'],
-    ['高数', '#courses/advanced-math'],
+    ['高数', '/guide/courses/advanced-math'],
     ['Ｃ 语言实训', '/materials/c/programming-practicum-1-task-book-2026.pdf'],
     ['行署地图', '/start/xingshu-campus-map'],
     ['保研', '/services/postgraduate'],
     ['通识选课', '/course/xk#elective-course-title'],
-    ['计组', '#courses/computer-organization'],
+    ['计组', '/guide/courses/computer-organization'],
   ])('finds %s directly', (query, href) => {
     expect(searchCatalog(query)[0]?.href).toBe(href);
   });

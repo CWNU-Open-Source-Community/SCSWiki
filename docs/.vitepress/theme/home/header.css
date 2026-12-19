@@ -1,0 +1,76 @@
+#scs-air.site-chrome:not(.is-searching) {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+}
+#scs-air.site-chrome .air-page.air-inside {
+  min-height: auto;
+  background: transparent;
+  overflow: visible;
+}
+#scs-air.site-chrome .air-search-pdf > svg {
+  width: 23px;
+  height: 23px;
+  color: var(--inside-accent);
+  flex: none;
+}
+#scs-air.site-chrome .air-search-pdf .air-type {
+  color: var(--inside-accent);
+  font-size: 14px;
+}
+/* The landing page stays light. Reader navigation and results follow the document. */
+.dark #scs-air.site-chrome {
+  color-scheme: dark;
+  --white: var(--inside-bg);
+  --jet: var(--inside-ink);
+  --muted: var(--inside-muted);
+  --rule: var(--inside-line);
+  --link: var(--inside-accent);
+}
+.dark #scs-air.site-chrome .air-bar {
+  background: linear-gradient(146deg, #161923f2, #191b27d9);
+  box-shadow: 0 1px 0 #ffffff14;
+}
+.dark #scs-air.site-chrome .air-logo img {
+  filter: invert(1);
+}
+.dark #scs-air.site-chrome .air-topics a {
+  color: var(--inside-ink);
+}
+.dark #scs-air.site-chrome .air-topics a:is([aria-current], :hover) {
+  color: var(--inside-accent);
+}
+.dark #scs-air.site-chrome .liquid-lens::before {
+  background: linear-gradient(155deg, #ffffff1a, transparent 62%, #818dae32), #ffffff09;
+  box-shadow:
+    inset 0 1px 1px #ffffff3d,
+    inset 0 -1px 2px #bbc7ee42,
+    0 1px 3px #02040d55;
+}
+.dark #scs-air.site-chrome :is(.air-actions .air-icon, .scs-assistant__toggle, .air-query) {
+  --glass-shine: linear-gradient(155deg, #ffffff12, transparent 54%);
+  --rim: inset 0 1px 1px #ffffff4d, inset 0 -1px 2px #ffffff1c, 0 2px 6px #04051020;
+}
+.dark #scs-air.site-chrome .air-actions :is(.air-icon, .scs-assistant__toggle)::before,
+.dark #scs-air.site-chrome .air-query input {
+  background: var(--glass-shine), var(--inside-paper);
+}
+.dark #scs-air.site-chrome .air-query input::placeholder,
+.dark #scs-air.site-chrome :is(.air-note, .air-row .line, .air-query > .line, .air-close) {
+  color: var(--muted);
+}
+.dark #scs-air.site-chrome .air-close:hover,
+.dark #scs-air.site-chrome .air-row:hover .line {
+  color: var(--link);
+}
+.dark #scs-air.site-chrome :focus-visible {
+  outline-color: var(--link);
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active), (prefers-contrast: more) {
+  .dark #scs-air.site-chrome .air-bar {
+    background: var(--inside-bg);
+  }
+  .dark #scs-air.site-chrome :is(.air-actions .air-icon, .scs-assistant__toggle, .air-query) {
+    --rim: 0 0 0 1px currentColor;
+  }
+}

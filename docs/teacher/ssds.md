@@ -69,7 +69,7 @@ sources:
     <strong>贺春林</strong>
     <span>研究方向：图像处理与模式识别</span>
   </a>
-  <a class="teacher-card is-ready" href="/teacher/jys#刘晓锋主任">
+  <a class="teacher-card is-ready" href="/teacher/jys#刘晓锋-主任">
     <span class="teacher-card-kicker">网络空间安全教研室</span>
     <strong>刘晓锋（主任）</strong>
     <span>研究方向：网络空间安全相关方向</span>
@@ -94,7 +94,7 @@ sources:
     <strong>肖何</strong>
     <span>研究方向：深度学习、计算机视觉与智能优化</span>
   </a>
-  <a class="teacher-card is-ready" href="/teacher/jys#徐黎明主任">
+  <a class="teacher-card is-ready" href="/teacher/jys#徐黎明-主任">
     <span class="teacher-card-kicker">软件工程教研室</span>
     <strong>徐黎明（主任）</strong>
     <span>研究方向：图像处理与模式识别、多模态图像理解</span>

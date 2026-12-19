@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { withBase } from 'vitepress';
+import ReaderIcon from './ReaderIcon.vue';
 import electiveData from '../../data/electives-2026-2027-1.json';
 
 type Course = {
@@ -80,9 +81,9 @@ const filteredCourses = computed(() => {
         <p class="elective-course-panel__kicker">{{ electiveData.term }}</p>
         <h2 id="elective-course-title">通识教育选修课开课信息</h2>
         <p>
-          数据来自<a :href="electiveData.sourceUrl" target="_blank" rel="noreferrer"
+          课程清单来自<a :href="electiveData.sourceUrl" target="_blank" rel="noreferrer"
             >教务处选课通知</a
-          >中的附件 1，本站仅做字段清洗和查询展示；实际开课、上课时间地点和最终名单以教务系统为准。
+          >附件 1。请在教务系统核对开课情况、时间地点和最终名单。
         </p>
         <p v-if="electiveData.dataNotice">{{ electiveData.dataNotice }}</p>
       </div>
@@ -92,7 +93,7 @@ const filteredCourses = computed(() => {
         target="_blank"
         rel="noreferrer"
       >
-        从教务处下载 XLSX
+        <ReaderIcon name="download" />下载原表 XLSX
       </a>
     </div>
 
@@ -193,7 +194,7 @@ const filteredCourses = computed(() => {
 .elective-course-panel {
   background: var(--scs-surface);
   border: 1px solid var(--scs-line);
-  border-radius: 16px;
+  border-radius: 20px;
   container-type: inline-size;
   margin: 22px 0 30px;
   overflow: hidden;
@@ -201,8 +202,8 @@ const filteredCourses = computed(() => {
 
 .elective-course-panel__header {
   align-items: flex-start;
-  background: var(--scs-soft-bg);
-  border-bottom: 1px solid var(--scs-line);
+  background: var(--inside-bg);
+  border-bottom: 1px solid var(--inside-line);
   display: flex;
   gap: 16px;
   justify-content: space-between;
@@ -211,7 +212,9 @@ const filteredCourses = computed(() => {
 
 .elective-course-panel__header h2 {
   border: 0;
-  font-size: 20px;
+  font-size: clamp(20px, 2.12cqw, 26px);
+  line-height: 1.4;
+  color: var(--inside-ink);
   margin: 0;
   padding: 0;
 }
@@ -231,14 +234,18 @@ const filteredCourses = computed(() => {
 }
 
 .elective-course-panel__download {
-  background: var(--vp-c-bg);
-  border: 1px solid var(--scs-line);
-  border-radius: 12px;
-  color: var(--scs-active);
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 42px;
+  background: var(--inside-paper);
+  border: 1px solid var(--inside-line);
+  border-radius: 24px;
+  color: var(--inside-accent);
   flex: 0 0 auto;
   font-size: 13px;
   font-weight: 600;
-  padding: 8px 12px;
+  padding: 8px 16px;
   text-decoration: none;
   transition:
     border-color 150ms ease,
@@ -253,7 +260,7 @@ const filteredCourses = computed(() => {
 .elective-course-controls {
   display: grid;
   gap: 12px;
-  grid-template-columns: minmax(220px, 1fr) minmax(130px, 180px) minmax(130px, 180px);
+  grid-template-columns: minmax(220px, 1fr) minmax(130px, 200px) minmax(130px, 200px);
   padding: 16px 18px;
 }
 
@@ -268,19 +275,24 @@ const filteredCourses = computed(() => {
 
 .elective-course-controls input,
 .elective-course-controls select {
-  background: var(--vp-c-bg);
-  border: 1px solid var(--scs-line);
-  border-radius: 12px;
-  color: var(--scs-text);
+  background: var(--inside-paper);
+  border: 1px solid var(--inside-line);
+  border-radius: 22px;
+  color: var(--inside-ink);
   font: inherit;
-  font-size: 13.5px;
+  font-size: 15px;
+  font-weight: 450;
   min-height: 44px;
   min-width: 0;
   width: 100%;
-  padding: 6px 10px;
+  padding: 6px 16px;
   transition: border-color 150ms ease;
 }
 
+.elective-course-controls select {
+  appearance: auto;
+  cursor: pointer;
+}
 .elective-course-controls input:focus,
 .elective-course-controls select:focus {
   border-color: var(--scs-active);
@@ -344,6 +356,9 @@ const filteredCourses = computed(() => {
   white-space: nowrap;
 }
 .elective-course-table th {
+  background: var(--inside-bg);
+  font-size: 14px;
+  color: var(--inside-deep);
   white-space: nowrap;
   position: sticky;
   top: 0;

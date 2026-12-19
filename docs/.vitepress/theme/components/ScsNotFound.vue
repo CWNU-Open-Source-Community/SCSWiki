@@ -14,7 +14,7 @@ const links = [
 ];
 
 function openSearch() {
-  const button = document.querySelector<HTMLElement>('.DocSearch-Button');
+  const button = document.querySelector<HTMLElement>('.site-chrome .air-find');
   button?.click();
 }
 </script>

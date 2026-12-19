@@ -1,3 +1,7 @@
+export function sectionHref(id: string, courseId?: string) {
+  return '/guide/' + id + (courseId ? '/' + courseId : '');
+}
+
 export type SiteLink = {
   href: string;
   title: string;
@@ -156,7 +160,7 @@ export const siteSections: SiteSection[] = [
     links: [
       {
         title: '活动与竞赛',
-        href: '/events/#explore',
+        href: '/events/',
         note: '学科竞赛与开源活动',
         icon: 'award',
         keywords: '找比赛 比赛 报名 学科竞赛',
@@ -310,7 +314,7 @@ export const aboutSection: SiteSection = {
 };
 
 export const shortcuts = [
-  { icon: 'books', title: '课程资料', href: '#courses' },
+  { icon: 'books', title: '课程资料', href: sectionHref('courses') },
   { icon: 'list', title: '通识选课', href: '/course/xk#elective-course-title' },
   { icon: 'clock', title: '作息时间', href: '/start/sh' },
   { icon: 'map', title: '校园地图', href: '/start/xingshu-campus-map' },

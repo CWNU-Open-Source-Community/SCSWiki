@@ -1,38 +1,33 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useData, withBase } from 'vitepress';
-import { siteSections, shortcuts } from '../../site-map';
-import { allSections, courses } from '../home/catalog';
+import { sectionHref, shortcuts } from '../../site-map';
+import { allSections } from '../home/catalog';
 import { mountKlein, type Tone } from '../home/klein';
 import { playIntro } from '../home/channel';
 import HomeIcons from '../home/HomeIcons.vue';
 import HomeBrowse from '../home/HomeBrowse.vue';
 import HomeContributors from '../home/HomeContributors.vue';
-import HomeSearch from '../home/HomeSearch.vue';
+import SiteHeader from './SiteHeader.vue';
 import SectionFooter from '../home/SectionFooter.vue';
 import SelectionMarker from '../home/SelectionMarker.vue';
-import '../home/home.css';
 
-const page = ref<HTMLElement>();
-const { site } = useData();
-const assistantTarget = inject('scsAssistantTarget', ref<HTMLElement | null>(null));
+const root = ref<HTMLElement>();
+const { page } = useData();
+const header = ref<InstanceType<typeof SiteHeader>>();
 const canvas = ref<HTMLCanvasElement>();
 const toggle = ref<HTMLButtonElement>();
 const reset = ref<HTMLButtonElement>();
-const menuButton = ref<HTMLButtonElement>();
 const colors = { silver: '银灰', graphite: '石墨', lilac: '雾紫' };
 const tone = ref<Tone>('silver');
-const hash = ref('');
-const hashReady = ref(false);
-const menuOpen = ref(false);
 const searchOpen = ref(false);
-const section = computed(() => allSections.find((item) => item.id === hash.value.split('/')[0]));
-const courseId = computed(() => hash.value.split('/')[1]);
+const section = computed(() =>
+  allSections.find((item) => item.id === page.value.params?.sectionId),
+);
+const courseId = computed<string | undefined>(() => page.value.params?.courseId);
 const atHome = computed(() => !section.value && !searchOpen.value);
 let surface: ReturnType<typeof mountKlein>;
 let stopIntro: ReturnType<typeof playIntro>;
-let origin: HTMLElement | null = null;
-let searchScroll = 0;
 
 function setTone(key: Tone) {
   if (tone.value === key) return;
@@ -41,180 +36,42 @@ function setTone(key: Tone) {
 }
 function intro(replay = false) {
   stopIntro?.();
-  stopIntro = playIntro(page.value!, replay);
-}
-
-function syncHash() {
-  hash.value = location.hash.slice(1);
-  menuOpen.value = searchOpen.value = false;
-  window.scrollTo(0, 0);
-}
-function handleLink(event: MouseEvent) {
-  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-  const link = (event.target as Element).closest('a');
-  if (!link || link.pathname !== location.pathname || link.origin !== location.origin) return;
-  // Selecting the current hash again does not emit hashchange.
-  if (menuOpen.value || searchOpen.value) syncHash();
-  if (link.matches('.air-return[href="#courses"]')) return;
-  if (!link.closest('.air-topics') || !link.offsetWidth)
-    nextTick(() => {
-      page.value
-        ?.querySelector<HTMLElement>(section.value ? '.air-return' : '.air-logo')
-        ?.focus({ preventScroll: true });
-    });
-}
-function closeOnLeave(event: FocusEvent) {
-  if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null))
-    menuOpen.value = false;
-}
-function toggleMenu() {
-  menuOpen.value = !menuOpen.value;
-  if (menuOpen.value)
-    nextTick(() => page.value?.querySelector<HTMLElement>('.air-topics a')?.focus());
-}
-function closeSearch() {
-  searchOpen.value = false;
-  nextTick(() => {
-    window.scrollTo(0, searchScroll);
-    origin?.focus({ preventScroll: true });
-  });
-}
-function toggleSearch() {
-  if (searchOpen.value) {
-    closeSearch();
-    return;
-  }
-  origin = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  searchScroll = window.scrollY;
-  menuOpen.value = false;
-  searchOpen.value = true;
-  window.scrollTo(0, 0);
-}
-function handleKey(event: KeyboardEvent) {
-  if (
-    event.defaultPrevented ||
-    event.isComposing ||
-    event.keyCode === 229 ||
-    document.querySelector('dialog[open]')
-  )
-    return;
-  if (event.key === 'Escape') {
-    if (menuOpen.value) {
-      menuOpen.value = false;
-      menuButton.value?.focus();
-    } else if (searchOpen.value) {
-      event.preventDefault();
-      closeSearch();
-    }
-    return;
-  }
-  if (event.target instanceof Element && event.target.closest('input,textarea,[contenteditable]'))
-    return;
-  if (
-    (event.key === '/' && !event.metaKey && !event.ctrlKey) ||
-    (event.key.toLowerCase() === 'k' && (event.metaKey || event.ctrlKey))
-  ) {
-    event.preventDefault();
-    toggleSearch();
-  }
+  stopIntro = playIntro(root.value!, replay);
 }
 
 watch(atHome, (value) => surface?.setActive(value), { flush: 'post' });
-// Each subject and section shares the same VitePress page and needs a distinct tab title.
-watch(hash, () => {
-  const course =
-    section.value?.id === 'courses'
-      ? courses.find((item) => item.id === courseId.value)
-      : undefined;
-  const title = course?.title ?? section.value?.title;
-  document.title = title ? title + ' | ' + site.value.title : site.value.title;
-});
+watch(
+  [section, courseId],
+  ([next, course], [previous, fromCourse]) => {
+    if (next) stopIntro?.();
+    // HomeBrowse restores focus to the previously opened book.
+    if (next === previous && fromCourse && !course) return;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active.closest('.air-topics') && active.offsetWidth)
+      return;
+    root.value
+      ?.querySelector<HTMLElement>(next ? '.air-return' : '.air-logo')
+      ?.focus({ preventScroll: true });
+  },
+  { flush: 'post' },
+);
 onMounted(() => {
-  if (location.hash) syncHash();
-  hashReady.value = true;
   surface = mountKlein(canvas.value!, toggle.value!, reset.value!);
   surface?.setActive(atHome.value);
-  if (!location.hash) intro();
-  window.addEventListener('hashchange', syncHash);
-  window.addEventListener('keydown', handleKey);
+  if (atHome.value && !location.hash) intro();
 });
 onBeforeUnmount(() => {
   stopIntro?.();
   surface?.dispose();
-  window.removeEventListener('hashchange', syncHash);
-  window.removeEventListener('keydown', handleKey);
 });
 </script>
 
 <template>
-  <div id="scs-air" :data-tone="tone" @click="handleLink">
+  <div id="scs-air" :data-tone="tone">
     <HomeIcons />
-    <div class="air-page" ref="page" :class="{ 'air-inside': section && !searchOpen }">
-      <header class="air-bar" :data-open="menuOpen || undefined" @focusout="closeOnLeave">
-        <div class="air-wrap air-line">
-          <a :href="withBase('/')" class="air-logo" aria-label="SCSWiki 首页">
-            <img :src="withBase('/logo.svg')" width="36" height="34" alt="" />
-            <span>SCSWiki</span>
-          </a>
-          <nav class="air-topics" id="air-topics" aria-label="知识库栏目">
-            <SelectionMarker :selected="section?.id" />
-            <a
-              v-for="item in siteSections"
-              :key="item.id"
-              :href="'#' + item.id"
-              :aria-current="section === item ? 'page' : undefined"
-              >{{ item.title }}</a
-            >
-          </nav>
-          <div class="air-actions">
-            <span class="air-assistant" ref="assistantTarget"></span>
-            <button
-              class="air-icon air-find"
-              type="button"
-              aria-label="搜索"
-              aria-controls="air-lookup"
-              :aria-expanded="searchOpen"
-              @click="toggleSearch"
-            >
-              <svg class="line" aria-hidden="true"><use href="#air-search" /></svg>
-            </button>
-            <a
-              class="air-icon air-github"
-              aria-label="在 GitHub 上查看 SCSWiki"
-              href="https://github.com/CWNU-Open-Source-Community/SCSWiki"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <svg
-                width="19"
-                height="19"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                aria-hidden="true"
-              >
-                <path
-                  d="M12 .7a11.6 11.6 0 0 0-3.66 22.6c.58.1.79-.26.79-.56v-2.17c-3.23.7-3.91-1.37-3.91-1.37-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.7.08-.7 1.16.08 1.78 1.2 1.78 1.2 1.03 1.77 2.71 1.26 3.37.97.11-.75.4-1.26.73-1.55-2.58-.29-5.29-1.29-5.29-5.74 0-1.27.45-2.31 1.2-3.12-.12-.3-.52-1.48.12-3.08 0 0 .97-.31 3.19 1.19a11.15 11.15 0 0 1 5.8 0c2.22-1.5 3.19-1.19 3.19-1.19.64 1.6.24 2.78.12 3.08.75.81 1.2 1.85 1.2 3.12 0 4.46-2.72 5.44-5.3 5.73.42.36.79 1.06.79 2.14v3.19c0 .31.21.67.8.56A11.6 11.6 0 0 0 12 .7Z"
-                />
-              </svg>
-            </a>
-            <button
-              class="air-icon air-menu"
-              type="button"
-              ref="menuButton"
-              :aria-label="menuOpen ? '关闭栏目' : '打开栏目'"
-              :aria-expanded="menuOpen"
-              @click="toggleMenu"
-              aria-controls="air-topics"
-            >
-              <svg class="line" aria-hidden="true" viewBox="0 0 24 24">
-                <path d="M3 9H21" />
-                <path d="M3 15H21" />
-              </svg>
-            </button>
-          </div>
-        </div>
-      </header>
-      <main>
+    <div class="air-page" ref="root" :class="{ 'air-inside': section && !searchOpen }">
+      <SiteHeader ref="header" :active="section?.id" v-model:search-open="searchOpen" />
+      <main v-show="!searchOpen">
         <div class="air-home" v-show="atHome">
           <section class="air-hero air-wrap" aria-label="SCSWiki">
             <div class="air-pitch">
@@ -225,7 +82,7 @@ onBeforeUnmount(() => {
                 type="button"
                 aria-controls="air-lookup"
                 aria-label="搜索知识库"
-                @click="toggleSearch"
+                @click="header?.toggleSearch()"
               >
                 <svg class="line" aria-hidden="true"><use href="#air-search" /></svg>
                 <span>搜索课程、资料和校园服务</span><kbd aria-hidden="true">/</kbd>
@@ -301,16 +158,9 @@ onBeforeUnmount(() => {
               </a>
             </div>
           </nav>
-          <HomeContributors v-if="hashReady && !section" />
+          <HomeContributors v-if="!section" />
         </div>
-        <HomeSearch v-if="searchOpen" @close="closeSearch" />
-        <HomeBrowse
-          v-if="section"
-          v-show="!searchOpen"
-          :key="section.id"
-          :section="section"
-          :course-id="courseId"
-        />
+        <HomeBrowse v-if="section" :key="section.id" :section="section" :course-id="courseId" />
       </main>
       <SectionFooter v-if="section && !searchOpen" :section="section.id" />
       <footer class="air-footer" v-show="atHome">
@@ -321,7 +171,7 @@ onBeforeUnmount(() => {
               <svg class="line" aria-hidden="true"><use href="#air-restart" /></svg>重播开场
             </button>
             <a :href="withBase('/faq/content-correction')">内容纠错</a>
-            <a href="#about">关于本站</a>
+            <a :href="withBase(sectionHref('about'))">关于本站</a>
           </div>
         </div>
       </footer>

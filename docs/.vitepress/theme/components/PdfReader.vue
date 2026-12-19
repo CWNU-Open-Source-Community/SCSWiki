@@ -1,60 +1,54 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { withBase } from 'vitepress';
+import MaterialPreview from './MaterialPreview.vue';
 
-const props = withDefaults(
-  defineProps<{
-    src: string;
-    title: string;
-    downloadName: string;
-    pages: number;
-    loading?: 'eager' | 'lazy';
-  }>(),
-  { loading: 'lazy' },
-);
+const props = defineProps<{
+  src: string;
+  title: string;
+  downloadName: string;
+  pages: number;
+  loading?: 'eager' | 'lazy';
+}>();
 
-const fileUrl = computed(() => withBase(props.src));
-const readerUrl = computed(() => `${fileUrl.value}#page=1&view=FitH&navpanes=0`);
+const root = ref<HTMLElement>();
+const visible = ref(props.loading === 'eager');
+let observer: IntersectionObserver | undefined;
+
+onMounted(() => {
+  if (visible.value) return;
+  observer = new IntersectionObserver(
+    ([entry]) => {
+      if (!entry.isIntersecting) return;
+      visible.value = true;
+      observer?.disconnect();
+    },
+    { rootMargin: '180px' },
+  );
+  observer.observe(root.value!);
+});
+onBeforeUnmount(() => observer?.disconnect());
 </script>
 
 <template>
-  <div class="pdf-reader">
-    <div class="pdf-reader__actions">
-      <span>PDF · {{ pages }} 页</span>
-      <a :href="fileUrl" :download="downloadName" :aria-label="`下载《${title}》PDF`"> 下载 PDF </a>
-    </div>
-    <iframe class="pdf-reader__frame" :src="readerUrl" :title="title" :loading="loading" />
+  <div class="pdf-reader" ref="root">
+    <MaterialPreview
+      v-if="visible"
+      :key="src"
+      :file="{ href: src, title, format: 'PDF' }"
+      :download-name="downloadName"
+      :pages="pages"
+    />
+    <a v-else :href="withBase(src)" :download="downloadName">下载《{{ title }}》PDF</a>
   </div>
 </template>
 
 <style scoped>
 .pdf-reader {
-  margin: 24px 0 40px;
+  margin: 15px 0 25px;
 }
-
-.pdf-reader__actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 10px;
-  color: var(--vp-c-text-2);
-  font-size: 14px;
-}
-
-.pdf-reader__frame {
+.pdf-reader > a {
   display: block;
-  width: 100%;
-  height: clamp(520px, 82vh, 1080px);
-  border: 1px solid var(--vp-c-divider);
-  background: var(--inside-bg);
-  border-radius: 14px;
-}
-
-@media (max-width: 640px) {
-  .pdf-reader__frame {
-    height: 75svh;
-    min-height: 480px;
-  }
+  min-height: 240px;
 }
 </style>

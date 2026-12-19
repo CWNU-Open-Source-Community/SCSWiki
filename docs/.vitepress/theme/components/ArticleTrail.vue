@@ -45,7 +45,6 @@ const files = computed(() => articleFiles(props.path));
     </div>
   </section>
   <nav v-for="group in groups" :key="group.title" class="article-trail" :aria-label="group.title">
-    <GuideArt v-if="section" :section="section === 'courses' ? 'faculty' : section" />
     <h2>{{ group.title }}</h2>
     <div class="article-trail-links">
       <a v-for="link in group.links" :key="link.href" :href="withBase(link.href)">
