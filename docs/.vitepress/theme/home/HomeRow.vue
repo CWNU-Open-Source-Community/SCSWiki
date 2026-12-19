@@ -9,7 +9,7 @@ defineProps<{ entry: Entry }>();
     class="air-row"
     :class="{ 'is-local': entry.href.startsWith('#') }"
     :href="withBase(entry.href)"
-    :target="entry.format === 'PDF' || entry.href.startsWith('https://') ? '_blank' : undefined"
+    :target="entry.href.startsWith('https://') ? '_blank' : undefined"
     :download="entry.format === 'ZIP' || undefined"
     rel="noopener"
   >

@@ -5,6 +5,7 @@ import { data as events } from '../../events.data';
 import { eventKinds, eventStatus, filterEvents } from '../../events';
 import { useEventClock } from '../useEventClock';
 import EventArtwork from './EventArtwork.vue';
+import SelectionMarker from '../home/SelectionMarker.vue';
 
 const query = ref('');
 const kind = ref('');
@@ -60,8 +61,8 @@ const switchArchive = (value: boolean) => {
   <main class="events-page">
     <div class="events-wrap">
       <div class="events-breadcrumb">
-        <a :href="withBase('/')">SCSWiki</a><span>/</span><span>成长与实践</span><span>/</span
-        ><strong>活动与竞赛</strong>
+        <a :href="withBase('/')">SCSWiki</a><span>/</span
+        ><a :href="withBase('/#research')">竞赛科研</a><span>/</span><strong>活动与竞赛</strong>
       </div>
       <section class="events-hero" aria-labelledby="events-title">
         <div class="events-hero-copy">
@@ -123,7 +124,8 @@ const switchArchive = (value: boolean) => {
               {{ archive ? '往期活动' : '探索活动' }}<span>找到适合你的下一站</span>
             </h2>
           </div>
-          <div class="events-view-switch" aria-label="活动时间范围">
+          <div class="events-view-switch" role="group" aria-label="活动时间范围">
+            <SelectionMarker :selected="archive ? 'archive' : 'current'" />
             <button
               :class="{ active: !archive }"
               :aria-pressed="!archive"
@@ -141,7 +143,8 @@ const switchArchive = (value: boolean) => {
         </div>
         <div class="events-filter-panel">
           <div class="events-filter-top">
-            <div class="events-tabs" aria-label="活动分类">
+            <div class="events-tabs" role="group" aria-label="活动分类">
+              <SelectionMarker :selected="kind + (archive ? '-archive' : '')" />
               <button :class="{ active: !kind }" :aria-pressed="!kind" @click="kind = ''">
                 全部 <span>{{ count('') }}</span></button
               ><button

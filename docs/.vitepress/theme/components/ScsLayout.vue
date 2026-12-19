@@ -1,82 +1,57 @@
 <script setup lang="ts">
 import DefaultTheme from 'vitepress/theme';
-import { inBrowser, useRoute } from 'vitepress';
-import { nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue';
+import { useData, withBase } from 'vitepress';
+import { computed, onMounted, onUnmounted, provide, ref, watchPostEffect } from 'vue';
+import { aboutSection, siteSections } from '../../site-map';
+import LiquidGlass from '../home/LiquidGlass.vue';
+import ReaderIcon from './ReaderIcon.vue';
 import ScsAssistant from './ScsAssistant.vue';
 import ScsCurrentPageTitle from './ScsCurrentPageTitle.vue';
 import ScsFloatingActions from './ScsFloatingActions.vue';
 import ScsNotFound from './ScsNotFound.vue';
 
 const { Layout } = DefaultTheme;
-const route = useRoute();
+const { page, frontmatter, hash } = useData();
+const materialDoc = computed(() => frontmatter.value.pageClass === 'scs-material-doc');
+const sections = [...siteSections, aboutSection];
+const section = computed(() =>
+  sections.find(({ activeMatch }) => new RegExp(activeMatch).test('/' + page.value.relativePath)),
+);
 const assistantTarget = ref<HTMLElement | null>(null);
+const materialAssistant = ref<HTMLElement | null>(null);
 provide('scsAssistantTarget', assistantTarget);
 
-let lastY = 0;
-let frame = 0;
-let pollTimer = 0;
-let settleTimer = 0;
+// VitePress scrolls to headings without opening a surrounding disclosure.
+watchPostEffect((onCleanup) => {
+  if (!materialDoc.value || !hash.value) return;
+  const anchors = document.querySelectorAll<HTMLAnchorElement>('.vp-doc details .header-anchor');
+  const details = Array.from(anchors)
+    .find((link) => link.hash === hash.value)
+    ?.closest('details');
+  if (!details) return;
+  details.open = true;
+
+  // The same outline link can be chosen again after manually collapsing it.
+  const outline = document.querySelector('.scs-material-doc .VPLocalNav');
+  const reopen = (event: Event) => {
+    if (event.target instanceof HTMLAnchorElement && event.target.hash === hash.value) {
+      details.open = true;
+    }
+  };
+  outline?.addEventListener('click', reopen, true);
+  onCleanup(() => outline?.removeEventListener('click', reopen, true));
+});
 
 function setNavState() {
-  frame = 0;
-
-  if (!inBrowser) {
-    return;
-  }
-
-  const root = document.documentElement;
-  const currentY = window.scrollY;
-  const atTop = currentY <= 12;
-
-  root.classList.toggle('scs-nav-expanded', atTop);
-  root.classList.toggle('scs-nav-condensed', !atTop);
-  root.classList.toggle('scs-nav-scrolling-up', !atTop && currentY < lastY);
-  root.classList.toggle('scs-nav-scrolling-down', !atTop && currentY > lastY);
-
-  lastY = currentY;
-}
-
-function queueNavState() {
-  if (frame === 0) {
-    frame = window.requestAnimationFrame(setNavState);
-  }
-
-  window.clearTimeout(settleTimer);
-  settleTimer = window.setTimeout(setNavState, 140);
+  document.documentElement.classList.toggle('scs-nav-condensed', window.scrollY > 12);
 }
 
 onMounted(() => {
   setNavState();
-  window.addEventListener('scroll', queueNavState, { passive: true });
-  window.addEventListener('wheel', queueNavState, { passive: true });
-  window.addEventListener('touchmove', queueNavState, { passive: true });
-  window.addEventListener('resize', queueNavState, { passive: true });
-  pollTimer = window.setInterval(() => {
-    if (window.scrollY !== lastY) {
-      queueNavState();
-    }
-  }, 120);
+  window.addEventListener('scroll', setNavState, { passive: true });
 });
 
-onUnmounted(() => {
-  window.removeEventListener('scroll', queueNavState);
-  window.removeEventListener('wheel', queueNavState);
-  window.removeEventListener('touchmove', queueNavState);
-  window.removeEventListener('resize', queueNavState);
-  window.clearInterval(pollTimer);
-  window.clearTimeout(settleTimer);
-
-  if (frame !== 0) {
-    window.cancelAnimationFrame(frame);
-  }
-});
-
-watch(
-  () => route.path,
-  () => {
-    nextTick(setNavState);
-  },
-);
+onUnmounted(() => window.removeEventListener('scroll', setNavState));
 </script>
 
 <template>
@@ -84,10 +59,19 @@ watch(
     <template #nav-bar-title-after>
       <ScsCurrentPageTitle />
     </template>
+    <template #nav-bar-content-before>
+      <span v-if="materialDoc" ref="materialAssistant" class="scs-material-assistant" />
+    </template>
+    <template #doc-before>
+      <a v-if="section" class="scs-section-link" :href="withBase('/#' + section.id)">
+        <ReaderIcon name="prev" />{{ section.title }}
+      </a>
+    </template>
     <template #not-found>
       <ScsNotFound />
     </template>
   </Layout>
-  <ScsAssistant :target="assistantTarget" />
+  <ScsAssistant :target="materialAssistant ?? assistantTarget" />
   <ScsFloatingActions />
+  <LiquidGlass />
 </template>

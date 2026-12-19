@@ -1,3 +1,4 @@
+import { cp } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitepress';
@@ -8,6 +9,8 @@ import { sidebar } from './sidebar';
 const base = process.env.VITEPRESS_BASE ?? '/';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
+const pdfAssets = path.join(repoRoot, 'node_modules/pdfjs-dist');
+
 export default defineConfig({
   title: 'SCSWiki',
   description: '西华师范大学计算机学院学生知识库（非官方）',
@@ -15,6 +18,25 @@ export default defineConfig({
   base,
   vite: {
     envDir: repoRoot,
+    define: {
+      __PDF_DEV_ROOT__: JSON.stringify('/@fs/' + pdfAssets.replaceAll('\\', '/') + '/'),
+    },
+  },
+  // Keep PDF.js character maps and fonts on the same origin as the course files.
+  async buildEnd({ outDir }) {
+    for (const name of ['cmaps', 'standard_fonts', 'LICENSE']) {
+      await cp(path.join(pdfAssets, name), path.join(outDir, 'pdfjs', name), { recursive: true });
+    }
+  },
+  transformPageData(page) {
+    // Give the file list and the document room to sit side by side on a desktop.
+    if (page.relativePath.startsWith('materials/')) {
+      Object.assign(page.frontmatter, {
+        sidebar: false,
+        aside: false,
+        pageClass: 'scs-material-doc',
+      });
+    }
   },
   cleanUrls: true,
   head: [['link', { href: '/logo.svg', rel: 'icon', type: 'image/svg+xml' }]],
@@ -44,6 +66,11 @@ export default defineConfig({
   },
   themeConfig: {
     logo: '/logo.svg',
+    sidebarMenuLabel: '栏目',
+    returnToTopLabel: '返回顶部',
+    darkModeSwitchLabel: '外观',
+    lightModeSwitchTitle: '切换到浅色模式',
+    darkModeSwitchTitle: '切换到深色模式',
     nav,
     sidebar,
     outline: {

@@ -15,7 +15,7 @@ type Contributor = {
   login: string;
 };
 
-const repository = process.env.GITHUB_REPOSITORY ?? 'pppolf/SCSWiki';
+const repository = process.env.GITHUB_REPOSITORY ?? 'CWNU-Open-Source-Community/SCSWiki';
 const outputPath = path.join(process.cwd(), 'docs', 'public', 'contributors.json');
 const apiUrl = `https://api.github.com/repos/${repository}/contributors?per_page=8`;
 
