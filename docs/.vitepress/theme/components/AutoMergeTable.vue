@@ -197,33 +197,35 @@ const mergedRows = computed(() => (table.value ? buildMergedRows(table.value.row
 </script>
 
 <template>
-  <table v-if="table" class="auto-merge-table">
-    <thead>
-      <tr>
-        <th
-          v-for="(header, index) in table.headers"
-          :key="`${header.text}-${index}`"
-          :style="{ textAlign: header.align }"
-        >
-          {{ header.text }}
-        </th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr v-for="(row, rowIndex) in mergedRows" :key="rowIndex">
-        <template v-for="(cell, columnIndex) in row" :key="columnIndex">
-          <td
-            v-if="cell"
-            :colspan="cell.colspan"
-            :rowspan="cell.rowspan"
-            :style="{ textAlign: cell.align }"
+  <div v-if="table" class="scs-table-wrap">
+    <table class="auto-merge-table">
+      <thead>
+        <tr>
+          <th
+            v-for="(header, index) in table.headers"
+            :key="`${header.text}-${index}`"
+            :style="{ textAlign: header.align }"
           >
-            {{ cell.text }}
-          </td>
-        </template>
-      </tr>
-    </tbody>
-  </table>
+            {{ header.text }}
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="(row, rowIndex) in mergedRows" :key="rowIndex">
+          <template v-for="(cell, columnIndex) in row" :key="columnIndex">
+            <td
+              v-if="cell"
+              :colspan="cell.colspan"
+              :rowspan="cell.rowspan"
+              :style="{ textAlign: cell.align }"
+            >
+              {{ cell.text }}
+            </td>
+          </template>
+        </tr>
+      </tbody>
+    </table>
+  </div>
   <slot v-else />
 </template>
 
@@ -231,5 +233,16 @@ const mergedRows = computed(() => (table.value ? buildMergedRows(table.value.row
 .auto-merge-table td[rowspan],
 .auto-merge-table td[colspan] {
   vertical-align: middle;
+}
+
+@media (max-width: 600px) {
+  .vp-doc .scs-table-wrap .auto-merge-table :is(th, td) {
+    padding: 9px 6px;
+    min-width: 0;
+    font-size: 13px;
+  }
+  .vp-doc .auto-merge-table :is(td[rowspan]:not([rowspan='1']), td:last-child) {
+    white-space: nowrap;
+  }
 }
 </style>

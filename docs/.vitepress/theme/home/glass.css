@@ -106,6 +106,7 @@
   --light-x: calc(50% + 45% * var(--glide, 0));
 }
 #scs-air .air-groups,
+#scs-air .guide-seasons,
 .material-library .material-shelf .resource-tabs,
 .events-page :is(.events-view-switch, .events-tabs) {
   border-radius: 48px;
@@ -120,11 +121,13 @@
   isolation: isolate;
 }
 #scs-air .air-groups button,
+#scs-air .guide-seasons button,
 .material-library .resource-tabs button {
   color: #4a4d56;
   border-radius: 45px;
 }
 #scs-air .air-groups button[aria-pressed='true'],
+#scs-air .guide-seasons button[aria-pressed='true'],
 .material-library .resource-tabs button[aria-pressed='true'] {
   font-weight: 620;
   color: #15161b;
@@ -165,7 +168,7 @@
 #scs-air .air-transport .air-icon:hover::before {
   background-color: #d9dfeabf;
 }
-#scs-air .guide-leads a:first-child,
+#scs-air .guide-lead .guide-cta,
 .scs-intro[open] button {
   background:
     radial-gradient(ellipse 63% 83% at var(--light-x, 20%) -12%, #ffffff4a, transparent),
@@ -182,7 +185,7 @@
 .scs-intro[open] button {
   background-color: #181920b8;
 }
-#scs-air .guide-leads a:first-child:hover {
+#scs-air .guide-lead:hover .guide-cta {
   opacity: 1;
   filter: brightness(1.16);
 }
@@ -304,7 +307,8 @@
       .air-launch,
       .air-groups button,
       .air-transport button,
-      .guide-leads a,
+      .guide-lead .guide-cta,
+      .guide-seasons button,
       .air-close,
       .air-footer button,
       .air-return
@@ -339,7 +343,8 @@
       .air-launch,
       .air-groups button,
       .air-transport button,
-      .guide-leads a,
+      .guide-lead .guide-cta,
+      .guide-seasons button,
       .air-close,
       .air-footer button,
       .air-return

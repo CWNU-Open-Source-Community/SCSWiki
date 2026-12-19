@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue';
 import { withBase } from 'vitepress';
 import { courseMaterials, type MaterialCategory, type MaterialFile } from '../../materials';
 import SelectionMarker from '../home/SelectionMarker.vue';
+import '../home/library.css';
 import ReaderIcon from './ReaderIcon.vue';
 import MaterialPreview from './MaterialPreview.vue';
 
@@ -20,10 +21,61 @@ const current = ref('');
 const selected = ref<MaterialFile>();
 const library = ref<HTMLElement>();
 const preview = ref<InstanceType<typeof MaterialPreview>>();
-const active = computed(
-  () => groups.value.find((g) => g.title === current.value) ?? groups.value[0],
-);
 const supportsPreview = (file: MaterialFile) => /\.pdf$/i.test(file.href);
+const active = computed(
+  () =>
+    groups.value.find((group) => group.title === current.value) ??
+    groups.value.find((group) =>
+      group.resources.some((resource) => resource.files.some(supportsPreview)),
+    ) ??
+    groups.value[0],
+);
+const query = ref('');
+const search = ref<HTMLInputElement>();
+const files = computed(() => active.value?.resources.flatMap((resource) => resource.files) ?? []);
+const searchTerm = (value: string) => value.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
+const sections = computed(() => {
+  const term = searchTerm(query.value);
+  const courseTitle = props.course ? courseMaterials[props.course].title : '';
+  return (
+    active.value?.resources.flatMap((resource) => {
+      const matches = resource.files.filter((file) =>
+        searchTerm([resource.title, file.title, file.role, file.format].join(' ')).includes(term),
+      );
+      if (!matches.length) return [];
+      const description =
+        resource.description === resource.title + '。' ? '' : resource.description;
+      // Single-file entries often repeat the title in all three fields.
+      const suffix = resource.title.startsWith(courseTitle)
+        ? resource.title.slice(courseTitle.length).trim()
+        : '';
+      const heading = suffix && !/^[a-z]/i.test(suffix) ? suffix : resource.title;
+      const titled =
+        resource.files.length > 1 ||
+        (resource.title !== matches[0].title && heading !== matches[0].title);
+      return [{ ...resource, heading: titled ? heading : '', description, files: matches }];
+    }) ?? []
+  );
+});
+// Archive-only categories have no inline reader. Link directly to the other documents in this course.
+const otherPapers = computed(() =>
+  groups.value
+    .filter((group) => group !== active.value)
+    .flatMap((group) =>
+      group.resources.flatMap((resource) =>
+        resource.files.filter(supportsPreview).map((file) => ({
+          group,
+          file,
+          label: resource.files.length === 1 ? resource.title : file.title,
+        })),
+      ),
+    ),
+);
+function fileInfo(file: MaterialFile, status?: string) {
+  const role =
+    file.role && file.role !== '文档' && !file.title.includes(file.role) ? file.role : '';
+  return [file.format, role, status].filter(Boolean).join(' · ');
+}
 watch(
   [groups, () => props.initialGroup],
   () => {
@@ -33,8 +85,9 @@ watch(
 );
 watch(
   active,
-  (group) => {
-    selected.value = group?.resources.flatMap((r) => r.files).find(supportsPreview);
+  () => {
+    query.value = '';
+    selected.value = files.value.find(supportsPreview);
   },
   { immediate: true },
 );
@@ -43,6 +96,12 @@ async function choose(file: MaterialFile, expand = false) {
   selected.value = file;
   await nextTick();
   if (expand) preview.value?.expand();
+}
+async function showPaper(group: MaterialCategory, file: MaterialFile) {
+  current.value = group.title;
+  await nextTick();
+  await choose(file);
+  library.value?.querySelector<HTMLButtonElement>('.selected .paper-main')?.focus();
 }
 </script>
 <template>
@@ -61,13 +120,41 @@ async function choose(file: MaterialFile, expand = false) {
             {{ group.title }}
           </button>
         </div>
-        <div :key="active.title" class="resource-sections">
-          <article v-for="resource in active.resources" :key="resource.title" class="resource-set">
-            <header>
-              <h3>{{ resource.title }}</h3>
+        <label v-if="files.length >= 8" class="library-filter">
+          <ReaderIcon name="search" />
+          <input
+            ref="search"
+            v-model="query"
+            type="search"
+            placeholder="搜索本分类中的文件"
+            aria-label="搜索本分类中的文件"
+            autocomplete="off"
+            @keydown.esc.stop="query = ''"
+          />
+        </label>
+        <p v-if="!sections.length" class="resource-empty" role="status">
+          没有匹配的文件。<button
+            type="button"
+            @click="
+              query = '';
+              search?.focus();
+            "
+          >
+            清除搜索
+          </button>
+        </p>
+        <div v-else :key="active.title" class="resource-sections">
+          <article
+            v-for="resource in sections"
+            :key="resource.title"
+            class="resource-set"
+            :aria-label="resource.title"
+          >
+            <header v-if="resource.heading">
+              <h3>{{ resource.heading }}</h3>
               <span v-if="resource.status">{{ resource.status }}</span>
             </header>
-            <p v-if="resource.description && resource.description !== resource.title + '。'">
+            <p v-if="resource.description">
               {{ resource.description }}
             </p>
             <div class="resource-papers">
@@ -87,22 +174,18 @@ async function choose(file: MaterialFile, expand = false) {
                   <span class="paper-symbol"><ReaderIcon name="file" /></span>
                   <span class="paper-name"
                     >{{ file.title
-                    }}<small
-                      >{{ file.format
-                      }}<template v-if="file.role && file.role !== '文档'">
-                        · {{ file.role }}</template
-                      ></small
-                    ></span
+                    }}<small>{{
+                      fileInfo(file, resource.heading ? undefined : resource.status)
+                    }}</small></span
                   >
                 </button>
                 <a v-else class="paper-main" :href="withBase(file.href)" download>
                   <span class="paper-symbol archive"><ReaderIcon name="archive" /></span>
                   <span class="paper-name"
                     >{{ file.title
-                    }}<small
-                      >{{ file.format
-                      }}<template v-if="file.role"> · {{ file.role }}</template></small
-                    ></span
+                    }}<small>{{
+                      fileInfo(file, resource.heading ? undefined : resource.status)
+                    }}</small></span
                   >
                 </a>
                 <button
@@ -129,37 +212,74 @@ async function choose(file: MaterialFile, expand = false) {
       <div v-if="selected" class="material-reading">
         <MaterialPreview ref="preview" :file="selected" :key="selected.href" />
       </div>
+      <nav v-else-if="otherPapers.length" class="other-papers" aria-label="本课程的其他资料">
+        <h3>本课程的其他资料</h3>
+        <button
+          v-for="{ group, file, label } in otherPapers"
+          :key="file.href"
+          type="button"
+          @click="showPaper(group, file)"
+        >
+          <ReaderIcon name="file" />{{ label }}<ReaderIcon name="next" />
+        </button>
+      </nav>
     </div>
     <p v-else>暂无资料。</p>
   </section>
 </template>
 <style scoped>
 .material-library {
-  --paper-bg: var(--vp-c-bg, white);
-  --paper-ink: var(--vp-c-text-1, #17171a);
-  --paper-quiet: var(--vp-c-text-2, #66666d);
-  --paper-line: var(--vp-c-divider, #e3e3e7);
-  --paper-blue: var(--vp-c-brand-1, #245abc);
   container: library / inline-size;
   font-size: 15px;
   line-height: 1.5;
-  color: var(--paper-ink);
-}
-:global(#scs-air .material-library) {
-  --paper-bg: #fff;
-  --paper-ink: #1c1c20;
-  --paper-quiet: #62626a;
-  --paper-line: #e3e3e8;
-  --paper-blue: #2456ac;
+  color: var(--inside-ink);
 }
 .material-layout {
   display: grid;
-  gap: clamp(24px, 3.1cqi, 40px);
+  gap: clamp(24px, 2.4cqi, 34px);
   align-items: start;
   grid-template-columns: minmax(0, 1fr);
 }
 .material-shelf {
   min-width: 0;
+}
+.other-papers {
+  border-top: 1px solid var(--inside-line);
+  padding-top: 20px;
+}
+.other-papers button {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--inside-line);
+  color: var(--inside-accent);
+  text-align: left;
+  font-weight: 520;
+}
+.other-papers button:hover {
+  color: var(--inside-deep);
+}
+.other-papers svg {
+  flex: none;
+}
+.other-papers svg:last-child {
+  margin-left: auto;
+  width: 16px;
+}
+.material-shelf .library-filter {
+  margin-bottom: 18px;
+}
+.material-shelf .resource-empty {
+  color: var(--inside-muted);
+  font-size: 15px;
+  margin: 0;
+}
+.material-shelf .resource-empty button {
+  min-height: 44px;
+  color: var(--inside-accent);
 }
 .material-reading {
   min-width: 0;
@@ -177,9 +297,9 @@ async function choose(file: MaterialFile, expand = false) {
   isolation: isolate;
   display: flex;
   padding: 4px;
-  background: color-mix(in srgb, var(--paper-line) 58%, transparent);
+  background: color-mix(in srgb, var(--inside-line) 58%, transparent);
   border-radius: 14px;
-  margin: 0 0 26px;
+  margin: 0 0 18px;
 }
 .resource-tabs :deep(.air-sweep) {
   position: absolute;
@@ -194,16 +314,16 @@ async function choose(file: MaterialFile, expand = false) {
   white-space: nowrap;
   text-align: center;
   padding: 0;
-  color: var(--paper-quiet);
+  color: var(--inside-muted);
   font-size: 14px;
   font-weight: 500;
 }
 .resource-tabs button[aria-pressed='true'] {
-  color: var(--paper-ink);
+  color: var(--inside-ink);
   font-weight: 640;
 }
 .resource-set + .resource-set {
-  margin-top: 27px;
+  margin-top: 22px;
 }
 .resource-set > header {
   display: flex;
@@ -213,44 +333,55 @@ async function choose(file: MaterialFile, expand = false) {
 }
 .resource-set > header span {
   font-size: 12px;
-  color: var(--paper-quiet);
+  color: var(--inside-muted);
   flex-shrink: 0;
 }
-.resource-set h3 {
-  font-size: 17px;
+.resource-set h3,
+.other-papers h3 {
+  font-size: 18px;
   font-weight: 620;
+  text-wrap: pretty;
   line-height: 1.45;
   margin: 0;
-  color: var(--paper-ink);
+  color: var(--inside-ink);
   padding: 0;
 }
 .resource-set p {
   margin: 5px 0 0;
   font-size: 14px;
   line-height: 1.6;
-  color: var(--paper-quiet);
+  color: var(--inside-muted);
 }
 .resource-papers {
-  display: grid;
-  gap: 7px;
-  margin-top: 13px;
+  background: var(--inside-paper);
+  border: 1px solid var(--inside-line);
+  border-radius: 16px;
+}
+.resource-set :is(p, header) + .resource-papers {
+  margin-top: 11px;
 }
 .paper-row {
   display: flex;
   align-items: center;
-  border: 1px solid var(--paper-line);
-  border-radius: 14px;
-  padding: 3px 6px 3px 13px;
-  transition:
-    background 0.18s,
-    border-color 0.18s;
+  padding: 2px 6px 2px 14px;
+  transition: background-color 0.18s;
+}
+.paper-row:first-child {
+  border-radius: 15px 15px 0 0;
+}
+.paper-row:last-child {
+  border-bottom-left-radius: 15px;
+  border-bottom-right-radius: 15px;
+}
+.paper-row + .paper-row {
+  border-top: 1px solid var(--inside-line);
 }
 .paper-row:hover {
-  border-color: color-mix(in srgb, var(--paper-line), var(--paper-ink) 26%);
+  background: color-mix(in srgb, var(--inside-soft) 50%, transparent);
 }
 .paper-row.selected {
-  background: color-mix(in srgb, var(--paper-blue) 5%, var(--paper-bg));
-  border-color: color-mix(in srgb, var(--paper-blue) 47%, var(--paper-line));
+  background: var(--inside-soft);
+  box-shadow: inset 3px 0 var(--inside-accent);
 }
 .paper-row .paper-main {
   display: flex;
@@ -259,39 +390,34 @@ async function choose(file: MaterialFile, expand = false) {
   gap: 12px;
   flex: 1;
   min-width: 0;
-  min-height: 65px;
+  min-height: 62px;
   padding-block: 9px;
 }
 .paper-symbol {
   display: grid;
   place-items: center;
-  border-radius: 9px;
-  width: 35px;
-  height: 41px;
-  flex-shrink: 0;
-  color: #b5473a;
-  background: #fbebea;
+  flex: none;
+  color: var(--inside-accent);
 }
 .paper-symbol svg {
-  width: 23px;
-  height: 23px;
+  width: 25px;
+  height: 25px;
   stroke-width: 1.5;
 }
 .paper-symbol.archive {
-  color: #875114;
-  background: #fbefd9;
+  color: var(--inside-deep);
 }
 .paper-name {
   font-size: 15px;
-  font-weight: 550;
+  font-weight: 560;
   line-height: 1.48;
   overflow-wrap: anywhere;
 }
 .paper-name small {
   display: block;
-  color: var(--paper-quiet);
+  color: var(--inside-muted);
   font-size: 12px;
-  margin-top: 4px;
+  margin-top: 2px;
   font-weight: 400;
 }
 .paper-row .paper-action {
@@ -303,14 +429,22 @@ async function choose(file: MaterialFile, expand = false) {
   padding: 0;
   font-size: 14px;
   border-radius: 10px;
-  color: var(--paper-blue);
+  color: var(--inside-accent);
 }
 .paper-row .paper-action:hover {
-  background: color-mix(in srgb, var(--paper-blue) 8%, transparent);
+  background: color-mix(in srgb, var(--inside-accent) 8%, transparent);
 }
 @container library (min-width:840px) {
   .material-layout.has-preview {
-    grid-template-columns: minmax(348px, 36%) minmax(0, 1fr);
+    grid-template-columns: minmax(348px, 35%) minmax(0, 1fr);
+  }
+  .material-layout:has(.other-papers) {
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    gap: 6cqi;
+  }
+  .other-papers {
+    border-top: 0;
+    padding-top: 10px;
   }
 }
 @container library (max-width:839px) {
@@ -336,10 +470,6 @@ async function choose(file: MaterialFile, expand = false) {
 @container library (max-width:370px) {
   .paper-row {
     padding: 2px 2px 2px 9px;
-  }
-  .paper-symbol {
-    width: 27px;
-    height: 33px;
   }
   .paper-symbol svg {
     width: 19px;

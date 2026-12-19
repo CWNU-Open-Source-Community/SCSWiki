@@ -37,6 +37,8 @@ const markdown = new MarkdownIt({
   linkify: true,
 });
 const isOpen = ref(false);
+const opener = ref<HTMLButtonElement>();
+const question = ref<HTMLTextAreaElement>();
 const isLoading = ref(false);
 const input = ref('');
 const messagesEl = ref<HTMLDivElement | null>(null);
@@ -62,8 +64,16 @@ const statusLabels: Record<string, string> = {
   'needs-review': '待核验',
 };
 
-function toggleAssistant() {
-  isOpen.value = !isOpen.value;
+function closeAssistant() {
+  isOpen.value = false;
+  opener.value?.focus({ preventScroll: true });
+}
+
+async function toggleAssistant() {
+  if (isOpen.value) return closeAssistant();
+  isOpen.value = true;
+  await nextTick();
+  question.value?.focus({ preventScroll: true });
   void scrollToBottom();
 }
 
@@ -262,9 +272,11 @@ async function scrollToBottom() {
   <div v-if="isEnabled" class="scs-assistant">
     <Teleport :to="target ?? 'body'" :disabled="!target">
       <button
+        ref="opener"
         class="scs-assistant__toggle"
         type="button"
-        aria-label="打开 SCSWiki 智能助手"
+        :aria-label="isOpen ? '收起 SCSWiki 智能助手' : '打开 SCSWiki 智能助手'"
+        aria-haspopup="dialog"
         title="SCSWiki 智能助手"
         :aria-expanded="isOpen"
         @click="toggleAssistant"
@@ -283,10 +295,11 @@ async function scrollToBottom() {
         class="scs-assistant__panel"
         role="dialog"
         aria-label="SCSWiki 智能助手"
+        @keydown.esc.stop="!$event.isComposing && closeAssistant()"
       >
         <header class="scs-assistant__header">
           <strong>智能助手</strong>
-          <button type="button" aria-label="关闭智能助手" title="关闭" @click="isOpen = false">
+          <button type="button" aria-label="关闭智能助手" title="关闭" @click="closeAssistant">
             ×
           </button>
         </header>
@@ -320,6 +333,7 @@ async function scrollToBottom() {
 
         <form class="scs-assistant__form" @submit.prevent="sendMessage">
           <textarea
+            ref="question"
             v-model="input"
             maxlength="500"
             rows="2"

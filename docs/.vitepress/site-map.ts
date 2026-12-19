@@ -49,7 +49,7 @@ export const siteSections: SiteSection[] = [
       {
         title: '新生指南',
         href: '/start/',
-        note: '报到时间、准备清单与入学手续',
+        note: '材料清单与入学手续',
         icon: 'cap',
         keywords: '开学准备 新生指南 入学 报到流程',
       },
@@ -110,7 +110,7 @@ export const siteSections: SiteSection[] = [
       {
         title: '转专业',
         href: '/services/transfer-major',
-        note: '申请条件、名额与考核流程',
+        note: '接收名额与考核流程',
         icon: 'switch',
         keywords: '转专业条件',
       },
@@ -157,7 +157,7 @@ export const siteSections: SiteSection[] = [
       {
         title: '活动与竞赛',
         href: '/events/#explore',
-        note: '按方向浏览竞赛和开源活动',
+        note: '学科竞赛与开源活动',
         icon: 'award',
         keywords: '找比赛 比赛 报名 学科竞赛',
       },
@@ -199,7 +199,7 @@ export const siteSections: SiteSection[] = [
         title: '开发与工具',
         href: '/development/',
         note: '开发环境与工具清单',
-        icon: 'code',
+        icon: 'tools',
       },
       {
         title: '科研与项目',
@@ -217,7 +217,7 @@ export const siteSections: SiteSection[] = [
       {
         title: '考研准备',
         href: '/career/postgraduate-exam',
-        note: '考试流程、初试科目与备考安排',
+        note: '初试科目与备考安排',
         icon: 'books',
         keywords: '研究生',
       },
@@ -258,7 +258,7 @@ export const siteSections: SiteSection[] = [
       {
         title: '教师查询',
         href: '/teacher/',
-        note: '按教研室和团队查找教师',
+        note: '按教研室或团队查找',
         icon: 'users',
         keywords: '找老师 师资',
       },
@@ -300,7 +300,7 @@ export const aboutSection: SiteSection = {
     },
     {
       href: '/about/contribute',
-      note: '提交纠错、补充内容与维护资料',
+      note: '纠正错误或补充资料',
       icon: 'branch',
       title: '参与贡献',
     },

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 defineProps<{ name: keyof typeof paths }>();
 const paths = {
+  search: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6',
   download: 'M12 3v12m-5-5 5 5 5-5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3',
   expand: 'M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5',
   close: 'm6 6 12 12M6 18 18 6',

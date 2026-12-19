@@ -199,7 +199,7 @@ onBeforeUnmount(() => {
   <Teleport :to="dialog ?? 'body'" :disabled="!expanded">
     <section ref="reader" class="reader" aria-label="PDF 预览" @keydown="handleKey">
       <header class="reader-head">
-        <strong>{{ file.title }}</strong>
+        <strong :title="file.title">{{ file.title }}</strong>
         <a
           v-if="!failed"
           :href="href"
@@ -295,26 +295,25 @@ onBeforeUnmount(() => {
   max-height: none;
   width: min(1230px, 96vw);
   overflow: visible;
-  color-scheme: light;
+  color: var(--inside-ink);
 }
 .reader-dialog::backdrop {
-  background: #14141db0;
+  background: #11172caa;
   backdrop-filter: blur(8px);
 }
 :global(html:has(.reader-dialog[open])) {
   overflow: hidden;
 }
 .reader {
-  color-scheme: light;
   container-type: inline-size;
   position: relative;
-  color: #26262b;
-  background: #f0f1f4;
-  border-radius: 18px;
-  border: 1px solid #dedfe5;
+  color: var(--inside-ink);
+  background: color-mix(in srgb, var(--inside-line) 62%, var(--inside-bg));
+  border-radius: 20px;
+  border: 1px solid var(--inside-line);
   overflow: hidden;
   line-height: 1.4;
-  box-shadow: 0 4px 16px #14162506;
+  box-shadow: 0 9px 28px -17px #19224c2e;
   --control: 36px;
 }
 .reader-head,
@@ -344,36 +343,43 @@ onBeforeUnmount(() => {
   transition: background 0.18s;
 }
 .reader :is(a, button):not(:disabled):hover {
-  background: #13141a0b;
+  background: color-mix(in srgb, var(--inside-accent) 9%, transparent);
 }
 .reader button:disabled {
   cursor: default;
-  color: #a9abb3;
+  color: var(--inside-muted);
+  opacity: 0.52;
 }
 .reader-head {
-  padding: 10px 14px 10px 21px;
-  background: white;
-  border-bottom: 1px solid #dfe0e6;
+  padding: 9px 12px 9px 20px;
+  background: var(--inside-paper);
+  border-bottom: 1px solid var(--inside-line);
   font-size: 15px;
 }
 .reader-head strong {
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
   font-weight: 600;
   color: inherit;
   margin-right: auto;
 }
 .reader-head a {
   padding: 0 10px;
-  color: #2457af;
+  flex: none;
+  color: var(--inside-accent);
   font-size: 14px;
 }
 .reader-tools {
   justify-content: center;
   font-size: 14px;
-  padding: 6px 0 1px;
+  padding: 4px 0;
+  background: var(--inside-bg);
+  color: var(--inside-deep);
+  border-bottom: 1px solid var(--inside-line);
   font-variant-numeric: tabular-nums;
 }
 .reader-tools label {
@@ -381,18 +387,18 @@ onBeforeUnmount(() => {
 }
 .reader-tools input {
   text-align: center;
-  color: #24252b;
-  background: #fff;
-  border: 1px solid #dedfe2;
+  color: var(--inside-ink);
+  background: var(--inside-paper);
+  border: 1px solid var(--inside-line);
   width: 38px;
-  height: 26px;
+  height: 28px;
   font: inherit;
   border-radius: 6px;
 }
 .reader-tools i {
   height: 16px;
   width: 1px;
-  background: #d4d5da;
+  background: var(--inside-line);
   margin: 0 12px;
 }
 .reader-tools .reader-scale {
@@ -401,8 +407,8 @@ onBeforeUnmount(() => {
 .reader-scroll {
   position: relative;
   overflow: auto;
-  padding: 10px 18px 18px;
-  max-height: clamp(355px, 66svh, 860px);
+  padding: 16px;
+  max-height: clamp(300px, min(70svh, 100svh - 244px), 900px);
   min-height: 220px;
   scrollbar-gutter: stable both-edges;
 }
@@ -410,10 +416,11 @@ onBeforeUnmount(() => {
   outline-offset: -2px;
 }
 .reader-paper {
-  box-shadow: 0 1px 6px #181a2921;
+  box-shadow: 0 2px 8px #181e3b24;
   position: relative;
   margin: auto;
   background: white;
+  color-scheme: light;
 }
 .reader-paper :deep(canvas) {
   width: 100%;
@@ -444,16 +451,21 @@ onBeforeUnmount(() => {
   position: absolute;
   inset: 50% auto auto 50%;
   transform: translate(-50%, -50%);
-  white-space: nowrap;
-  color: #4e4e58;
-  background: white;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  text-align: center;
+  color: var(--inside-muted);
+  background: var(--inside-paper);
   box-shadow: 0 1px 7px #12131b10;
   border-radius: 10px;
   padding: 11px 18px;
   font-size: 14px;
 }
 .reader-error a {
-  color: #2054a7;
+  display: inline-flex;
+  vertical-align: middle;
+  white-space: nowrap;
+  color: var(--inside-accent);
 }
 .reader-dialog .reader {
   display: grid;
@@ -461,12 +473,14 @@ onBeforeUnmount(() => {
   height: 94dvh;
 }
 .reader-dialog .reader-scroll {
+  display: flex;
+  flex-direction: column;
   max-height: none;
   min-height: 0;
   overscroll-behavior: contain;
 }
 .reader-dialog .reader-paper {
-  margin-inline: auto;
+  flex: none;
 }
 @container (max-width:520px) {
   .reader-head {
@@ -486,7 +500,7 @@ onBeforeUnmount(() => {
     scrollbar-gutter: auto;
   }
   .reader-tools {
-    padding-top: 2px;
+    padding-block: 2px;
     gap: 0;
     font-size: 13px;
   }
@@ -495,6 +509,17 @@ onBeforeUnmount(() => {
   }
   .reader-tools input {
     width: 32px;
+  }
+}
+@container (max-width:300px) {
+  .reader-tools button {
+    min-width: 30px;
+  }
+  .reader-tools .reader-scale {
+    min-width: 43px;
+  }
+  .reader-tools label {
+    gap: 4px;
   }
 }
 @media (max-width: 680px) {
@@ -510,6 +535,12 @@ onBeforeUnmount(() => {
   }
   .reader-dialog .reader-scroll {
     padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .reader-dialog::backdrop {
+    backdrop-filter: none;
+    background: #11172ce8;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

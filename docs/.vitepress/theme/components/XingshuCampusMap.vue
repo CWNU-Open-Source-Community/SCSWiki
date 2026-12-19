@@ -106,8 +106,20 @@ const featureRoots = new Map<string, THREE.Object3D>();
 const semanticNodes = new Map<string, THREE.Object3D>();
 const selectableMeshes: THREE.Mesh[] = [];
 const generatedOutlines: THREE.LineSegments[] = [];
+// The optional reference image keeps its original colours. Only tint the model's named materials.
+const modelPalette: Record<string, number> = {
+  'semantic-campus-ground': 0xe0e4f1,
+  'semantic-sports': 0xb6c0e1,
+  'semantic-water': 0x7395d6,
+  'semantic-internal-roads': 0x414c73,
+  'semantic-grass': 0xb3bee0,
+  'semantic-footpaths': 0x8b96bc,
+  'semantic-external-roads': 0xabb2c8,
+  S14_Xuan_Paper: 0xdce0ee,
+  S14_Building_Warm_White: 0xffffff,
+};
 const outlineMaterial = new THREE.LineBasicMaterial({
-  color: 0x35322c,
+  color: 0x242e50,
   opacity: 0.72,
   transparent: true,
   depthWrite: false,
@@ -141,7 +153,7 @@ function updateSelectionHelper() {
   const root = featureRoots.get(selectedId.value);
   if (!root) return;
   const box = new THREE.Box3().setFromObject(root);
-  selectionHelper = new THREE.Box3Helper(box, 0xa24736);
+  selectionHelper = new THREE.Box3Helper(box, 0x354ae1);
   selectionHelper.name = 'selected-building-outline';
   selectionHelper.renderOrder = 50;
   scene.add(selectionHelper);
@@ -373,13 +385,13 @@ async function initializeMap() {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.06;
-    renderer.setClearColor(0xded5c1);
+    renderer.setClearColor(0xe1e5f0);
     renderer.domElement.setAttribute('aria-label', '行署校区三维地图画布');
     host.value.append(renderer.domElement);
 
     scene = new THREE.Scene();
-    scene.add(new THREE.HemisphereLight(0xfff8e8, 0x716c62, 2.55));
-    const sun = new THREE.DirectionalLight(0xfff3d9, 2.05);
+    scene.add(new THREE.HemisphereLight(0xf9faff, 0x6a728e, 2.55));
+    const sun = new THREE.DirectionalLight(0xffffff, 2.05);
     sun.position.set(-220, 380, 160);
     scene.add(sun);
 
@@ -398,6 +410,13 @@ async function initializeMap() {
     });
     modelRoot = gltf.scene;
     modelRoot.name = 'xingshu-campus-model';
+    modelRoot.traverse((node) => {
+      if (!(node instanceof THREE.Mesh)) return;
+      const material = node.material;
+      if (material instanceof THREE.MeshStandardMaterial && material.name in modelPalette) {
+        material.color.setHex(modelPalette[material.name]);
+      }
+    });
     scene.add(modelRoot);
 
     const boundsObjects: THREE.Object3D[] = [];
@@ -487,18 +506,12 @@ onBeforeUnmount(disposeMap);
 </script>
 
 <template>
-  <section ref="shell" class="xingshu-map-shell" aria-labelledby="xingshu-map-title">
-    <header class="xingshu-map-header">
-      <div>
-        <p class="xingshu-map-kicker">新生专题 · 非官方学生白模</p>
-        <h2 id="xingshu-map-title">行署校区三维地图</h2>
-        <p>宣纸水墨风 · 点击建筑查看名称 · 不含屋顶字牌</p>
-      </div>
-      <span class="xingshu-map-status" :class="{ ready: isReady, error: errorMessage }">
-        {{ loadingText }}
-      </span>
-    </header>
-
+  <section
+    id="xingshu-map-title"
+    ref="shell"
+    class="xingshu-map-shell"
+    aria-label="行署校区三维地图"
+  >
     <div class="xingshu-map-toolbar" aria-label="地图控制栏">
       <label class="xingshu-map-select">
         <span>选择建筑</span>
@@ -525,7 +538,9 @@ onBeforeUnmount(disposeMap);
           <span v-if="errorMessage">{{ errorMessage }}</span>
         </div>
       </div>
-      <div class="xingshu-map-hint">拖动旋转 · 滚轮或双指缩放 · 点击白模选择建筑</div>
+      <div v-if="isFullscreen" class="xingshu-map-hint">
+        拖动旋转 · 滚轮或双指缩放 · 点击白模选择建筑
+      </div>
     </div>
 
     <footer class="xingshu-map-footer">
@@ -573,89 +588,24 @@ onBeforeUnmount(disposeMap);
 
 <style scoped>
 .xingshu-map-shell {
-  --map-paper: #ded5c1;
+  --map-paper: #e1e5f0;
   --map-accent: var(--scs-active);
   background: var(--scs-surface);
   border: 1px solid var(--scs-line);
-  border-radius: 12px;
-  box-shadow: var(--scs-card-shadow);
+  border-radius: 16px;
   color: var(--scs-text);
   margin: 24px 0;
   overflow: hidden;
 }
 
-.xingshu-map-header,
 .xingshu-map-toolbar,
 .xingshu-map-footer {
-  padding: 14px 16px;
-}
-
-.xingshu-map-header {
-  align-items: center;
-  display: flex;
-  gap: 18px;
-  justify-content: space-between;
-}
-
-.xingshu-map-header h2,
-.xingshu-map-header p {
-  margin: 0;
-}
-
-.vp-doc .xingshu-map-header h2 {
-  border-top: 0;
-  color: var(--vp-c-text-1);
-  font-size: 18px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  line-height: 1.4;
-  padding-top: 0;
-}
-
-.xingshu-map-header p:not(.xingshu-map-kicker) {
-  color: var(--scs-muted);
-  font-size: 13px;
-  line-height: 1.6;
-  margin-top: 2px;
-}
-
-.xingshu-map-kicker {
-  color: var(--map-accent);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  line-height: 1.4;
-  margin-bottom: 4px !important;
-}
-
-.xingshu-map-status {
-  background: var(--scs-soft-bg);
-  border: 1px solid var(--scs-line);
-  border-radius: 999px;
-  color: var(--scs-muted);
-  flex: 0 0 auto;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.3;
-  padding: 4px 10px;
-}
-
-.xingshu-map-status.ready {
-  background: var(--scs-success-bg);
-  border-color: var(--scs-success-border);
-  color: var(--scs-success-text);
-}
-
-.xingshu-map-status.error {
-  background: var(--scs-danger-bg);
-  border-color: var(--scs-danger-border);
-  color: var(--scs-danger-text);
+  padding: 16px 18px;
 }
 
 .xingshu-map-toolbar {
   align-items: end;
   background: var(--scs-soft-bg);
-  border-top: 1px solid var(--scs-line);
   display: grid;
   gap: 10px;
   grid-template-columns: minmax(220px, 1fr) auto;
@@ -667,6 +617,7 @@ onBeforeUnmount(disposeMap);
   font-size: 12px;
   font-weight: 600;
   gap: 6px;
+  min-width: 0;
 }
 
 .xingshu-map-select select,
@@ -677,7 +628,7 @@ onBeforeUnmount(disposeMap);
   color: var(--scs-text);
   font: inherit;
   font-size: 13px;
-  min-height: 36px;
+  min-height: 42px;
   transition:
     border-color 150ms ease,
     color 150ms ease,
@@ -686,6 +637,8 @@ onBeforeUnmount(disposeMap);
 
 .xingshu-map-select select {
   padding: 0 10px;
+  min-width: 0;
+  max-width: 100%;
   width: 100%;
 }
 
@@ -727,7 +680,7 @@ onBeforeUnmount(disposeMap);
   background: var(--map-paper);
   border-top: 1px solid var(--scs-line);
   border-bottom: 1px solid var(--scs-line);
-  height: clamp(480px, 68vh, 760px);
+  height: clamp(420px, 60vh, 680px);
   overflow: hidden;
   position: relative;
   touch-action: none;
@@ -742,7 +695,7 @@ onBeforeUnmount(disposeMap);
 
 .xingshu-map-loading {
   align-items: center;
-  color: #4a4438;
+  color: #222a4a;
   display: grid;
   gap: 6px;
   inset: 0;
@@ -871,7 +824,7 @@ onBeforeUnmount(disposeMap);
   border: 0;
   border-radius: 0;
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100vh;
   margin: 0;
   width: 100vw;
@@ -881,9 +834,11 @@ onBeforeUnmount(disposeMap);
   height: 100%;
 }
 
-@media (max-width: 720px) {
-  .xingshu-map-header {
-    align-items: start;
+@media (max-width: 820px), (min-width: 960px) and (max-width: 1100px) {
+  .xingshu-map-toolbar,
+  .xingshu-map-footer {
+    padding: 12px;
+    min-width: 0;
   }
 
   .xingshu-map-toolbar,
@@ -896,11 +851,11 @@ onBeforeUnmount(disposeMap);
   }
 
   .xingshu-map-stage {
-    height: min(62vh, 580px);
-    min-height: 430px;
+    height: clamp(350px, 54svh, 530px);
   }
 
   .xingshu-map-layers {
+    min-width: 0;
     flex-wrap: wrap;
   }
 

@@ -1,0 +1,33 @@
+.library-filter {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  color: var(--inside-muted);
+  background: var(--inside-paper);
+  border: 1px solid var(--inside-line);
+  border-radius: 24px;
+  padding-inline: 15px;
+}
+.library-filter input {
+  min-width: 0;
+  width: 100%;
+  font-size: 16px;
+  color: var(--inside-ink);
+  outline: none;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+.library-filter input::placeholder {
+  color: var(--inside-muted);
+}
+.library-filter:focus-within {
+  outline: 2px solid var(--inside-accent);
+  outline-offset: 2px;
+}
+.library-filter svg {
+  flex: none;
+}
