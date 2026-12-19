@@ -1,0 +1,888 @@
+/* Document and reader colours stay local to VitePress. The landing page has its own palette. */
+.Layout {
+  --vp-c-bg: var(--inside-paper);
+  --vp-c-bg-alt: var(--inside-bg);
+  --vp-c-bg-soft: var(--inside-bg);
+  --vp-c-bg-elv: var(--inside-paper);
+  --vp-c-text-1: var(--inside-ink);
+  --vp-c-text-2: var(--inside-muted);
+  --vp-c-text-3: var(--inside-muted);
+  --vp-c-brand-1: var(--inside-accent);
+  --vp-c-brand-2: var(--inside-deep);
+  --vp-c-brand-3: var(--inside-accent);
+  --vp-c-brand-soft: var(--inside-soft);
+  --vp-c-divider: var(--inside-line);
+  --vp-c-gutter: var(--inside-line);
+  --vp-nav-bg-color: color-mix(in srgb, var(--inside-paper) 84%, transparent);
+  --vp-local-nav-bg-color: var(--inside-paper);
+  --scs-text: var(--inside-ink);
+  --scs-muted: var(--inside-muted);
+  --scs-subtle: var(--inside-muted);
+  --scs-active: var(--inside-accent);
+  --scs-hover: var(--inside-deep);
+  --scs-line: var(--inside-line);
+  --scs-line-strong: color-mix(in srgb, var(--inside-line), var(--inside-muted) 28%);
+  --scs-surface: var(--inside-paper);
+  --scs-soft-bg: var(--inside-bg);
+  --scs-info-bg: var(--inside-bg);
+  --scs-info-border: var(--inside-line);
+  --scs-info-text: var(--inside-accent);
+  --scs-warning-bg: var(--inside-soft);
+  --scs-warning-border: var(--inside-accent);
+  --scs-warning-text: var(--inside-deep);
+  --scs-success-bg: var(--inside-soft);
+  --scs-success-text: var(--inside-accent);
+  --scs-success-border: var(--inside-line);
+  color: var(--inside-ink);
+}
+.scs-article,
+.scs-material-doc {
+  background: var(--inside-bg);
+}
+.Layout .VPNavBarMenuGroup .button.active {
+  color: var(--inside-accent) !important;
+}
+.scs-article {
+  --page-width: 1320px;
+  --page-inset: max(clamp(24px, 3.5vw, 56px), (100% - var(--page-width)) / 2);
+  --column-gap: clamp(20px, 2vw, 32px);
+  --vp-sidebar-width: clamp(185px, 16.5vw, 224px);
+  --top-gap: clamp(22px, 2vw, 32px);
+}
+.scs-article .VPDoc > .container > .content {
+  padding: 0;
+  min-width: 0;
+  max-width: none;
+}
+.scs-article .VPDoc.has-aside > .container > .content > .content-container {
+  background: var(--inside-paper);
+  border: 1px solid var(--inside-line);
+  border-radius: 20px;
+  padding: 20px clamp(26px, 2.7vw, 44px) 28px;
+  max-width: 59rem;
+}
+.scs-article .VPDoc {
+  padding: var(--top-gap) 0 72px;
+}
+.Layout.scs-article .VPContent {
+  padding-inline: var(--page-inset);
+}
+.scs-article .VPDoc > .container {
+  display: flex;
+  align-items: flex-start;
+  max-width: none;
+  column-gap: var(--column-gap);
+}
+.scs-article .VPDoc > .container > .aside {
+  padding: 6px 0 0;
+  flex: 0 0 clamp(184px, 15vw, 208px);
+  max-width: none;
+  min-width: 0;
+  position: sticky;
+  top: calc(var(--vp-nav-height) + var(--top-gap));
+}
+.scs-article .VPDoc .aside-curtain,
+.scs-article .VPSidebar .curtain {
+  display: none;
+}
+.scs-article .VPDoc .aside-container {
+  position: static;
+  padding: 0;
+  width: auto;
+  height: auto;
+  max-height: calc(100dvh - var(--vp-nav-height) - var(--top-gap) - 30px);
+  scrollbar-width: thin;
+}
+.scs-article .VPDoc .aside-content {
+  min-height: 0;
+  padding-bottom: 80px;
+}
+@media (min-width: 960px) {
+  .scs-article:not(.scs-directory) .VPContent {
+    padding-left: calc(var(--page-inset) + var(--vp-sidebar-width) + var(--column-gap));
+  }
+  .scs-article .VPSidebar,
+  .scs-article .programming-language-nav {
+    background: transparent;
+    width: var(--vp-sidebar-width);
+    left: var(--page-inset);
+    border: none;
+    padding: 6px 0 48px;
+    top: calc(var(--vp-nav-height) + var(--top-gap));
+    scrollbar-width: thin;
+  }
+  .scs-article .VPSidebar .nav {
+    padding: 0;
+  }
+  .scs-directory .VPSidebar,
+  .scs-directory .VPLocalNav {
+    display: none;
+  }
+  .scs-directory .VPDoc > .container > .aside {
+    flex-basis: clamp(250px, 23vw, 325px);
+    display: block;
+    padding: 0;
+  }
+  .scs-article:is(.scs-directory, .scs-wide)
+    .VPDoc.has-aside
+    > .container
+    > .content
+    > .content-container {
+    max-width: none;
+  }
+}
+.scs-directory .VPDoc .VPDocAsideOutline,
+.scs-wide .VPDoc > .container > .aside,
+.scs-article:not(.scs-directory) .VPDoc > .container > .aside:not(:has(.outline-link)) {
+  display: none;
+}
+@media (max-width: 959px) {
+  .scs-article {
+    --page-inset: clamp(12px, 3.4vw, 28px);
+    --top-gap: 16px;
+  }
+  .scs-directory .VPDoc > .container {
+    flex-direction: column;
+  }
+  .scs-directory .VPDoc > .container > .aside {
+    display: block;
+    position: static;
+    flex: auto;
+    order: 2;
+    padding: 28px 12px 0;
+  }
+  .scs-directory .VPDoc .aside-container {
+    max-height: none;
+  }
+  .scs-directory .VPDoc .aside-content {
+    padding: 0;
+  }
+  .scs-directory .article-trail .guide-art {
+    display: none;
+  }
+  .scs-article .VPSidebar:not(.open) {
+    visibility: hidden;
+  }
+  .scs-article .VPSidebar.open {
+    background: var(--inside-paper);
+  }
+}
+@media (max-width: 600px) {
+  .scs-article {
+    --page-inset: 0px;
+    --top-gap: 0px;
+    background: var(--inside-paper);
+  }
+  .scs-article .VPDoc.has-aside > .container > .content > .content-container {
+    padding: 12px clamp(18px, 5vw, 26px) 20px;
+    border: 0;
+    border-radius: 0;
+  }
+  .scs-directory .VPDoc > .container > .aside {
+    padding: 8px clamp(18px, 5vw, 26px) 16px;
+  }
+}
+
+/* Navigation rails */
+.scs-article .VPSidebarItem.level-0 > .item {
+  margin-bottom: 8px;
+  padding-inline: 12px;
+}
+.scs-article .VPSidebarItem.level-0 > .item > .text {
+  color: var(--inside-deep);
+  font-size: 16px;
+  font-weight: 650;
+  padding-block: 5px;
+}
+.scs-article .VPSidebarItem .text {
+  color: var(--inside-muted);
+  font-size: 14px;
+  line-height: 1.55;
+  padding: 0;
+}
+.scs-article .VPSidebarItem.is-link > .item > .link {
+  display: flex;
+  align-items: center;
+  border-radius: 10px;
+  min-height: 38px;
+  padding: 7px 12px;
+  margin: 1px 0;
+  transition: background-color 140ms ease;
+}
+.scs-article .VPSidebarItem.is-link:not(.is-active) > .item > .link:hover {
+  background: var(--inside-paper);
+}
+.scs-article .VPSidebarItem.is-active > .item > .link {
+  background: var(--inside-soft);
+}
+.scs-article .VPSidebar .VPSidebarItem.is-link.is-active > .item > .link > .text {
+  color: var(--inside-accent);
+  font-weight: 640;
+}
+.scs-article .VPSidebarItem .indicator {
+  display: none;
+}
+.scs-article .VPDocAsideOutline .content {
+  padding-left: 18px;
+}
+.scs-article .VPDocAsideOutline .outline-title {
+  color: var(--inside-deep);
+  font-size: 15px;
+  font-weight: 650;
+  margin-bottom: 6px;
+}
+.scs-article .VPDocAsideOutline .outline-link {
+  color: var(--inside-muted);
+  font-size: 14px;
+  line-height: 1.55;
+  padding: 5px 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.scs-article .VPDocAsideOutline .outline-link:is(.active, :hover) {
+  color: var(--inside-accent);
+}
+.scs-article .VPDocAsideOutline .outline-link.active {
+  font-weight: 640;
+}
+.Layout .VPLocalNav .VPLocalNavOutlineDropdown {
+  padding-block: 0;
+}
+.Layout .VPLocalNav .VPLocalNavOutlineDropdown button,
+.Layout .VPLocalNav .container > .menu {
+  font-size: 14px;
+  min-height: 47px;
+}
+.Layout .VPLocalNav .VPLocalNavOutlineDropdown .items {
+  background: var(--inside-paper);
+  border: 1px solid var(--inside-line);
+  border-radius: 16px;
+  box-shadow: var(--scs-card-shadow-hover);
+  top: 44px;
+}
+@media (min-width: 960px) {
+  .VPLocalNav:not(.has-sidebar) .VPLocalNavOutlineDropdown .items {
+    left: 32px;
+  }
+}
+@media (max-width: 959px) {
+  .Layout .VPSidebar {
+    border-radius: 0 20px 20px 0;
+    padding-inline: 18px;
+  }
+  .scs-article .VPSidebarItem.is-link > .item > .link {
+    min-height: 44px;
+  }
+}
+.article-breadcrumb {
+  display: flex;
+  float: inline-start;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 44px;
+  margin: 0 14px 12px 0;
+  position: relative;
+  z-index: 1;
+  font-size: 14px;
+  color: var(--inside-muted);
+}
+.article-breadcrumb svg {
+  width: 14px;
+  height: 14px;
+}
+.article-breadcrumb a {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+}
+.article-breadcrumb a:last-child,
+.article-breadcrumb a:hover {
+  color: var(--inside-accent);
+}
+.scs-article .content-meta .content-meta__notice {
+  color: var(--inside-accent);
+  font-weight: 650;
+}
+.scs-article .vp-doc .content-meta[open] summary {
+  color: var(--inside-accent);
+}
+@media (max-width: 600px) {
+  .article-breadcrumb {
+    margin: 0 6px 4px 0;
+    font-size: 13px;
+    gap: 4px;
+  }
+  .Layout .vp-doc .content-meta:first-child summary {
+    min-width: max-content;
+    min-height: 44px;
+  }
+}
+.scs-article :is(a, button, summary, select, input):focus-visible {
+  outline: 2px solid var(--inside-accent);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+/* The page title and introduction are the top of the article, not a separate banner. */
+.scs-article .vp-doc > div > h1 {
+  color: var(--inside-deep);
+  font-size: clamp(1.875rem, 1.37rem + 1.38vw, 2.5rem);
+  font-weight: 665;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+  margin-bottom: 14px;
+}
+.scs-article .vp-doc > div > h1 + p {
+  font-size: 1.03em;
+  margin-top: 0;
+}
+.scs-article .vp-doc > div > h2 {
+  color: var(--inside-deep);
+  font-size: clamp(1.3rem, 1.12rem + 0.46vw, 1.55rem);
+  font-weight: 640;
+  margin: 32px 0 14px;
+}
+.scs-article .vp-doc > div > h3 {
+  margin: 24px 0 9px;
+  color: var(--inside-deep);
+}
+.scs-article .vp-doc > div > :is(p, ul, ol) {
+  margin-block: 13px;
+  overflow-wrap: anywhere;
+  line-height: 1.8;
+}
+.scs-article .vp-doc > div > :is(ul, ol) li::marker {
+  color: var(--inside-accent);
+}
+.scs-article .vp-doc .custom-block,
+.scs-article .vp-doc blockquote {
+  border: none;
+  border-radius: 14px;
+  padding: 15px 19px;
+}
+.scs-article .vp-doc .custom-block .custom-block-title {
+  font-size: 15px;
+  line-height: 1.6;
+  margin-bottom: 5px;
+}
+.scs-article .vp-doc .custom-block p:not(.custom-block-title) {
+  font-size: 15px;
+  line-height: 1.75;
+}
+.scs-article .vp-doc .custom-block.warning .custom-block-title {
+  color: var(--inside-accent);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.scs-article .vp-doc .custom-block.warning .custom-block-title::before {
+  content: '!';
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  font: 650 12px/1 var(--vp-font-family-base);
+  width: 17px;
+  height: 17px;
+}
+.scs-article .vp-doc .scs-table-wrap {
+  border-radius: 14px;
+  margin-block: 16px 22px;
+}
+.scs-article .vp-doc thead th {
+  color: var(--inside-deep);
+  background: var(--inside-soft);
+  font-size: 14px;
+}
+.scs-article .vp-doc tbody td {
+  font-size: 0.9em;
+  font-variant-numeric: tabular-nums;
+}
+.scs-article .vp-doc .scs-table-wrap td {
+  max-width: 32em;
+  overflow-wrap: anywhere;
+}
+.scs-article .vp-doc .scs-table-wrap tr:nth-child(2n) {
+  background: color-mix(in srgb, var(--inside-bg) 65%, transparent);
+}
+.scs-article .vp-doc > div > div[class*='language-'] {
+  border-radius: 14px;
+  margin-inline: 0;
+}
+.scs-article .vp-doc .katex-display {
+  overflow: auto hidden;
+}
+.scs-article .VPDocFooter {
+  margin-top: 34px;
+}
+.scs-article .VPDocFooter .edit-info {
+  align-items: center;
+  padding-bottom: 13px;
+}
+.scs-article .VPDocFooter .prev-next {
+  padding-top: 18px;
+}
+.scs-article .VPDocFooter .pager-link {
+  background: var(--inside-bg);
+  border: 1px solid transparent;
+  border-radius: 14px;
+  padding: 12px 16px;
+}
+.scs-article .VPDocFooter .pager-link:hover {
+  background: var(--inside-soft);
+  border-color: var(--inside-line);
+}
+.scs-article .VPDocFooter .pager-link .title {
+  color: var(--inside-deep);
+  line-height: 1.5;
+}
+.scs-article .VPDocFooter .pager-link .desc {
+  color: var(--inside-muted);
+}
+.scs-directory .VPDocFooter .prev-next {
+  display: none;
+}
+@media (max-width: 600px) {
+  .scs-article .vp-doc > div > h2 {
+    margin-top: 28px;
+  }
+  .scs-article .VPDocFooter .pager-link {
+    padding: 12px;
+  }
+  .scs-article .VPDocFooter .pager-link .title {
+    overflow-wrap: anywhere;
+  }
+  .scs-article .vp-doc .custom-block,
+  .scs-article .vp-doc blockquote {
+    padding: 13px 15px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scs-article
+    :is(
+      .VPSidebarItem .link,
+      .VPDocAsideOutline .outline-link,
+      .VPDocFooter .pager-link,
+      .vp-doc a,
+      .teacher-details summary::after
+    ) {
+    transition: none;
+  }
+}
+
+/* Directory pages use the space normally occupied by the topic sidebar. */
+.scs-article .VPSidebar .nav > .group {
+  width: 100%;
+}
+.scs-article .VPSidebar .nav > .group:first-of-type {
+  padding-top: 0;
+}
+.article-trail {
+  margin: 0 0 30px;
+}
+.article-trail .guide-art {
+  display: block;
+  width: 80%;
+  height: auto;
+  margin: 0 auto 22px;
+  object-fit: contain;
+}
+.article-trail h2 {
+  margin: 0 0 8px;
+  font-size: 19px;
+  font-weight: 640;
+  color: var(--inside-deep);
+  line-height: 1.45;
+}
+.article-trail-links {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  column-gap: 30px;
+}
+.article-trail-links a {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-width: 0;
+  min-height: 58px;
+  gap: 12px;
+  padding: 15px 0;
+  border-bottom: 1px solid var(--inside-line);
+  color: var(--inside-ink);
+  overflow-wrap: anywhere;
+}
+.article-trail-links strong {
+  display: block;
+  font-size: 16px;
+  line-height: 1.45;
+  font-weight: 590;
+}
+.article-trail-links small {
+  display: block;
+  margin-top: 4px;
+  font-size: 14px;
+  color: var(--inside-muted);
+  line-height: 1.55;
+}
+.article-trail-links svg {
+  flex: none;
+  color: var(--inside-muted);
+  width: 16px;
+  height: 16px;
+}
+.article-trail-links a:hover,
+.article-trail-links a:hover svg {
+  color: var(--inside-accent);
+}
+.scs-directory .article-trail {
+  margin-inline: 5px;
+}
+.scs-directory .VPDocFooter {
+  margin-top: 26px;
+}
+.scs-directory .VPDocFooter .edit-info {
+  padding-bottom: 0;
+}
+.scs-article .vp-doc :is(#课程页面, #报到事项, #入校生活, #学院与发展) + ul,
+.scs-directory .vp-doc :is(#相关页面, #已整理, #已整理的学院办事与政策入口) + ul {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  column-gap: clamp(18px, 2.1vw, 34px);
+}
+.scs-article .vp-doc :is(#课程页面, #报到事项, #入校生活, #学院与发展) + ul {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+  border-top: 1px solid var(--inside-line);
+}
+.scs-article .vp-doc :is(#课程页面, #报到事项, #入校生活, #学院与发展) + ul > li,
+.scs-directory .vp-doc :is(#相关页面, #已整理, #已整理的学院办事与政策入口) + ul > li {
+  padding: 0;
+  margin: 0;
+  border-bottom: 1px solid var(--inside-line);
+  position: relative;
+}
+.scs-article .vp-doc :is(#课程页面, #报到事项, #入校生活, #学院与发展) + ul > li > a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 60px;
+  color: var(--inside-ink);
+  text-decoration: none;
+  font-weight: 550;
+}
+.scs-article .vp-doc :is(#课程页面, #报到事项, #入校生活, #学院与发展) + ul > li > a:hover {
+  color: var(--inside-accent);
+}
+.scs-article .vp-doc :is(#课程页面, #报到事项, #入校生活, #学院与发展) + ul > li > a::after,
+.scs-article .teacher-overview-card::after,
+.scs-directory .vp-doc :is(#相关页面, #已整理, #已整理的学院办事与政策入口) + ul > li::after {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: solid var(--inside-muted);
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+  margin-right: 6px;
+}
+.scs-directory .vp-doc :is(#相关页面, #已整理, #已整理的学院办事与政策入口) + ul > li {
+  padding: 16px 36px 16px 0;
+  font-size: 16px;
+  color: var(--inside-muted);
+}
+.scs-directory .vp-doc :is(#相关页面, #已整理, #已整理的学院办事与政策入口) + ul > li::after {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  margin-top: -4px;
+  pointer-events: none;
+}
+.scs-directory .vp-doc :is(#相关页面, #已整理, #已整理的学院办事与政策入口) + ul > li > a {
+  font-size: 17px;
+  text-decoration: none;
+  font-weight: 630;
+}
+.scs-directory .vp-doc :is(#相关页面, #已整理, #已整理的学院办事与政策入口) + ul > li > a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.scs-directory .vp-doc :is(#相关页面, #已整理, #已整理的学院办事与政策入口) + ul > li:hover {
+  color: var(--inside-ink);
+}
+.scs-article .teacher-overview-grid {
+  border-top: 1px solid var(--inside-line);
+  margin: 18px 0 26px;
+}
+.scs-article .teacher-overview-card {
+  display: grid;
+  grid-template-columns: minmax(10rem, 32%) 1fr auto;
+  align-items: center;
+  gap: 14px;
+  min-height: 78px;
+  border-bottom: 1px solid var(--inside-line);
+  padding: 14px 0;
+  overflow-wrap: anywhere;
+}
+.scs-article .teacher-overview-card .teacher-card-kicker {
+  display: none;
+}
+.scs-article .teacher-overview-card strong,
+.scs-article .teacher-card strong {
+  font-size: 17px;
+  line-height: 1.45;
+  font-weight: 620;
+  color: var(--inside-ink);
+}
+.scs-article .teacher-overview-card span:last-child,
+.scs-article .teacher-card span:last-child {
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.6;
+  color: var(--inside-muted);
+}
+.scs-article .teacher-overview-card:hover strong,
+.scs-article .teacher-card.is-ready:hover strong {
+  color: var(--inside-accent);
+}
+.scs-article .teacher-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 275px), 1fr));
+  gap: 0 26px;
+  border-top: 1px solid var(--inside-line);
+  margin: 20px 0 28px;
+}
+.scs-article .teacher-card {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--inside-line);
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-items: baseline;
+  gap: 6px 12px;
+  overflow-wrap: anywhere;
+}
+.scs-article .teacher-card strong {
+  order: -1;
+}
+.scs-article .teacher-card span:last-child {
+  flex: 100%;
+  font-size: 14px;
+}
+.scs-article .teacher-card-kicker {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.scs-article .teacher-card.is-pending {
+  color: var(--inside-muted);
+}
+@media (max-width: 650px) {
+  .scs-article .teacher-overview-card {
+    grid-template-columns: 1fr auto;
+    gap: 4px 12px;
+  }
+  .scs-article .teacher-overview-card span:last-child {
+    grid-column: 1;
+    font-size: 14px;
+  }
+  .scs-article .teacher-overview-card::after {
+    grid-row: 1/3;
+    grid-column: 2;
+  }
+  .scs-article .vp-doc :is(#课程页面, #报到事项, #入校生活, #学院与发展) + ul > li > a {
+    min-height: 52px;
+  }
+}
+@media (min-width: 960px) {
+  .scs-article .vp-doc #关键时间 + .scs-table-wrap td:first-child {
+    min-width: 14em;
+    white-space: nowrap;
+  }
+}
+
+@media (min-width: 960px) and (max-width: 1279px) {
+  .scs-article:has(.VPLocalNav:not(.empty)) .VPSidebar {
+    top: calc(var(--vp-nav-height) + var(--top-gap) + 48px);
+  }
+  .scs-article .VPLocalNav.has-sidebar {
+    padding-inline-start: calc(var(--page-inset) + var(--vp-sidebar-width));
+  }
+}
+@media (max-width: 959px) {
+  .Layout .VPNav .DocSearch-Button {
+    display: flex;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+  }
+  .Layout .VPNav .DocSearch-Search-Icon {
+    margin-right: 0;
+  }
+}
+@media (max-width: 449px) {
+  .scs-article .article-breadcrumb > :is(a:first-child, a:first-child + svg) {
+    display: none;
+  }
+}
+@media (max-width: 374px) {
+  .scs-article
+    .article-breadcrumb:has(> a:nth-of-type(3)):has(+ .main .content-meta summary span + span) {
+    float: none;
+    margin: 0;
+  }
+  .scs-article
+    .article-breadcrumb:has(> a:nth-of-type(3))
+    + .main
+    .content-meta:first-child
+    summary:has(span + span) {
+    margin-left: 0;
+    min-height: 36px;
+  }
+}
+
+/* Native fragment jumps may happen before VitePress handles the same URL. */
+html:has(.scs-article, .scs-material-doc) {
+  scroll-padding-top: calc(var(--vp-nav-height) + 70px);
+}
+@media (min-width: 1280px) {
+  html:has(.scs-article:not(.scs-wide), .scs-material-doc) {
+    scroll-padding-top: calc(var(--vp-nav-height) + 22px);
+  }
+  .scs-wide .VPLocalNav.has-sidebar:not(.empty) {
+    display: block;
+    padding-inline-start: calc(var(--page-inset) + var(--vp-sidebar-width));
+  }
+  .scs-wide .VPSidebar {
+    top: calc(var(--vp-nav-height) + var(--top-gap) + 48px);
+  }
+}
+@media (min-width: 960px) {
+  .scs-article .VPLocalNav.has-sidebar .VPLocalNavOutlineDropdown .items {
+    left: calc(var(--page-inset) + var(--vp-sidebar-width) + var(--column-gap));
+  }
+}
+@media (max-width: 460px) {
+  .scs-article .vp-doc blockquote {
+    padding: 12px;
+    text-wrap: pretty;
+  }
+  .scs-article .vp-doc blockquote > p {
+    font-size: 15px;
+  }
+}
+
+.article-trail-files a {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--inside-line);
+  color: var(--inside-accent);
+}
+.article-trail-files a span {
+  color: var(--inside-ink);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.article-trail-files a:hover span {
+  color: var(--inside-accent);
+}
+.article-trail-files small {
+  color: var(--inside-muted);
+}
+.VPDocFooter .article-trail-links:has(> :nth-child(4)) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+}
+@media (prefers-reduced-motion: reduce) {
+  .Layout
+    .VPNav
+    :is(.VPNavBar, .VPNavBar .container, .content-body, .VPNavBarTitle .title, .VPNavBarMenu),
+  .Layout .VPLocalNav .VPLocalNavOutlineDropdown :is(.icon, .items),
+  .scs-floating-actions .scs-back-to-top,
+  .Layout .teacher-details summary::after {
+    transition: none;
+  }
+}
+
+.article-feedback ol {
+  padding-left: 1.5em;
+  list-style: decimal;
+  font-size: 16px;
+  line-height: 1.9;
+  color: var(--inside-ink);
+}
+.article-feedback li::marker {
+  color: var(--inside-muted);
+}
+.article-feedback .article-trail-links a {
+  color: var(--inside-accent);
+}
+.article-feedback .article-trail-links a:hover {
+  text-decoration: underline;
+}
+.article-map-link {
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 2vw, 26px);
+  margin: 0 0 28px;
+  border-radius: 16px;
+  background: var(--inside-soft);
+  color: var(--inside-deep);
+  overflow: hidden;
+  line-height: 1.5;
+}
+.article-map-link:hover {
+  color: var(--inside-accent);
+}
+.article-map-link .guide-art {
+  width: 36%;
+  height: 146px;
+  object-fit: cover;
+}
+.article-map-link strong {
+  display: block;
+  font-size: 18px;
+}
+.article-map-link small {
+  display: block;
+  font-size: 14px;
+  color: var(--inside-muted);
+  margin-top: 4px;
+}
+.article-map-link svg {
+  margin-left: auto;
+  margin-right: 16px;
+  flex: none;
+}
+@media (max-width: 560px) {
+  .article-map-link .guide-art {
+    height: 112px;
+    width: 30%;
+  }
+  .article-map-link strong {
+    font-size: 16px;
+  }
+  .article-map-link svg {
+    margin-right: 10px;
+    width: 15px;
+  }
+}
+
+@media (max-width: 480px) {
+  .scs-article .vp-doc #赞助名单 + .scs-table-wrap :is(td, th) {
+    min-width: 0;
+    padding: 10px 8px;
+  }
+}
+@media (max-width: 370px) {
+  .scs-languages .vp-doc #overview {
+    max-width: 7em;
+    text-wrap: wrap;
+  }
+}

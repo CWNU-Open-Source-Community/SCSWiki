@@ -4,6 +4,7 @@ import { useData, withBase } from 'vitepress';
 import { eventStatus, type EventInfo } from '../../events';
 import { useEventClock } from '../useEventClock';
 import EventArtwork from './EventArtwork.vue';
+import ReaderIcon from './ReaderIcon.vue';
 
 const { frontmatter } = useData();
 const event = computed(() => frontmatter.value.event as EventInfo);
@@ -24,133 +25,222 @@ const artworkLabels = {
 
 <template>
   <section class="event-guide-profile" aria-label="活动信息">
-    <figure class="event-guide-cover">
-      <EventArtwork :event="event" eager />
-      <figcaption v-if="event.artwork">
-        <span>{{ artworkLabels[event.artwork.kind] }}</span>
-        {{ event.artwork.source }}
-      </figcaption>
-    </figure>
-    <div class="event-guide-facts">
-      <div class="event-guide-status">
-        <span>{{ event.scope === 'series' ? '常设活动指南' : '当届活动指南' }}</span>
-        <span :class="{ pending: event.reviewRequired }">{{ eventStatus(event, now) }}</span>
+    <header class="event-guide-heading">
+      <div>
+        <strong>{{ event.scope === 'series' ? '常设活动指南' : '当届活动指南' }}</strong>
+        <span role="status">{{ eventStatus(event, now) }}</span>
       </div>
-      <dl>
-        <div v-for="[label, value] in fields" :key="label">
-          <dt>{{ label }}</dt>
-          <dd>{{ value }}</dd>
-        </div>
-      </dl>
-      <p v-if="event.aliases?.length" class="event-guide-aliases">
-        简称与检索词：{{ event.aliases.join(' / ') }}
-      </p>
+      <a :href="withBase('/events/')"><ReaderIcon name="prev" />返回活动目录</a>
+    </header>
+    <div class="event-guide-body">
+      <figure class="event-guide-cover">
+        <EventArtwork :event="event" eager />
+        <figcaption v-if="event.artwork">
+          <a
+            v-if="event.artwork.src"
+            :href="withBase(event.artwork.src)"
+            :aria-label="`查看${artworkLabels[event.artwork.kind]}原图（新窗口）`"
+            target="_blank"
+            rel="noreferrer"
+          >
+            {{ artworkLabels[event.artwork.kind] }}<ReaderIcon name="open" />
+          </a>
+          <span v-else>{{ artworkLabels[event.artwork.kind] }}</span>
+          {{ event.artwork.source }}
+        </figcaption>
+      </figure>
+      <div>
+        <dl>
+          <div v-for="[label, value] in fields" :key="label">
+            <dt>{{ label }}</dt>
+            <dd>{{ value }}</dd>
+          </div>
+        </dl>
+        <p v-if="event.aliases?.length" class="event-guide-aliases">
+          简称与检索词　{{ event.aliases.join(' / ') }}
+        </p>
+      </div>
     </div>
     <p class="event-guide-note">
-      建议基础与学习产出由本站整理；参赛资格、报名和评审规则以主办方当届通知为准。
-      <a :href="withBase('/events/')">返回活动目录 →</a>
+      学习建议由本站整理，参赛资格、报名和评审规则以主办方当届通知为准。
     </p>
   </section>
 </template>
 
 <style scoped>
 .event-guide-profile {
-  display: grid;
-  grid-template-columns: minmax(180px, 1fr) minmax(0, 1.7fr);
-  gap: 24px;
-  padding: 20px;
-  margin: 20px 0 32px;
-  border: 1px solid var(--scs-line);
-  border-radius: 12px;
-  background: var(--scs-soft-bg);
+  container-type: inline-size;
+  margin: 18px 0 30px;
+  padding: 10px clamp(14px, 1.5vw, 22px) 15px;
+  background: var(--inside-bg);
+  border-radius: 18px;
+  overflow-wrap: anywhere;
 }
-.event-guide-cover {
+
+.event-guide-heading,
+.event-guide-heading div,
+.event-guide-profile a {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+}
+
+.event-guide-heading {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  border-bottom: 1px solid var(--inside-line);
+  padding-bottom: 6px;
+  font-size: 0.875rem;
+}
+
+.event-guide-heading div {
   gap: 10px;
+  min-height: 36px;
+}
+
+.event-guide-heading strong {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.event-guide-heading span {
+  color: var(--inside-accent);
+  border-inline-start: 1px solid var(--inside-line);
+  padding-inline-start: 10px;
+  line-height: 1.2;
+}
+
+.event-guide-profile a {
+  width: fit-content;
+  gap: 4px;
+  text-decoration: none;
+  min-height: 36px;
+  color: var(--inside-accent);
+}
+
+.event-guide-profile a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.event-guide-profile svg {
+  width: 14px;
+  height: 14px;
+}
+
+.event-guide-body {
+  display: grid;
+  grid-template-columns: 25% minmax(0, 1fr);
+  gap: clamp(18px, 3cqw, 28px);
+  padding-block: 18px;
+}
+
+.event-guide-cover {
   margin: 0;
   min-width: 0;
 }
-.event-guide-cover :deep(.event-artwork) {
-  border: 1px solid var(--scs-line);
+
+.event-guide-cover figcaption,
+.event-guide-profile .event-guide-aliases,
+.event-guide-profile .event-guide-note {
+  margin: 0;
+  font-size: 0.84375rem;
+  color: var(--inside-muted);
+  line-height: 1.65;
 }
+
 .event-guide-cover figcaption {
-  color: var(--scs-subtle);
-  font-size: 12px;
-  line-height: 1.6;
+  margin-top: 6px;
 }
+
 .event-guide-cover figcaption span {
   display: block;
-  color: var(--scs-text);
-  font-weight: 600;
-  margin-bottom: 2px;
+  font-weight: 530;
+  color: var(--inside-deep);
 }
-.event-guide-facts {
-  min-width: 0;
+
+.event-guide-cover figcaption a {
+  min-height: 26px;
 }
-.event-guide-status {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.event-guide-status span {
-  background: var(--vp-c-bg);
-  border: 1px solid var(--scs-line);
-  border-radius: 999px;
-  color: var(--scs-muted);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.3;
-  padding: 3px 10px;
-}
-.event-guide-status .pending {
-  background: var(--scs-warning-bg);
-  border-color: color-mix(in srgb, var(--scs-warning-border), transparent 45%);
-  color: var(--scs-warning-text);
-}
-dl {
+
+.event-guide-body dl {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px 20px;
-  margin: 18px 0;
-}
-dt {
-  color: var(--scs-subtle);
-  font-size: 12px;
-  font-weight: 500;
-}
-dd {
-  color: var(--scs-text);
-  margin: 4px 0 0;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.65;
-  overflow-wrap: anywhere;
-}
-.event-guide-aliases,
-.event-guide-note {
+  gap: 14px 20px;
   margin: 0;
-  color: var(--scs-muted);
-  font-size: 13px;
-  line-height: 1.7;
-  overflow-wrap: anywhere;
 }
-.event-guide-note {
-  grid-column: 1 / -1;
-  padding-top: 14px;
-  border-top: 1px solid var(--scs-line);
+
+.event-guide-body dt {
+  color: var(--inside-muted);
+  font-size: 0.84375rem;
+  line-height: 1.5;
+  font-weight: 450;
 }
-.event-guide-note a {
-  white-space: nowrap;
+
+.event-guide-body dd {
+  margin: 3px 0 0;
+  color: var(--inside-ink);
+  font-size: 0.96875rem;
+  font-weight: 550;
+  line-height: 1.6;
 }
-@media (max-width: 600px) {
-  .event-guide-profile {
-    grid-template-columns: 1fr;
-    gap: 18px;
-    padding: 16px;
+
+.event-guide-profile .event-guide-aliases {
+  margin-top: 14px;
+}
+
+.event-guide-profile .event-guide-note {
+  padding-top: 12px;
+  border-top: 1px solid var(--inside-line);
+}
+
+@container (max-width: 550px) {
+  .event-guide-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    padding-block: 12px;
   }
+
   .event-guide-cover {
+    display: grid;
+    grid-template-columns: min(34%, 134px) minmax(0, 1fr);
+    align-items: center;
+    gap: 14px;
+  }
+
+  .event-guide-cover figcaption {
+    margin: 0;
+  }
+
+  .event-guide-body dl {
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
+  }
+
+  .event-guide-body dl > div {
+    display: grid;
+    grid-template-columns: 4em minmax(0, 1fr);
+    align-items: baseline;
+    gap: 6px;
+  }
+
+  .event-guide-body dd {
+    margin: 0;
+  }
+}
+
+@container (max-width: 320px) {
+  .event-guide-heading strong {
+    font-size: 0.90625rem;
+  }
+  .event-guide-heading div {
+    gap: 6px;
+  }
+  .event-guide-heading span {
+    padding-inline-start: 6px;
+  }
+  .event-guide-heading {
+    font-size: 0.8125rem;
   }
 }
 </style>

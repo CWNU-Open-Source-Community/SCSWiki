@@ -10,11 +10,12 @@ const contributors = useContributors();
 <template>
   <section
     v-if="!compact || contributors.length"
-    :class="{ 'air-credits': !compact }"
+    class="air-credits"
+    :class="{ 'guide-credits': compact }"
     aria-label="贡献者"
   >
     <div :class="{ 'air-wrap': !compact }">
-      <h2 v-if="!compact">
+      <h2>
         <a
           :href="contributorsUrl"
           aria-label="在 GitHub 查看所有贡献者"
@@ -23,7 +24,7 @@ const contributors = useContributors();
           >贡献者<ReaderIcon name="open"
         /></a>
       </h2>
-      <ul v-if="contributors.length" :class="compact ? 'air-avatars' : 'air-roster'">
+      <ul v-if="contributors.length" class="air-roster">
         <li v-for="person in contributors" :key="person.login">
           <a
             :href="person.html_url"
@@ -44,7 +45,7 @@ const contributors = useContributors();
                 @error="($event.target as HTMLImageElement).hidden = true"
               />
             </span>
-            <span v-if="!compact">{{ person.login }}</span>
+            <span>{{ person.login }}</span>
           </a>
         </li>
       </ul>
@@ -71,8 +72,7 @@ const contributors = useContributors();
   font-size: clamp(16px, 1.5cqw, 19px);
   font-weight: 600;
 }
-#scs-air .air-credits a,
-#scs-air .air-avatars a {
+#scs-air .air-credits a {
   display: flex;
   align-items: center;
   gap: 5px;
@@ -92,8 +92,7 @@ const contributors = useContributors();
   font-weight: 500;
   gap: 2px;
 }
-#scs-air .air-roster,
-#scs-air .air-avatars {
+#scs-air .air-roster {
   padding: 0;
   list-style: none;
 }
@@ -139,17 +138,26 @@ const contributors = useContributors();
   width: 100%;
   height: 100%;
   border-radius: inherit;
-  background: var(--white);
   object-fit: cover;
 }
-#scs-air .air-avatars a {
-  justify-content: center;
-  width: 44px;
+#scs-air .guide-credits {
+  margin-top: clamp(22px, 2.35cqw, 34px);
+  background: none;
 }
-#scs-air .air-avatars .air-portrait {
-  width: 32px;
-  height: 32px;
-  font-size: 15px;
+#scs-air .guide-credits h2 {
+  display: flex;
+  font-size: clamp(20px, 1.65cqw, 24px);
+  font-weight: 625;
+  margin-bottom: 10px;
+}
+#scs-air .guide-credits .air-roster {
+  background: var(--inside-paper);
+  border-radius: var(--radius);
+  box-shadow: var(--edge);
+  padding: 24px 12px;
+}
+#scs-air .guide-credits .air-roster a {
+  color: var(--inside-deep);
 }
 #scs-air .air-credits a:is(:focus-visible, :hover, :active) {
   color: var(--link);

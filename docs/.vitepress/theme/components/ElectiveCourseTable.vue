@@ -24,6 +24,12 @@ const query = ref('');
 const typeFilter = ref(allOption);
 const campusFilter = ref(allOption);
 
+function clearFilters() {
+  query.value = '';
+  typeFilter.value = allOption;
+  campusFilter.value = allOption;
+}
+
 function unique(values: string[]) {
   return Array.from(new Set(values.filter(Boolean))).sort((a, b) => a.localeCompare(b, 'zh-CN'));
 }
@@ -90,29 +96,10 @@ const filteredCourses = computed(() => {
       </a>
     </div>
 
-    <div class="elective-course-stats" aria-label="开课统计">
-      <div>
-        <strong>{{ courses.length }}</strong>
-        <span>全部课程</span>
-      </div>
-      <div>
-        <strong>{{ onlineCount }}</strong>
-        <span>线上课程</span>
-      </div>
-      <div>
-        <strong>{{ offlineCount }}</strong>
-        <span>线下课程</span>
-      </div>
-    </div>
-
     <div class="elective-course-controls">
       <label>
         <span>搜索</span>
-        <input
-          v-model="query"
-          type="search"
-          placeholder="课程名 / 代码 / 平台课程名 / 学校 / 负责人"
-        />
+        <input v-model="query" type="search" placeholder="课程、代码、学校或负责人" />
       </label>
       <label>
         <span>授课类型</span>
@@ -132,8 +119,15 @@ const filteredCourses = computed(() => {
       </label>
     </div>
 
-    <p class="elective-course-panel__result">
-      当前显示 {{ filteredCourses.length }} / {{ courses.length }} 门课程。
+    <p class="elective-course-panel__result" role="status">
+      <template v-if="query || typeFilter !== allOption || campusFilter !== allOption">
+        匹配 {{ filteredCourses.length }} 门，共 {{ courses.length }} 门
+        <button type="button" @click="clearFilters">清除筛选</button>
+      </template>
+      <template v-else
+        >共 {{ courses.length }} 门课程，线上 {{ onlineCount }} 门，线下
+        {{ offlineCount }} 门</template
+      >
     </p>
 
     <div v-if="filteredCourses.length > 0" class="elective-course-table-wrap">
@@ -199,7 +193,8 @@ const filteredCourses = computed(() => {
 .elective-course-panel {
   background: var(--scs-surface);
   border: 1px solid var(--scs-line);
-  border-radius: 10px;
+  border-radius: 16px;
+  container-type: inline-size;
   margin: 22px 0 30px;
   overflow: hidden;
 }
@@ -238,7 +233,7 @@ const filteredCourses = computed(() => {
 .elective-course-panel__download {
   background: var(--vp-c-bg);
   border: 1px solid var(--scs-line);
-  border-radius: 7px;
+  border-radius: 12px;
   color: var(--scs-active);
   flex: 0 0 auto;
   font-size: 13px;
@@ -255,37 +250,6 @@ const filteredCourses = computed(() => {
   border-color: var(--scs-active);
 }
 
-.elective-course-stats {
-  background: var(--scs-line);
-  border-bottom: 1px solid var(--scs-line);
-  display: grid;
-  gap: 1px;
-  grid-template-columns: repeat(3, 1fr);
-}
-
-.elective-course-stats div {
-  background: var(--vp-c-bg);
-  padding: 14px 18px;
-}
-
-.elective-course-stats strong,
-.elective-course-stats span {
-  display: block;
-}
-
-.elective-course-stats strong {
-  color: var(--vp-c-text-1);
-  font-size: 24px;
-  font-weight: 700;
-  line-height: 1.2;
-}
-
-.elective-course-stats span {
-  color: var(--scs-muted);
-  font-size: 12.5px;
-  margin-top: 2px;
-}
-
 .elective-course-controls {
   display: grid;
   gap: 12px;
@@ -298,6 +262,7 @@ const filteredCourses = computed(() => {
   display: grid;
   font-size: 12.5px;
   font-weight: 600;
+  min-width: 0;
   gap: 6px;
 }
 
@@ -305,11 +270,13 @@ const filteredCourses = computed(() => {
 .elective-course-controls select {
   background: var(--vp-c-bg);
   border: 1px solid var(--scs-line);
-  border-radius: 7px;
+  border-radius: 12px;
   color: var(--scs-text);
   font: inherit;
   font-size: 13.5px;
-  min-height: 36px;
+  min-height: 44px;
+  min-width: 0;
+  width: 100%;
   padding: 6px 10px;
   transition: border-color 150ms ease;
 }
@@ -330,19 +297,23 @@ const filteredCourses = computed(() => {
 
 .elective-course-table-wrap {
   border-top: 1px solid var(--scs-line);
-  overflow-x: auto;
+  overflow: auto;
+  max-height: min(76svh, 820px);
+  scrollbar-color: var(--scs-line-strong) transparent;
 }
 
 .elective-course-table {
   border: 0;
   border-radius: 0;
   margin: 0;
-  min-width: 980px;
+  min-width: 860px;
+  overflow: visible;
 }
 
 .elective-course-table th,
 .elective-course-table td {
   vertical-align: top;
+  overflow-wrap: anywhere;
 }
 
 .elective-course-table td:nth-child(1) {
@@ -354,7 +325,7 @@ const filteredCourses = computed(() => {
 }
 
 .elective-course-table td:nth-child(6) {
-  width: 250px;
+  width: 195px;
 }
 
 .elective-course-table strong,
@@ -369,16 +340,20 @@ const filteredCourses = computed(() => {
 }
 
 .elective-course-table__tag {
-  background: color-mix(in srgb, var(--scs-active), transparent 88%);
-  border-radius: 999px;
-  color: var(--scs-active);
-  display: inline-block !important;
-  font-size: 13px;
-  font-weight: 700;
-  padding: 2px 9px;
+  color: var(--scs-muted);
   white-space: nowrap;
 }
-
+.elective-course-table th {
+  white-space: nowrap;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.elective-course-panel__result button {
+  color: var(--scs-active);
+  font-weight: 600;
+  margin-left: 12px;
+}
 .elective-course-desc summary {
   color: var(--scs-active);
   cursor: pointer;
@@ -390,7 +365,7 @@ const filteredCourses = computed(() => {
   margin: 8px 0 0;
 }
 
-@media (max-width: 720px) {
+@container (max-width: 700px) {
   .elective-course-panel__header {
     display: grid;
   }
@@ -399,9 +374,75 @@ const filteredCourses = computed(() => {
     justify-self: start;
   }
 
-  .elective-course-stats,
   .elective-course-controls {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 12px;
+    gap: 8px;
+  }
+  .elective-course-controls label:first-child {
+    grid-column: 1/-1;
+  }
+  .elective-course-controls :is(input, select) {
+    font-size: 16px;
+  }
+  .elective-course-panel__header {
+    padding: 14px 12px;
+    gap: 12px;
+  }
+  .elective-course-table-wrap {
+    max-height: none;
+  }
+  .elective-course-table {
+    min-width: 0;
+    width: 100%;
+    display: block;
+  }
+  .elective-course-table thead {
+    clip-path: inset(50%);
+    height: 1px;
+    overflow: hidden;
+    position: absolute;
+    width: 1px;
+  }
+  .elective-course-table tbody {
+    display: block;
+  }
+  .elective-course-table tbody tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: baseline;
+    gap: 6px 10px;
+    padding: 16px 12px;
+  }
+  .vp-doc .elective-course-table tbody tr td {
+    padding: 0;
+    width: auto;
+    border: 0;
+    font-size: 14px;
+  }
+  .elective-course-table td:first-child {
+    grid-column: 1 / -1;
+  }
+  .elective-course-table td:nth-child(2) {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    color: var(--scs-muted);
+  }
+  .elective-course-table td:nth-child(4),
+  .elective-course-table td:nth-child(5) {
+    grid-column: 1 / -1;
+    color: var(--scs-muted);
+  }
+  .elective-course-table td:nth-child(4) span {
+    display: inline;
+    margin-right: 8px;
+  }
+  .elective-course-table td:nth-child(6) {
+    grid-column: 1 / -1;
+  }
+  .elective-course-desc summary {
+    padding-block: 6px;
   }
 }
 </style>

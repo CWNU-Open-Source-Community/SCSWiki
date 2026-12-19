@@ -10,6 +10,7 @@ const links = [
     description: '告诉我们哪个链接失效了',
     link: '/faq/content-correction',
   },
+  { text: '如何贡献', description: '了解如何补充和维护站内资料', link: '/about/contribute' },
 ];
 
 function openSearch() {

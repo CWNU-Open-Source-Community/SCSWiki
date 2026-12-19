@@ -1,18 +1,20 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { withBase } from 'vitepress';
+import { useData, withBase } from 'vitepress';
 import { siteSections, shortcuts } from '../../site-map';
-import { allSections } from '../home/catalog';
+import { allSections, courses } from '../home/catalog';
 import { mountKlein, type Tone } from '../home/klein';
 import { playIntro } from '../home/channel';
 import HomeIcons from '../home/HomeIcons.vue';
 import HomeBrowse from '../home/HomeBrowse.vue';
 import HomeContributors from '../home/HomeContributors.vue';
 import HomeSearch from '../home/HomeSearch.vue';
+import SectionFooter from '../home/SectionFooter.vue';
 import SelectionMarker from '../home/SelectionMarker.vue';
 import '../home/home.css';
 
 const page = ref<HTMLElement>();
+const { site } = useData();
 const assistantTarget = inject('scsAssistantTarget', ref<HTMLElement | null>(null));
 const canvas = ref<HTMLCanvasElement>();
 const toggle = ref<HTMLButtonElement>();
@@ -118,6 +120,15 @@ function handleKey(event: KeyboardEvent) {
 }
 
 watch(atHome, (value) => surface?.setActive(value), { flush: 'post' });
+// Each subject and section shares the same VitePress page and needs a distinct tab title.
+watch(hash, () => {
+  const course =
+    section.value?.id === 'courses'
+      ? courses.find((item) => item.id === courseId.value)
+      : undefined;
+  const title = course?.title ?? section.value?.title;
+  document.title = title ? title + ' | ' + site.value.title : site.value.title;
+});
 onMounted(() => {
   if (location.hash) syncHash();
   hashReady.value = true;
@@ -138,7 +149,7 @@ onBeforeUnmount(() => {
 <template>
   <div id="scs-air" :data-tone="tone" @click="handleLink">
     <HomeIcons />
-    <div class="air-page" ref="page">
+    <div class="air-page" ref="page" :class="{ 'air-inside': section && !searchOpen }">
       <header class="air-bar" :data-open="menuOpen || undefined" @focusout="closeOnLeave">
         <div class="air-wrap air-line">
           <a :href="withBase('/')" class="air-logo" aria-label="SCSWiki 首页">
@@ -301,6 +312,7 @@ onBeforeUnmount(() => {
           :course-id="courseId"
         />
       </main>
+      <SectionFooter v-if="section && !searchOpen" :section="section.id" />
       <footer class="air-footer" v-show="atHome">
         <div class="air-wrap">
           <span>由西华师大学生维护，非学校官方网站。</span>

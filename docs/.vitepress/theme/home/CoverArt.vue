@@ -156,6 +156,30 @@ const branches = Array.from({ length: 31 }, (_, i) => {
       </g>
       <path v-for="i in 6" :key="i" :d="'M68 ' + (68 + i * 6) + 'h45'" stroke-width="2" />
     </g>
+    <g v-else-if="motif === 'circuit'" transform="rotate(18 90 90)" stroke-width="1.6">
+      <rect x="61" y="61" width="58" height="58" rx="7" />
+      <rect x="68" y="68" width="44" height="44" rx="4" />
+      <circle cx="76" cy="76" r="2" fill="currentColor" />
+      <g v-for="i in 4" :key="i" :transform="'rotate(' + i * 90 + ' 90 90)'">
+        <path
+          d="M70 61V48L57 35V20M78 61V35M86 61V46L96 36V10M94 61V49L114 29V17M102 61V51L122 31H144M110 61V53L125 38H133"
+        />
+        <circle
+          v-for="([x, y], j) in [
+            [57, 17],
+            [78, 32],
+            [96, 7],
+            [114, 14],
+            [147, 31],
+            [136, 38],
+          ]"
+          :key="j"
+          :cx="x"
+          :cy="y"
+          r="3"
+        />
+      </g>
+    </g>
     <g v-else-if="motif === 'graph'">
       <g v-for="([x, y], i) in nodes" :key="i">
         <path

@@ -25,7 +25,12 @@ watch(
       height="280"
       @error="failed = true"
     />
-    <div v-else class="event-artwork-fallback">
+    <div
+      v-else
+      class="event-artwork-fallback"
+      role="img"
+      :aria-label="failed ? '图片暂不可用，显示主题图示' : (event.artwork?.alt ?? event.eyebrow)"
+    >
       <svg
         viewBox="0 0 64 64"
         fill="none"
@@ -55,53 +60,47 @@ watch(
           <path d="M23 19 9 32l14 13m18-26 14 13-14 13m-6-33-6 40" />
         </template>
       </svg>
-      <strong>{{ event.eyebrow }}</strong>
-      <small>{{ failed ? '图片暂不可用 · 主题图示' : '本站主题图示' }}</small>
     </div>
   </div>
 </template>
 
 <style scoped>
 .event-artwork {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  place-items: center;
   min-width: 0;
-  min-height: 140px;
   width: 100%;
-  padding: 18px;
-  background: #fff;
-  color: #355391;
-  border-radius: 10px;
+  aspect-ratio: 1.65;
+  padding: 8%;
+  border-radius: 14px;
+  background: linear-gradient(145deg, #f2f4fc, #e7ebf7);
+  color: #4654a7;
   overflow: hidden;
+  isolation: isolate;
 }
+
 .event-artwork[data-surface='dark'] {
-  background: #20354e;
+  background: linear-gradient(145deg, #333d63, #222a4a);
   color: #fff;
 }
+
 .event-artwork img {
   display: block;
   width: 100%;
-  height: 140px;
+  height: 100%;
+  min-height: 0;
   object-fit: contain;
+  filter: grayscale(1);
+  mix-blend-mode: luminosity;
 }
+
 .event-artwork-fallback {
   display: grid;
-  justify-items: center;
-  gap: 9px;
-  text-align: center;
+  place-items: center;
+  width: 40%;
 }
+
 .event-artwork-fallback svg {
-  width: 54px;
-  height: 54px;
-}
-.event-artwork-fallback strong {
-  font-size: 18px;
-  line-height: 1.4;
-}
-.event-artwork-fallback small {
-  font-size: 10px;
-  font-weight: 400;
-  opacity: 0.7;
+  width: 100%;
 }
 </style>

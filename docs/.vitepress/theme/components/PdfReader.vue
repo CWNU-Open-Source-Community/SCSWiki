@@ -47,7 +47,8 @@ const readerUrl = computed(() => `${fileUrl.value}#page=1&view=FitH&navpanes=0`)
   width: 100%;
   height: clamp(520px, 82vh, 1080px);
   border: 1px solid var(--vp-c-divider);
-  background: #faf9f6;
+  background: var(--inside-bg);
+  border-radius: 14px;
 }
 
 @media (max-width: 640px) {

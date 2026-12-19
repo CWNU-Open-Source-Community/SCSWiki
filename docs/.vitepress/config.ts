@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { cp } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -5,6 +6,7 @@ import { defineConfig } from 'vitepress';
 import katex from 'markdown-it-katex';
 import { nav } from './nav';
 import { sidebar } from './sidebar';
+import { readTimetables } from './theme/home/guide-data';
 
 const base = process.env.VITEPRESS_BASE ?? '/';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -29,6 +31,11 @@ export default defineConfig({
     }
   },
   transformPageData(page) {
+    if (page.relativePath === 'index.md') {
+      page.frontmatter.timetables = readTimetables(
+        readFileSync(path.join(repoRoot, 'docs/start/sh.md'), 'utf8'),
+      );
+    }
     // Give the file list and the document room to sit side by side on a desktop.
     if (page.relativePath.startsWith('materials/')) {
       Object.assign(page.frontmatter, {

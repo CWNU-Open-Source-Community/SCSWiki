@@ -10,6 +10,7 @@ import MaterialResourceList from './components/MaterialResourceList.vue';
 import ProgrammingLanguageNav from './components/ProgrammingLanguageNav.vue';
 import ScsLayout from './components/ScsLayout.vue';
 import 'katex/dist/katex.min.css';
+import './inner.css';
 import './custom.css';
 import './home/glass.css';
 

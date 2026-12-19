@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { withBase } from 'vitepress';
 import { data as events } from '../../events.data';
 import { eventKinds, eventStatus, filterEvents } from '../../events';
 import { useEventClock } from '../useEventClock';
 import EventArtwork from './EventArtwork.vue';
+import EventHeaderArt from './EventHeaderArt.vue';
+import ReaderIcon from './ReaderIcon.vue';
+import GuideIcon from '../home/GuideIcon.vue';
 import SelectionMarker from '../home/SelectionMarker.vue';
 
 const query = ref('');
@@ -13,10 +16,38 @@ const status = ref('');
 const beginner = ref(false);
 const archive = ref(false);
 const topic = ref('');
-const limit = ref(12);
+const pageSize = 12;
+const limit = ref(pageSize);
+const catalogButton = ref<HTMLButtonElement>();
+const firstCategory = ref<HTMLButtonElement>();
+const list = ref<HTMLDivElement>();
 const topics = [...new Set(events.map((event) => event.topic).filter(Boolean))].sort();
+const statuses = [
+  '待核验',
+  '长期开放',
+  '报名中',
+  '报名已截止',
+  '即将开始',
+  '进行中',
+  '时间待确认',
+  '查看当届通知',
+];
+const records = [
+  { title: '赛事名称与历史别称', section: '关键名称修正与容易混淆的关系' },
+  { title: '往届资料与适用范围', section: '本次收录与证据目录' },
+  { title: '往届赛程与规则变化', section: '当届变化与时间信息' },
+  { title: '资料冲突与待核验事项', section: '证据冲突、缺口与后续核验' },
+];
+const resources = [
+  { title: '竞赛学习指南', url: '/competitions/', icon: 'award' },
+  { title: '算法竞赛入门', url: '/competitions/algorithm', icon: 'code' },
+  { title: 'Git 入门', url: '/development/git-basics', icon: 'branch' },
+  { title: 'SCSWiki 开源共建', url: '/events/wiki-contribution', icon: 'book' },
+  { title: '贡献指南', url: '/about/contribute', icon: 'users' },
+];
+
 watch([query, kind, status, beginner, archive, topic], () => {
-  limit.value = 12;
+  limit.value = pageSize;
 });
 const now = useEventClock();
 const visible = computed(() =>
@@ -33,274 +64,196 @@ const visible = computed(() =>
     now.value,
   ),
 );
+const inPeriod = computed(() =>
+  events.filter((event) => (eventStatus(event, now.value) === '已结束') === archive.value),
+);
+const emptyArchive = computed(() => archive.value && !inPeriod.value.length);
+const allPending = computed(
+  () => inPeriod.value.length > 0 && inPeriod.value.every((item) => item.reviewRequired),
+);
 const count = (category: string) =>
-  events.filter(
-    (event) =>
-      (!category || event.kind === category) &&
-      (archive.value
-        ? eventStatus(event, now.value) === '已结束'
-        : eventStatus(event, now.value) !== '已结束'),
-  ).length;
+  inPeriod.value.filter((event) => event.kind === category).length;
 const hasFilters = computed(
   () => query.value || kind.value || status.value || beginner.value || topic.value,
 );
-const reset = () => {
+function reset() {
   query.value = '';
   kind.value = '';
   status.value = '';
   beginner.value = false;
   topic.value = '';
-};
-const switchArchive = (value: boolean) => {
+  firstCategory.value?.focus();
+}
+function switchArchive(value: boolean) {
+  if (value === archive.value) return;
   archive.value = value;
   status.value = '';
-};
+  if (!value) catalogButton.value?.focus();
+}
+async function loadMore(event: MouseEvent) {
+  const firstNew = limit.value;
+  limit.value += pageSize;
+  if (event.detail === 0) {
+    await nextTick();
+    list.value?.children[firstNew]?.querySelector('a')?.focus();
+  }
+}
 </script>
 
 <template>
-  <main class="events-page">
+  <main id="explore" class="events-page" aria-labelledby="events-title">
     <div class="events-wrap">
-      <div class="events-breadcrumb">
-        <a :href="withBase('/')">SCSWiki</a><span>/</span
-        ><a :href="withBase('/#research')">竞赛科研</a><span>/</span><strong>活动与竞赛</strong>
-      </div>
-      <section class="events-hero" aria-labelledby="events-title">
-        <div class="events-hero-copy">
-          <p class="events-eyebrow"><span></span> Events · 活动与竞赛</p>
-          <h1 id="events-title">把好奇心，<br />变成<span>下一次实践。</span></h1>
-          <p class="events-lead">
-            发现值得投入的开源活动与学科竞赛。<br />从第一次贡献，到和伙伴一起完成一个作品。
-          </p>
-          <div class="events-hero-actions">
-            <a class="events-button primary" href="#explore"
-              >探索活动 <span aria-hidden="true">↗</span></a
-            ><a class="events-text-link" :href="withBase('/events/contribute')"
-              >推荐一个活动 <span aria-hidden="true">＋</span></a
-            >
-          </div>
-          <div class="events-hero-note">
-            <span aria-hidden="true">◎</span> 学生维护 <i>·</i> 资料待核验 <i>·</i> 持续共建
-          </div>
+      <nav class="events-breadcrumb" aria-label="当前位置">
+        <a :href="withBase('/')">首页</a><ReaderIcon name="next" />
+        <a :href="withBase('/#research')">竞赛科研</a>
+      </nav>
+      <header class="events-heading">
+        <h1 id="events-title">活动与竞赛</h1>
+        <div class="events-view-switch" role="group" aria-label="活动时间范围">
+          <SelectionMarker :selected="archive ? 'archive' : 'current'" />
+          <button ref="catalogButton" :aria-pressed="!archive" @click="switchArchive(false)">
+            活动目录
+          </button>
+          <button :aria-pressed="archive" @click="switchArchive(true)">历史归档</button>
         </div>
-        <div class="events-art" aria-hidden="true">
-          <div class="events-orbit orbit-one"></div>
-          <div class="events-orbit orbit-two"></div>
-          <div class="art-label label-top">A SMALL STEP. A REAL CONTRIBUTION.</div>
-          <div class="art-code">
-            <span class="art-dots">● ● ●</span><span class="art-code-mark">&lt; / &gt;</span
-            ><span class="art-code-line"></span><span class="art-code-line short"></span
-            ><span class="art-code-caption">Hello, open source.</span>
-          </div>
-          <div class="art-chip chip-branch">
-            <svg viewBox="0 0 24 24">
-              <circle cx="6" cy="5" r="2" />
-              <circle cx="6" cy="19" r="2" />
-              <circle cx="18" cy="5" r="2" />
-              <path d="M6 7v10m12-10c0 7-12 3-12 10" />
-            </svg>
-            Your first pull request
-          </div>
-          <div class="art-chip chip-star">✧ <span>一起创造一点不同</span></div>
-          <div class="art-label label-bottom">LEARN BY DOING ↗</div>
-        </div>
-      </section>
-
-      <section class="events-start" aria-label="第一次参与">
-        <span class="start-icon" aria-hidden="true">↗</span>
-        <div>
-          <strong>第一次参与？从一个小贡献开始。</strong>
-          <p>修正一处文档、补充一个来源，也是在参与开源。</p>
-        </div>
-        <a :href="withBase('/events/wiki-contribution')"
-          >查看 SCSWiki 贡献指南 <span aria-hidden="true">→</span></a
-        >
-      </section>
-
-      <section id="explore" class="events-explore" aria-labelledby="explore-title">
-        <div class="events-section-heading">
-          <div>
-            <p class="events-eyebrow">Catalog · 活动目录</p>
-            <h2 id="explore-title">
-              {{ archive ? '往期活动' : '探索活动' }}<span>找到适合你的下一站</span>
-            </h2>
-          </div>
-          <div class="events-view-switch" role="group" aria-label="活动时间范围">
-            <SelectionMarker :selected="archive ? 'archive' : 'current'" />
-            <button
-              :class="{ active: !archive }"
-              :aria-pressed="!archive"
-              @click="switchArchive(false)"
-            >
-              活动目录</button
-            ><button
-              :class="{ active: archive }"
-              :aria-pressed="archive"
-              @click="switchArchive(true)"
-            >
-              历史归档
-            </button>
-          </div>
-        </div>
-        <div class="events-filter-panel">
+      </header>
+      <section class="events-explore" :aria-label="archive ? '历史归档' : '活动目录'">
+        <div v-if="!emptyArchive" class="events-filter-panel">
           <div class="events-filter-top">
             <div class="events-tabs" role="group" aria-label="活动分类">
               <SelectionMarker :selected="kind + (archive ? '-archive' : '')" />
-              <button :class="{ active: !kind }" :aria-pressed="!kind" @click="kind = ''">
-                全部 <span>{{ count('') }}</span></button
-              ><button
+              <button ref="firstCategory" :aria-pressed="!kind" @click="kind = ''">
+                全部 <span>{{ inPeriod.length }}</span>
+              </button>
+              <button
                 v-for="category in eventKinds"
                 :key="category"
-                :class="{ active: kind === category }"
                 :aria-pressed="kind === category"
                 @click="kind = category"
               >
                 {{ category }} <span>{{ count(category) }}</span>
               </button>
             </div>
-            <div class="events-search">
+            <label class="events-search">
               <svg viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="10.5" cy="10.5" r="6.5" />
-                <path d="m16 16 5 5" /></svg
-              ><input
+                <circle cx="10.5" cy="10.5" r="7" />
+                <path d="m16 16 5 5" />
+              </svg>
+              <input
                 v-model="query"
                 type="search"
                 aria-label="搜索活动"
-                placeholder="搜索全称、简称或技术关键词"
+                placeholder="搜索名称、简称或关键词"
               />
-            </div>
+            </label>
           </div>
           <div class="events-filter-bottom">
-            <div class="events-filter-options">
-              <label
-                >活动状态<select v-model="status" :disabled="archive">
-                  <option value="">全部状态</option>
-                  <option value="待核验">待核验</option>
-                  <option
-                    v-for="state in [
-                      '长期开放',
-                      '报名中',
-                      '报名已截止',
-                      '即将开始',
-                      '进行中',
-                      '时间待确认',
-                      '查看当届通知',
-                    ]"
-                    :key="state"
-                  >
-                    {{ state }}
-                  </option>
-                </select></label
-              ><label
-                >实践方向<select v-model="topic">
-                  <option value="">全部方向</option>
-                  <option v-for="direction in topics" :key="direction" :value="direction">
-                    {{ direction }}
-                  </option>
-                </select></label
-              ><label class="events-checkbox"
-                ><input v-model="beginner" type="checkbox" /> 新手友好</label
-              ><button v-if="hasFilters" class="events-reset" @click="reset">重置筛选</button>
-            </div>
-            <span class="events-result" role="status" aria-live="polite"
-              >共 {{ visible.length }} 个{{ archive ? '往期' : '' }}活动</span
-            >
+            <label class="events-choice">
+              <select v-model="topic" aria-label="实践方向">
+                <option value="">全部方向</option>
+                <option v-for="direction in topics" :key="direction" :value="direction">
+                  {{ direction }}
+                </option>
+              </select>
+              <ReaderIcon name="next" />
+            </label>
+            <label v-if="!archive" class="events-choice">
+              <select v-model="status" aria-label="活动状态">
+                <option value="">全部状态</option>
+                <option v-for="state in statuses" :key="state">{{ state }}</option>
+              </select>
+              <ReaderIcon name="next" />
+            </label>
+            <label class="events-checkbox">
+              <input v-model="beginner" type="checkbox" />新手友好
+            </label>
+            <button v-if="hasFilters && visible.length" class="events-reset" @click="reset">
+              重置筛选
+            </button>
+            <span id="explore-title" class="events-result" role="status">
+              共 {{ visible.length }} 个{{ archive ? '往期' : '' }}活动
+            </span>
           </div>
-        </div>
-        <div v-if="visible.length" class="events-grid">
-          <article v-for="event in visible.slice(0, limit)" :key="event.url" class="event-card">
-            <a
-              class="event-cover"
-              :class="[`cover-${event.cover}`, { 'has-artwork': event.artwork }]"
-              :href="withBase(event.url)"
-              :aria-label="`查看${event.title}详情`"
-              ><span class="cover-category">{{ event.kind }}</span>
-              <EventArtwork v-if="event.artwork" :event="event" />
-              <template v-else
-                ><span class="cover-decoration" aria-hidden="true">{{
-                  event.cover === 'wiki'
-                    ? '{ }'
-                    : event.cover === 'ladder'
-                      ? '↗'
-                      : event.cover === 'blue'
-                        ? '⌘'
-                        : event.cover === 'fest'
-                          ? '✳'
-                          : event.cover === 'summer'
-                            ? '☼'
-                            : '&lt;/&gt;'
-                }}</span
-                ><span class="cover-word">{{ event.eyebrow }}</span
-                ><span class="cover-footer"
-                  >{{ event.tags[0] }} <span aria-hidden="true">↗</span></span
-                ></template
-              ></a
+          <p v-if="!archive" class="events-source-note">
+            <span
+              >{{
+                allPending ? '目录内活动均待核验，' : ''
+              }}报名资格与日期以主办方通知为准。<template v-if="beginner"
+                >新手友好为本站建议。</template
+              ></span
             >
-            <div class="event-card-body">
-              <div class="event-card-meta">
-                <span
-                  class="event-status"
-                  :class="{
-                    live: ['报名中', '长期开放', '进行中'].includes(eventStatus(event, now)),
-                  }"
-                  ><span></span>{{ eventStatus(event, now) }}</span
-                ><span v-if="event.beginner" class="event-beginner">新手友好</span>
+            <a :href="withBase('/events/research')">收录与核验依据<ReaderIcon name="next" /></a>
+          </p>
+        </div>
+        <div v-if="visible.length" ref="list" class="events-list">
+          <article
+            v-for="(event, index) in visible.slice(0, limit)"
+            :key="event.url"
+            class="event-card"
+          >
+            <a :href="withBase(event.url)" :aria-labelledby="'event-title-' + index">
+              <EventArtwork :event="event" :eager="index < 4" />
+              <div class="event-card-body">
+                <div class="event-card-meta">
+                  <span>{{ kind && event.topic ? event.topic : event.kind }}</span>
+                  <span v-if="event.beginner">新手友好</span>
+                  <span v-if="!archive && !allPending">{{ eventStatus(event, now) }}</span>
+                </div>
+                <h2 :id="'event-title-' + index">{{ event.title }}</h2>
+                <p class="event-description">{{ event.description }}</p>
+                <div class="event-card-info">
+                  <span>{{ event.tags.join(' · ') }}</span>
+                  <span>{{ event.schedule }}</span>
+                </div>
               </div>
-              <h3>
-                <a :href="withBase(event.url)">{{ event.title }}</a>
-              </h3>
-              <p class="event-description">{{ event.description }}</p>
-              <div class="event-tags">
-                <span v-for="tag in event.tags" :key="tag">{{ tag }}</span>
-              </div>
-              <div class="event-card-footer">
-                <span>{{ event.schedule }}</span
-                ><a :href="withBase(event.url)" :aria-label="`了解${event.title}`"
-                  >了解详情 <span aria-hidden="true">↗</span></a
-                >
-              </div>
-            </div>
+              <ReaderIcon name="next" />
+            </a>
           </article>
         </div>
-        <div v-else class="events-empty">
-          <span aria-hidden="true">⌕</span>
-          <h3>{{ archive && !hasFilters ? '还没有归档活动' : '没有找到匹配的活动' }}</h3>
-          <p>
-            {{
-              archive && !hasFilters
-                ? '有明确结束时间的活动结束后，会自动出现在这里。'
-                : '试试其他关键词，或清除筛选条件重新探索。'
-            }}
-          </p>
-          <button v-if="hasFilters" class="events-button" @click="reset">清除筛选</button
-          ><button v-else class="events-button" @click="switchArchive(false)">返回活动目录</button>
+        <div v-else class="events-empty" role="status">
+          <ReaderIcon :name="emptyArchive ? 'archive' : 'view'" />
+          <h2>{{ emptyArchive ? '暂无归档活动' : '没有匹配的活动' }}</h2>
+          <template v-if="emptyArchive">
+            <p>已确认结束的活动会收录在这里。待核验的往届资料仍可在目录中检索。</p>
+            <div>
+              <button class="events-button" @click="switchArchive(false)">返回活动目录</button>
+              <a :href="withBase('/events/research')">查看收录记录<ReaderIcon name="next" /></a>
+            </div>
+          </template>
+          <template v-else-if="hasFilters">
+            <p>请尝试其他关键词或实践方向。</p>
+            <button class="events-button" @click="reset">清除筛选</button>
+          </template>
+          <button v-else class="events-button" @click="switchArchive(true)">查看历史归档</button>
         </div>
+        <nav v-if="emptyArchive" class="events-records" aria-label="历史资料">
+          <h2>历史资料</h2>
+          <a
+            v-for="record in records"
+            :key="record.section"
+            :href="withBase('/events/research#' + record.section)"
+          >
+            {{ record.title }}<ReaderIcon name="next" />
+          </a>
+        </nav>
         <div v-if="visible.length > limit" class="events-load-more">
-          <button class="events-button" @click="limit += 12">
-            加载更多活动（已显示 {{ Math.min(limit, visible.length) }} / {{ visible.length }}） ↓
+          <button class="events-button" @click="loadMore">
+            加载更多活动（{{ limit }} / {{ visible.length }}）<ReaderIcon name="next" />
           </button>
         </div>
-        <p class="events-source-note">
-          目录用于发现活动与赛事。待核验条目不表示正在报名，资格与日期需向主办方确认。新手友好是本站的入门建议。
-          <a :href="withBase('/events/research')">查看收录范围、名称校正与来源核验 →</a>
-        </p>
       </section>
-
-      <section class="events-bottom">
-        <div>
-          <p class="events-eyebrow">Better together · 一起补充</p>
-          <h2>好机会，值得被更多人看见。</h2>
-          <p>发现了一个活动，或想分享参与经验？把它带到这里。</p>
-        </div>
-        <a class="events-button" :href="withBase('/events/contribute')"
-          >推荐活动 / 补充经验 <span aria-hidden="true">↗</span></a
-        >
-      </section>
-      <nav class="events-learning" aria-label="实践准备资料">
-        <span>出发前，补充一点装备</span
-        ><a :href="withBase('/development/git-basics')">Git 入门 ↗</a
-        ><a :href="withBase('/competitions/')">竞赛学习指南 ↗</a
-        ><a :href="withBase('/about/contribute')">如何参与贡献 ↗</a>
-      </nav>
+      <aside class="events-resources" aria-label="实践准备资料">
+        <EventHeaderArt />
+        <h2>实践指南</h2>
+        <nav class="events-learning" aria-label="实践指南">
+          <a v-for="link in resources" :key="link.url" :href="withBase(link.url)">
+            <GuideIcon :icon="link.icon" />{{ link.title }}<ReaderIcon name="next" />
+          </a>
+        </nav>
+        <a class="events-button" :href="withBase('/events/contribute')">
+          <ReaderIcon name="plus" />推荐活动或补充经验
+        </a>
+      </aside>
     </div>
   </main>
 </template>

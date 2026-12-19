@@ -30,7 +30,7 @@ function scrollToTop() {
 
   window.scrollTo({
     top: 0,
-    behavior: 'smooth',
+    behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
   });
 }
 
@@ -63,6 +63,7 @@ watch(
       aria-label="回到顶部"
       title="回到顶部"
       :class="{ 'is-visible': isVisible }"
+      :disabled="!isVisible"
       @click="scrollToTop"
     >
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
