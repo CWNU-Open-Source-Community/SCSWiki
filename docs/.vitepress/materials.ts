@@ -1442,4 +1442,46 @@ export const courseMaterials = {
       },
     ],
   },
+  'postgraduate-408': {
+    title: '考研 408',
+    directory: '/materials/postgraduate-408/',
+    categories: [
+      {
+        title: '知识点笔记',
+        description: '章节知识点、复习提纲和概念梳理。',
+        resources: [],
+      },
+      {
+        title: '实验资料',
+        description: '实验答案、实验环境、实验报告参考结构和调试记录。',
+        resources: [],
+      },
+      {
+        title: '试题资料',
+        description: '试卷、练习题和对应答案放在同一个资料组中。',
+        resources: [
+          {
+            title: '2027 年 408 计算机学科专业基础试题及参考答案',
+            description:
+              '2027 年全国硕士研究生招生考试计算机学科专业基础（科目代码 408）试题与参考答案，试题 11 页、参考答案 6 页，共 17 页。',
+            status: '已授权公开',
+            files: [
+              {
+                title: '2027 年 408 试题',
+                href: '/materials/postgraduate-408/2027-408-exam.pdf',
+                format: 'PDF',
+                role: '试题',
+              },
+              {
+                title: '2027 年 408 参考答案',
+                href: '/materials/postgraduate-408/2027-408-exam-answer.pdf',
+                format: 'PDF',
+                role: '答案',
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
 } satisfies Record<string, CourseMaterials>;

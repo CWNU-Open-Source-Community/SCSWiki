@@ -109,6 +109,7 @@ describe('home search', () => {
     ['保研', '/services/postgraduate'],
     ['通识选课', '/course/xk#elective-course-title'],
     ['计组', '/guide/courses/computer-organization'],
+    ['408', '/guide/courses/postgraduate-408'],
   ])('finds %s directly', (query, href) => {
     expect(searchCatalog(query)[0]?.href).toBe(href);
   });

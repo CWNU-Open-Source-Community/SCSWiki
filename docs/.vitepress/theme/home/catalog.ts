@@ -16,6 +16,7 @@ const aliases: Record<string, string[]> = {
   c: ['C语言', 'C程序设计', 'C'],
   'web-frontend': ['前端'],
   xjp: ['习思想'],
+  'postgraduate-408': ['408', '考研408', '统考408', '计算机统考', '计算机学科专业基础'],
 };
 
 const textbooks: Record<string, string> = {

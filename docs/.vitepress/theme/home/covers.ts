@@ -26,6 +26,7 @@ export const covers = {
   xjp: ['Political Theory', ...lilac, 'pages'],
   'algorithm-design': ['Algorithms', ...silver, 'tree'],
   'probability-and-statistics': ['Probability & Statistics', ...midnight, 'bell'],
+  'postgraduate-408': ['CS 408', ...graphite, 'pages'],
 } as const satisfies Record<CourseId, readonly [string, string, string, string, string]>;
 
 export function coverStyle(id: CourseId) {
