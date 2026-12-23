@@ -31,7 +31,9 @@ export function prepareAssistantIndex(
   error: AssistantIndexError | null;
   info: AssistantIndexInfo;
 } {
-  const chunks = toRuntimeChunks(index.chunks.filter((chunk) => chunk.status === 'active'));
+  const chunks = toRuntimeChunks(
+    index.chunks.filter((chunk) => chunk.status === 'active').map(normalizeIndexedChunk),
+  );
   const actualDimensions = inferEmbeddingDimensions(index, chunks);
   const info: AssistantIndexInfo = {
     chunkCount: index.chunkCount,
@@ -103,4 +105,22 @@ function inferEmbeddingDimensions(index: AssistantIndexFile, chunks: RuntimeChun
   }
 
   return chunks[0]?.embedding.length ?? null;
+}
+
+function normalizeIndexedChunk(chunk: IndexedChunk): IndexedChunk {
+  const anchor = typeof chunk.anchor === 'string' ? chunk.anchor.trim().replace(/^#+/, '') : '';
+
+  if (anchor) {
+    return {
+      ...chunk,
+      anchor,
+    };
+  }
+
+  if (!('anchor' in chunk)) {
+    return chunk;
+  }
+
+  const { anchor: _unused, ...rest } = chunk;
+  return rest;
 }

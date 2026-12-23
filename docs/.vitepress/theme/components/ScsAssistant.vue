@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { inBrowser } from 'vitepress';
+import { inBrowser, useRouter, withBase } from 'vitepress';
 import { nextTick, ref } from 'vue';
 import MarkdownIt from 'markdown-it';
 
@@ -31,11 +31,139 @@ type UiMessage = {
 
 const apiBase = (import.meta.env.VITE_SCS_ASSISTANT_API_BASE ?? '').replace(/\/+$/g, '');
 const isEnabled = apiBase.length > 0;
+const router = useRouter();
+const externalHttpRe = /^https?:\/\//i;
+const unsafeSchemeRe = /^(javascript|data|vbscript|file):/i;
+
+function stripControlAndSpace(value: string): string {
+  let result = '';
+
+  for (const ch of value) {
+    if (ch.charCodeAt(0) > 0x20) {
+      result += ch;
+    }
+  }
+
+  return result;
+}
+
+function isInternalSiteHref(href: string): boolean {
+  return href.startsWith('/') && !href.startsWith('//');
+}
+
+function isExternalHttpHref(href: string): boolean {
+  return externalHttpRe.test(href);
+}
+
+function isSafeHref(href: string): boolean {
+  const trimmed = href.trim();
+
+  if (!trimmed) {
+    return false;
+  }
+
+  if (unsafeSchemeRe.test(stripControlAndSpace(trimmed))) {
+    return false;
+  }
+
+  return isInternalSiteHref(trimmed) || isExternalHttpHref(trimmed) || trimmed.startsWith('#');
+}
+
+function formatInternalHref(href: string): string {
+  const hashIndex = href.indexOf('#');
+
+  if (hashIndex === -1) {
+    return withBase(href);
+  }
+
+  const pathPart = href.slice(0, hashIndex) || '/';
+  const hashPart = href.slice(hashIndex);
+  return `${withBase(pathPart)}${hashPart}`;
+}
+
+function formatSourceHref(url: string): string {
+  const trimmed = url.trim();
+
+  if (isInternalSiteHref(trimmed)) {
+    return formatInternalHref(trimmed);
+  }
+
+  if (isExternalHttpHref(trimmed)) {
+    return trimmed;
+  }
+
+  return '#';
+}
+
+function formatSourceTitle(source: AssistantSource): string {
+  const title = source.title.trim();
+  const leaf = (source.headingPath ?? [])
+    .map((heading) => heading.trim())
+    .filter(Boolean)
+    .at(-1);
+
+  if (!title) {
+    return leaf ?? source.url;
+  }
+
+  if (leaf && leaf !== title) {
+    return `${title} · ${leaf}`;
+  }
+
+  return title;
+}
+
+function isHtmlRoutePath(pathname: string): boolean {
+  const lastSegment = pathname.split('/').pop() ?? '';
+  const dotIndex = lastSegment.lastIndexOf('.');
+
+  if (dotIndex === -1) {
+    return true;
+  }
+
+  const ext = lastSegment.slice(dotIndex + 1).toLowerCase();
+  return ext === 'html' || ext === 'htm';
+}
+
 const markdown = new MarkdownIt({
   breaks: true,
   html: false,
   linkify: true,
 });
+
+markdown.validateLink = (url: string) => isSafeHref(url);
+
+const renderToken: NonNullable<typeof markdown.renderer.rules.link_open> = (
+  tokens,
+  idx,
+  options,
+  _env,
+  self,
+) => self.renderToken(tokens, idx, options);
+const defaultLinkOpen = markdown.renderer.rules.link_open ?? renderToken;
+
+markdown.renderer.rules.link_open = (tokens, idx, options, env, self) => {
+  const token = tokens[idx];
+  const rawHref = (token.attrGet('href') ?? '').trim();
+
+  if (isInternalSiteHref(rawHref)) {
+    token.attrSet('href', formatInternalHref(rawHref));
+    token.attrJoin('class', 'scs-assistant__link is-internal');
+  } else if (isExternalHttpHref(rawHref)) {
+    token.attrSet('href', rawHref);
+    token.attrSet('target', '_blank');
+    token.attrSet('rel', 'noopener noreferrer');
+    token.attrJoin('class', 'scs-assistant__link is-external');
+  } else if (rawHref.startsWith('#')) {
+    token.attrSet('href', rawHref);
+    token.attrJoin('class', 'scs-assistant__link is-internal');
+  } else {
+    token.attrSet('href', '#');
+    token.attrJoin('class', 'scs-assistant__link');
+  }
+
+  return defaultLinkOpen(tokens, idx, options, env, self);
+};
 const isOpen = ref(false);
 const opener = ref<HTMLButtonElement>();
 const question = ref<HTMLTextAreaElement>();
@@ -247,6 +375,69 @@ function updateMessage(id: string, updater: (message: UiMessage) => void) {
   }
 }
 
+function handleMessagesClick(event: MouseEvent) {
+  if (
+    !inBrowser ||
+    event.button !== 0 ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey
+  ) {
+    return;
+  }
+
+  const target = event.target;
+
+  if (!(target instanceof Element)) {
+    return;
+  }
+
+  const link = target.closest('a[href]');
+
+  if (!(link instanceof HTMLAnchorElement)) {
+    return;
+  }
+
+  if (link.target === '_blank' || link.hasAttribute('target') || link.hasAttribute('download')) {
+    return;
+  }
+
+  const rawHref = (link.getAttribute('href') ?? '').trim();
+
+  if (!rawHref) {
+    return;
+  }
+
+  if (rawHref === '#') {
+    event.preventDefault();
+    return;
+  }
+
+  let resolvedUrl: URL;
+
+  try {
+    resolvedUrl = new URL(rawHref, window.location.href);
+  } catch {
+    return;
+  }
+
+  if (resolvedUrl.origin !== window.location.origin || !isHtmlRoutePath(resolvedUrl.pathname)) {
+    return;
+  }
+
+  const targetHref = `${resolvedUrl.pathname}${resolvedUrl.search}${resolvedUrl.hash}`;
+
+  if (!event.defaultPrevented) {
+    event.preventDefault();
+    void router.go(targetHref);
+  }
+
+  if (window.innerWidth <= 640) {
+    closeAssistant();
+  }
+}
+
 function renderAssistantMarkdown(message: UiMessage) {
   if (message.role === 'user') {
     return markdown.renderInline(message.content);
@@ -304,7 +495,12 @@ async function scrollToBottom() {
           </button>
         </header>
 
-        <div ref="messagesEl" class="scs-assistant__messages" aria-live="polite">
+        <div
+          ref="messagesEl"
+          class="scs-assistant__messages"
+          aria-live="polite"
+          @click="handleMessagesClick"
+        >
           <article
             v-for="message in messages"
             :key="message.id"
@@ -318,8 +514,14 @@ async function scrollToBottom() {
             </div>
 
             <div v-if="message.sources?.length" class="scs-assistant__sources">
-              <a v-for="source in message.sources" :key="source.url" :href="source.url">
-                <strong>{{ source.title }}</strong>
+              <a
+                v-for="source in message.sources"
+                :key="source.url"
+                :href="formatSourceHref(source.url)"
+                :target="isExternalHttpHref(source.url) ? '_blank' : undefined"
+                :rel="isExternalHttpHref(source.url) ? 'noopener noreferrer' : undefined"
+              >
+                <strong>{{ formatSourceTitle(source) }}</strong>
                 <span>
                   {{ contentTypeLabels[source.content_type] ?? source.content_type }} ·
                   {{ statusLabels[source.status] ?? source.status }}

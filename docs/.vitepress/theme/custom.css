@@ -355,7 +355,39 @@
 }
 
 .scs-assistant__content a {
+  border-radius: 3px;
   color: var(--scs-active);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--scs-active), transparent 62%);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease,
+    text-decoration-color 150ms ease;
+}
+
+.scs-assistant__content a:hover {
+  background: var(--vp-c-brand-soft);
+  color: var(--scs-hover);
+  text-decoration-color: var(--scs-hover);
+}
+
+.scs-assistant__content a:focus-visible,
+.scs-assistant__sources a:focus-visible {
+  outline: 2px solid var(--scs-active);
+  outline-offset: 2px;
+}
+
+.dark .scs-assistant__content a {
+  text-decoration-color: color-mix(in srgb, var(--scs-active), transparent 52%);
+}
+
+.dark .scs-assistant__content a:hover {
+  background: var(--vp-c-brand-soft);
+  color: var(--scs-hover);
+  text-decoration-color: var(--scs-hover);
 }
 
 .scs-assistant__message.is-user .scs-assistant__content {

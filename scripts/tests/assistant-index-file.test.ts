@@ -84,4 +84,35 @@ describe('assistant index validation', () => {
     expect(result.error).toBeNull();
     expect(result.chunks.map((chunk) => chunk.id)).toEqual(['chunk-1']);
   });
+
+  it('preserves valid anchor metadata and omits empty anchors', () => {
+    const activeChunk = makeIndex().chunks[0];
+    const result = prepareAssistantIndex(
+      makeIndex({
+        chunkCount: 2,
+        chunks: [
+          {
+            ...activeChunk,
+            anchor: '王娴',
+            id: 'chunk-with-anchor',
+          },
+          {
+            ...activeChunk,
+            anchor: '   ',
+            id: 'chunk-empty-anchor',
+          },
+        ],
+      }),
+      {
+        expectedEmbeddingDimensions: 2,
+        expectedEmbeddingModel: 'text-embedding-v4',
+      },
+    );
+
+    expect(result.error).toBeNull();
+    expect(result.chunks.find((chunk) => chunk.id === 'chunk-with-anchor')?.anchor).toBe('王娴');
+    expect(
+      result.chunks.find((chunk) => chunk.id === 'chunk-empty-anchor')?.anchor,
+    ).toBeUndefined();
+  });
 });

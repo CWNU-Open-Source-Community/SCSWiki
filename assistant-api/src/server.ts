@@ -6,6 +6,7 @@ import {
   AssistantInputError,
   buildExtractiveFallback,
   createAssistantAnswer,
+  ensureAnswerLinks,
   prepareAssistantGeneration,
   type ModelMessage,
   type RuntimeChunk,
@@ -272,10 +273,9 @@ async function handleChatStream(
       return;
     }
 
-    let emittedContent = false;
+    let emittedModelContent = '';
 
     if (prepared.warnings.length > 0) {
-      emittedContent = true;
       writeSse(response, 'delta', {
         delta: `可信度提醒：${prepared.warnings.join('；')}\n\n`,
       });
@@ -291,16 +291,26 @@ async function handleChatStream(
           return;
         }
 
-        emittedContent = true;
+        emittedModelContent += cleanDelta;
         writeSse(response, 'delta', { delta: cleanDelta });
       });
     } catch {
       throw new AssistantDependencyError('model_unavailable', '生成模型服务暂时不可用。');
     }
 
-    if (!emittedContent) {
+    if (!emittedModelContent.trim()) {
+      const fallback = buildExtractiveFallback(prepared.chunks);
+      emittedModelContent += fallback;
       writeSse(response, 'delta', {
-        delta: buildExtractiveFallback(prepared.chunks),
+        delta: fallback,
+      });
+    }
+
+    const linkedContent = ensureAnswerLinks(emittedModelContent, prepared.sources);
+
+    if (linkedContent.length > emittedModelContent.length) {
+      writeSse(response, 'delta', {
+        delta: linkedContent.slice(emittedModelContent.length),
       });
     }
 
