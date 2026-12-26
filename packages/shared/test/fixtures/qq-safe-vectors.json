@@ -1,0 +1,108 @@
+[
+  { "name": "ASP.NET", "input": "ASP.NET 课程设计", "output": "ASP·NET 课程设计" },
+  { "name": "README.md", "input": "请先看 README.md", "output": "请先看 README·md" },
+  { "name": "main.py", "input": "运行 main.py 即可", "output": "运行 main·py 即可" },
+  { "name": "socket.io", "input": "socket.io 入门", "output": "socket·io 入门" },
+  { "name": "ideographic stop", "input": "scswiki。com", "output": "scswiki·com" },
+  {
+    "name": "full-width host",
+    "input": "ｓｃｓｗｉｋｉ．ｃｏｍ",
+    "output": "ｓｃｓｗｉｋｉ·ｃｏｍ"
+  },
+  { "name": "half-width ideographic stop", "input": "scswiki｡com", "output": "scswiki·com" },
+  { "name": "zero-width split", "input": "scs\u200bwiki.\u200dc\u2060om", "output": "scswiki·com" },
+  { "name": "soft hyphen + bidi", "input": "scswiki\u00ad.\u202ecom", "output": "scswiki·com" },
+  { "name": "one dot leader U+2024", "input": "scswiki\u2024com", "output": "scswiki·com" },
+  {
+    "name": "https URL",
+    "input": "详见 https://scswiki.com/events/icpc，记得报名",
+    "output": "详见 〔链接略〕，记得报名"
+  },
+  {
+    "name": "full-width scheme",
+    "input": "ｈｔｔｐｓ：／／scswiki。com 看看",
+    "output": "〔链接略〕 看看"
+  },
+  { "name": "www host", "input": "www.scswiki.com/a 资料", "output": "〔链接略〕 资料" },
+  { "name": "bare WWW", "input": "WWW 与 HTTP 基础", "output": "万维网 与 HTTP 基础" },
+  {
+    "name": "IPv4 + port",
+    "input": "服务器 10.0.0.1:8080 已停用",
+    "output": "服务器 〔地址略〕 已停用"
+  },
+  { "name": "email", "input": "联系 abc.d@stu.cwnu.edu.cn 即可", "output": "联系 〔邮箱略〕 即可" },
+  { "name": "full-width email", "input": "ａｂｃ＠ｑｑ．ｃｏｍ", "output": "〔邮箱略〕" },
+  {
+    "name": "markdown link",
+    "input": "见 [操作系统](/materials/computer-os)",
+    "output": "见 操作系统"
+  },
+  {
+    "name": "markdown link with host label",
+    "input": "见 [scswiki.com](https://scswiki.com)",
+    "output": "见 scswiki·com"
+  },
+  { "name": "multi label", "input": "a.b.example.co.uk", "output": "a.b·example·co·uk" },
+  { "name": "CJK + extension", "input": "讲义.zip 与 笔记.md", "output": "讲义·zip 与 笔记·md" },
+  {
+    "name": "version 3.5",
+    "input": "Python 3.5 与 Vue 3.5.22",
+    "output": "Python 3.5 与 Vue 3.5.22"
+  },
+  { "name": "GPA", "input": "绩点 3.85，学分 2.5", "output": "绩点 3.85，学分 2.5" },
+  { "name": "size with space", "input": "文件 91.2 MB", "output": "文件 91.2 MB" },
+  { "name": "size without space", "input": "文件 3.5GB", "output": "文件 3.5GB" },
+  { "name": "punycode host", "input": "例子.xn--fiqs8s", "output": "例子·xn--fiqs8s" },
+  { "name": "alphanumeric label", "input": "a.h5 与 x.co2", "output": "a·h5 与 x·co2" },
+  { "name": "date", "input": "2026.12.26 截止", "output": "2026.12.26 截止" },
+  {
+    "name": "Chinese sentence",
+    "input": "操作系统期末复习：进程、线程（含死锁）。祝你顺利！",
+    "output": "操作系统期末复习：进程、线程（含死锁）。祝你顺利！"
+  },
+  {
+    "name": "Chinese stop then ASCII",
+    "input": "先装好环境。Git 要配置用户名。",
+    "output": "先装好环境。Git 要配置用户名。"
+  },
+  {
+    "name": "ASCII stop then Chinese",
+    "input": "请安装 Git。然后重启",
+    "output": "请安装 Git。然后重启"
+  },
+  {
+    "name": "English sentence",
+    "input": "Read the notes. Then practise.",
+    "output": "Read the notes. Then practise."
+  },
+  {
+    "name": "breadcrumb",
+    "input": "📍 站内直达：SCSWiki 资料库 → 操作系统（站内搜索码 #M-OS）",
+    "output": "📍 站内直达：SCSWiki 资料库 → 操作系统（站内搜索码 #M-OS）"
+  },
+  { "name": "emoji VS16", "input": "✔\ufe0f 已通过", "output": "✔\ufe0f 已通过" },
+  { "name": "ellipsis", "input": "内容较长…com 见站内", "output": "内容较长…com 见站内" },
+  { "name": "C++ / Node.js", "input": "C++、Node.js、Vue.js", "output": "C++、Node·js、Vue·js" },
+  {
+    "name": "Chinese IDN",
+    "input": "例子.中国 与 西华师范大学.公司",
+    "output": "例子·中国 与 西华师范大学·公司"
+  },
+  { "name": "Cyrillic IDN", "input": "пример.рф", "output": "пример·рф" },
+  {
+    "name": "sentence before a word that is also a TLD",
+    "input": "欢迎投稿。网站：见公告",
+    "output": "欢迎投稿。网站：见公告"
+  },
+  {
+    "name": "numbered list",
+    "input": "1.操作系统 2.计算机网络",
+    "output": "1.操作系统 2.计算机网络"
+  },
+  {
+    "name": "dotfile and mention after a line break",
+    "input": "先看\n.gitignore\n@bot 提问",
+    "output": "先看\n.gitignore\n@bot 提问"
+  },
+  { "name": "ISO time", "input": "2026-12-26T08:00:00.000Z", "output": "2026-12-26T08:00:00.000Z" }
+]

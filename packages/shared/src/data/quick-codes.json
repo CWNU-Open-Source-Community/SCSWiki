@@ -1,0 +1,894 @@
+[
+  {
+    "code": "M-CO",
+    "path": "/materials/computer-organization",
+    "title": "计算机组成原理",
+    "breadcrumb": "SCSWiki 资料库 → 计算机组成原理"
+  },
+  {
+    "code": "M-CN",
+    "path": "/materials/computer-network",
+    "title": "计算机网络原理",
+    "breadcrumb": "SCSWiki 资料库 → 计算机网络原理"
+  },
+  {
+    "code": "M-DB",
+    "path": "/materials/database-theory",
+    "title": "数据库原理",
+    "breadcrumb": "SCSWiki 资料库 → 数据库原理"
+  },
+  {
+    "code": "M-DM",
+    "path": "/materials/discrete-mathematics",
+    "title": "离散数学",
+    "breadcrumb": "SCSWiki 资料库 → 离散数学"
+  },
+  {
+    "code": "M-OS",
+    "path": "/materials/computer-os",
+    "title": "计算机操作系统",
+    "breadcrumb": "SCSWiki 资料库 → 操作系统"
+  },
+  {
+    "code": "M-MATH",
+    "path": "/materials/advanced-math",
+    "title": "高等数学",
+    "breadcrumb": "SCSWiki 资料库 → 高等数学"
+  },
+  {
+    "code": "M-C",
+    "path": "/materials/c",
+    "title": "C语言程序设计",
+    "breadcrumb": "SCSWiki 资料库 → C语言程序设计"
+  },
+  {
+    "code": "M-SPM",
+    "path": "/materials/software",
+    "title": "软件过程项目管理",
+    "breadcrumb": "SCSWiki 资料库 → 软件过程项目管理"
+  },
+  {
+    "code": "M-PHY",
+    "path": "/materials/physics",
+    "title": "大学物理",
+    "breadcrumb": "SCSWiki 资料库 → 大学物理"
+  },
+  {
+    "code": "M-LA",
+    "path": "/materials/linear-algebra",
+    "title": "线性代数",
+    "breadcrumb": "SCSWiki 资料库 → 线性代数"
+  },
+  {
+    "code": "M-WEB",
+    "path": "/materials/web-frontend",
+    "title": "Web前端程序设计",
+    "breadcrumb": "SCSWiki 资料库 → Web前端程序设计"
+  },
+  {
+    "code": "M-JAVAWEB",
+    "path": "/materials/javaweb",
+    "title": "Java Web应用开发",
+    "breadcrumb": "SCSWiki 资料库 → Java Web应用开发"
+  },
+  {
+    "code": "M-MCU",
+    "path": "/materials/microcontroller",
+    "title": "单片机原理及应用",
+    "breadcrumb": "SCSWiki 资料库 → 单片机原理及应用"
+  },
+  {
+    "code": "M-POLICY",
+    "path": "/materials/situation-and-policy",
+    "title": "形势与政策",
+    "breadcrumb": "SCSWiki 资料库 → 形势与政策"
+  },
+  {
+    "code": "M-XJP",
+    "path": "/materials/xjp",
+    "title": "习近平新时代中国特色社会主义思想",
+    "breadcrumb": "SCSWiki 资料库 → 习近平新时代中国特色社会主义思想"
+  },
+  {
+    "code": "M-ALGO",
+    "path": "/materials/algorithm-design",
+    "title": "算法分析与设计",
+    "breadcrumb": "SCSWiki 资料库 → 算法分析与设计"
+  },
+  {
+    "code": "M-PROB",
+    "path": "/materials/probability-and-statistics",
+    "title": "概率论与数理统计",
+    "breadcrumb": "SCSWiki 资料库 → 概率论与数理统计"
+  },
+  {
+    "code": "M-408",
+    "path": "/materials/postgraduate-408",
+    "title": "考研 408",
+    "breadcrumb": "SCSWiki 资料库 → 考研 408"
+  },
+  {
+    "code": "E-ASTAR",
+    "path": "/events/astar",
+    "title": "百度之星程序设计大赛",
+    "breadcrumb": "SCSWiki 活动与竞赛 → 百度之星"
+  },
+  {
+    "code": "E-BDCI",
+    "path": "/events/bdci",
+    "title": "CCF大数据与计算智能大赛",
+    "breadcrumb": "SCSWiki 活动与竞赛 → CCF BDCI"
+  },
+  {
+    "code": "E-BLOCKCHAIN",
+    "path": "/events/blockchain",
+    "title": "CCF大学生区块链安全技术与创新应用竞赛",
+    "breadcrumb": "SCSWiki 活动与竞赛 → 区块链安全与创新"
+  },
+  {
+    "code": "E-C4-AI",
+    "path": "/events/c4-ai",
+    "title": "中国高校计算机大赛—人工智能创意赛",
+    "breadcrumb": "SCSWiki 活动与竞赛 → 人工智能创意赛"
+  },
+  {
+    "code": "E-CCF-OPEN",
+    "path": "/events/ccf-open",
+    "title": "CCF开源创新大赛",
+    "breadcrumb": "SCSWiki 活动与竞赛 → CCF 开源创新大赛"
+  },
+  {
+    "code": "E-CCPC",
+    "path": "/events/ccpc",
+    "title": "中国大学生程序设计竞赛（CCPC）",
+    "breadcrumb": "SCSWiki 活动与竞赛 → CCPC"
+  },
+  {
+    "code": "E-CHALLENGE-BUSINESS",
+    "path": "/events/challenge-business",
+    "title": "“挑战杯”中国大学生创业计划竞赛",
+    "breadcrumb": "SCSWiki 活动与竞赛 → 挑战杯 · 创业计划"
+  },
+  {
+    "code": "E-CHALLENGE-SCIENCE",
+    "path": "/events/challenge-science",
+    "title": "“挑战杯”全国大学生课外学术科技作品竞赛",
+    "breadcrumb": "SCSWiki 活动与竞赛 → 挑战杯 · 科技作品"
+  },
+  {
+    "code": "E-CISCN",
+    "path": "/events/ciscn",
+    "title": "全国大学生信息安全竞赛",
+    "breadcrumb": "SCSWiki 活动与竞赛 → 信息安全国赛"
+  },
+  {
+    "code": "E-COMPUTER-DESIGN",
+    "path": "/events/computer-design",
+    "title": "中国大学生计算机设计大赛",
+    "breadcrumb": "SCSWiki 活动与竞赛 → 计算机设计大赛"
+  },
+  {
+    "code": "E-CRAIC",
+    "path": "/events/craic",
+    "title": "中国机器人及人工智能大赛",
+    "breadcrumb": "SCSWiki 活动与竞赛 → 机器人及人工智能大赛"
+  },
+  {
+    "code": "E-CUMCM",
+    "path": "/events/cumcm",
+    "title": "全国大学生数学建模竞赛",
+    "breadcrumb": "SCSWiki 活动与竞赛 → 全国大学生数学建模竞赛"
+  },
+  {
+    "code": "E-ELECTRONIC",
+    "path": "/events/electronic",
+    "title": "全国大学生电子设计竞赛",
+    "breadcrumb": "SCSWiki 活动与竞赛 → 全国大学生电子设计竞赛"
+  },
+  {
+    "code": "E-GLCC",
+    "path": "/events/glcc",
+    "title": "GitLink“确实开源”编程夏令营",
+    "breadcrumb": "SCSWiki 活动与竞赛 → GLCC"
+  },
+  {
+    "code": "E-GPLT",
+    "path": "/events/gplt",
+    "title": "中国高校计算机大赛—团体程序设计天梯赛",
+    "breadcrumb": "SCSWiki 活动与竞赛 → 团体程序设计天梯赛"
+  },
+  {
+    "code": "E-GSOC-2026",
+    "path": "/events/gsoc-2026",
+    "title": "Google Summer of Code 2026",
+    "breadcrumb": "SCSWiki 活动与竞赛 → Summer of Code"
+  },
+  {
+    "code": "E-HACKTOBERFEST-2026",
+    "path": "/events/hacktoberfest-2026",
+    "title": "Hacktoberfest 2026",
+    "breadcrumb": "SCSWiki 活动与竞赛 → Hacktoberfest"
+  },
+  {
+    "code": "E-ICPC",
+    "path": "/events/icpc",
+    "title": "国际大学生程序设计竞赛（ICPC）",
+    "breadcrumb": "SCSWiki 活动与竞赛 → ICPC"
+  },
+  {
+    "code": "E-INNOVATION",
+    "path": "/events/innovation",
+    "title": "中国国际大学生创新大赛",
+    "breadcrumb": "SCSWiki 活动与竞赛 → 中国国际大学生创新大赛"
+  },
+  {
+    "code": "E-JITTOR",
+    "path": "/events/jittor",
+    "title": "“计图”人工智能算法挑战赛",
+    "breadcrumb": "SCSWiki 活动与竞赛 → 计图人工智能算法挑战赛"
+  },
+  {
+    "code": "E-LANQIAO",
+    "path": "/events/lanqiao",
+    "title": "蓝桥杯全国大学生软件和信息技术大赛",
+    "breadcrumb": "SCSWiki 活动与竞赛 → 蓝桥杯"
+  },
+  {
+    "code": "E-LFX",
+    "path": "/events/lfx",
+    "title": "LFX Mentorship",
+    "breadcrumb": "SCSWiki 活动与竞赛 → LFX Mentorship"
+  },
+  {
+    "code": "E-MATIBEI",
+    "path": "/events/matibei",
+    "title": "码蹄杯全国大学生程序设计大赛",
+    "breadcrumb": "SCSWiki 活动与竞赛 → 码蹄杯"
+  },
+  {
+    "code": "E-NCCCU",
+    "path": "/events/ncccu",
+    "title": "全国高校计算机能力挑战赛",
+    "breadcrumb": "SCSWiki 活动与竞赛 → 计挑赛"
+  },
+  {
+    "code": "E-OS-DESIGN",
+    "path": "/events/os-design",
+    "title": "全国大学生计算机系统能力大赛—操作系统设计赛",
+    "breadcrumb": "SCSWiki 活动与竞赛 → 操作系统设计赛"
+  },
+  {
+    "code": "E-OSCAMP",
+    "path": "/events/oscamp",
+    "title": "开源操作系统训练营",
+    "breadcrumb": "SCSWiki 活动与竞赛 → 开源操作系统训练营"
+  },
+  {
+    "code": "E-OSPP",
+    "path": "/events/ospp",
+    "title": "点亮计划-开源之夏",
+    "breadcrumb": "SCSWiki 活动与竞赛 → 开源之夏 OSPP"
+  },
+  {
+    "code": "E-OUTREACHY",
+    "path": "/events/outreachy",
+    "title": "Outreachy",
+    "breadcrumb": "SCSWiki 活动与竞赛 → Outreachy"
+  },
+  {
+    "code": "E-ROBOMASTER",
+    "path": "/events/robomaster",
+    "title": "RoboMaster机甲大师高校系列赛",
+    "breadcrumb": "SCSWiki 活动与竞赛 → RoboMaster"
+  },
+  {
+    "code": "E-SOFTWARE-CUP",
+    "path": "/events/software-cup",
+    "title": "“中国软件杯”大学生软件设计大赛",
+    "breadcrumb": "SCSWiki 活动与竞赛 → 中国软件杯"
+  },
+  {
+    "code": "E-WIKI-CONTRIBUTION",
+    "path": "/events/wiki-contribution",
+    "title": "SCSWiki 开源共建",
+    "breadcrumb": "SCSWiki 活动与竞赛 → SCSWiki 开源共建"
+  },
+  {
+    "code": "P-ABOUT",
+    "path": "/about/",
+    "title": "项目介绍",
+    "breadcrumb": "SCSWiki → 关于与贡献"
+  },
+  {
+    "code": "P-ABOUT-CONTRIBUTE",
+    "path": "/about/contribute",
+    "title": "如何贡献",
+    "breadcrumb": "SCSWiki 关于与贡献 → 如何贡献"
+  },
+  {
+    "code": "P-ABOUT-PRIVACY-BOUNDARY",
+    "path": "/about/privacy-boundary",
+    "title": "隐私与内容边界",
+    "breadcrumb": "SCSWiki 关于与贡献 → 隐私与内容边界"
+  },
+  {
+    "code": "P-ABOUT-TRUST",
+    "path": "/about/trust",
+    "title": "内容可信度说明",
+    "breadcrumb": "SCSWiki 关于与贡献 → 内容可信度说明"
+  },
+  {
+    "code": "P-ABOUT-USAGE",
+    "path": "/about/usage",
+    "title": "使用说明",
+    "breadcrumb": "SCSWiki 关于与贡献 → 使用说明"
+  },
+  { "code": "P-ACCOUNT", "path": "/account/", "title": "我的账号", "breadcrumb": "SCSWiki → 账号" },
+  {
+    "code": "P-ACCOUNT-CONTRIBUTIONS",
+    "path": "/account/contributions",
+    "title": "我的贡献",
+    "breadcrumb": "SCSWiki → 账号 → 我的贡献"
+  },
+  {
+    "code": "P-ACCOUNT-IDENTITIES",
+    "path": "/account/identities",
+    "title": "账号绑定",
+    "breadcrumb": "SCSWiki → 账号 → 账号绑定"
+  },
+  {
+    "code": "P-ACCOUNT-QQ",
+    "path": "/account/qq",
+    "title": "绑定 QQ",
+    "breadcrumb": "SCSWiki → 账号 → QQ 绑定"
+  },
+  {
+    "code": "P-CAMPUS",
+    "path": "/campus/",
+    "title": "校园生活总览",
+    "breadcrumb": "SCSWiki → 校园生活"
+  },
+  {
+    "code": "P-CAMPUS-NETWORK",
+    "path": "/campus/network",
+    "title": "校园网络使用指南",
+    "breadcrumb": "SCSWiki 校园生活 → 校园网络使用指南"
+  },
+  {
+    "code": "P-CAMPUS-NETWORK-TEMPLATE",
+    "path": "/campus/network-template",
+    "title": "校园网络连接指南模板",
+    "breadcrumb": "SCSWiki 校园生活 → 校园网络连接指南模板"
+  },
+  {
+    "code": "P-CAREER",
+    "path": "/career/",
+    "title": "升学与就业总览",
+    "breadcrumb": "SCSWiki → 升学与就业"
+  },
+  {
+    "code": "P-CAREER-CWNU-CS-MASTER",
+    "path": "/career/cwnu-cs-master",
+    "title": "本院硕士招生信息",
+    "breadcrumb": "SCSWiki 升学与就业 → 本院硕士招生信息"
+  },
+  {
+    "code": "P-CAREER-POSTGRADUATE-EXAM",
+    "path": "/career/postgraduate-exam",
+    "title": "考研通用准备",
+    "breadcrumb": "SCSWiki 升学与就业 → 考研通用准备"
+  },
+  {
+    "code": "P-COMPETITIONS",
+    "path": "/competitions/",
+    "title": "竞赛与实践总览",
+    "breadcrumb": "SCSWiki → 学科竞赛"
+  },
+  {
+    "code": "P-COMPETITIONS-ALGORITHM",
+    "path": "/competitions/algorithm",
+    "title": "算法竞赛入门",
+    "breadcrumb": "SCSWiki 学科竞赛 → 算法竞赛入门"
+  },
+  {
+    "code": "P-COMPETITIONS-CXCY",
+    "path": "/competitions/cxcy",
+    "title": "创新创业竞赛",
+    "breadcrumb": "SCSWiki 学科竞赛 → 创新创业竞赛"
+  },
+  {
+    "code": "P-COMPETITIONS-ELECTRONIC",
+    "path": "/competitions/electronic",
+    "title": "电子类竞赛",
+    "breadcrumb": "SCSWiki 学科竞赛 → 电子类竞赛"
+  },
+  {
+    "code": "P-COMPETITIONS-MATH",
+    "path": "/competitions/math",
+    "title": "数学类竞赛",
+    "breadcrumb": "SCSWiki 学科竞赛 → 数学类竞赛"
+  },
+  {
+    "code": "P-COMPETITIONS-NORMAL",
+    "path": "/competitions/normal",
+    "title": "师范生技能竞赛",
+    "breadcrumb": "SCSWiki 学科竞赛 → 师范生技能竞赛"
+  },
+  {
+    "code": "P-COMPETITIONS-ROBOT",
+    "path": "/competitions/robot",
+    "title": "机器人竞赛",
+    "breadcrumb": "SCSWiki 学科竞赛 → 机器人竞赛"
+  },
+  {
+    "code": "P-COMPETITIONS-SOFTWARE",
+    "path": "/competitions/software",
+    "title": "软件类竞赛",
+    "breadcrumb": "SCSWiki 学科竞赛 → 软件类竞赛"
+  },
+  {
+    "code": "P-CONTRIBUTE",
+    "path": "/contribute/",
+    "title": "参与共建",
+    "breadcrumb": "SCSWiki → 参与共建"
+  },
+  {
+    "code": "P-CONTRIBUTE-EVENT",
+    "path": "/contribute/event",
+    "title": "提交活动",
+    "breadcrumb": "SCSWiki → 参与共建 → 提交活动"
+  },
+  {
+    "code": "P-CONTRIBUTE-FAQ",
+    "path": "/contribute/faq",
+    "title": "补充问答或指南",
+    "breadcrumb": "SCSWiki → 参与共建 → 补充问答或指南"
+  },
+  {
+    "code": "P-CONTRIBUTE-FIX",
+    "path": "/contribute/fix",
+    "title": "快速纠错",
+    "breadcrumb": "SCSWiki → 参与共建 → 快速纠错"
+  },
+  {
+    "code": "P-CONTRIBUTE-MATERIAL",
+    "path": "/contribute/material",
+    "title": "上传课程资料",
+    "breadcrumb": "SCSWiki → 参与共建 → 上传课程资料"
+  },
+  {
+    "code": "P-CONTRIBUTE-REVISE",
+    "path": "/contribute/revise",
+    "title": "改进页面",
+    "breadcrumb": "SCSWiki → 参与共建 → 改进页面"
+  },
+  {
+    "code": "P-COURSE",
+    "path": "/course/",
+    "title": "课程专栏",
+    "breadcrumb": "SCSWiki → 课程专栏"
+  },
+  {
+    "code": "P-COURSE-JK",
+    "path": "/course/jk",
+    "title": "计算机科学与技术（师范）课程",
+    "breadcrumb": "SCSWiki 课程专栏 → 计算机科学与技术（师范）课程"
+  },
+  {
+    "code": "P-COURSE-RG",
+    "path": "/course/rg",
+    "title": "软件工程课程",
+    "breadcrumb": "SCSWiki 课程专栏 → 软件工程课程"
+  },
+  {
+    "code": "P-COURSE-WA",
+    "path": "/course/wa",
+    "title": "网络空间安全课程",
+    "breadcrumb": "SCSWiki 课程专栏 → 网络空间安全课程"
+  },
+  {
+    "code": "P-COURSE-XK",
+    "path": "/course/xk",
+    "title": "选课制度",
+    "breadcrumb": "SCSWiki 课程专栏 → 选课制度"
+  },
+  {
+    "code": "P-DEVELOPMENT",
+    "path": "/development/",
+    "title": "开发环境总览",
+    "breadcrumb": "SCSWiki → 开发专题"
+  },
+  {
+    "code": "P-DEVELOPMENT-AGENT",
+    "path": "/development/agent",
+    "title": "Agent 开发",
+    "breadcrumb": "SCSWiki 开发专题 → Agent 开发"
+  },
+  {
+    "code": "P-DEVELOPMENT-AI",
+    "path": "/development/ai",
+    "title": "AI 赋能开发",
+    "breadcrumb": "SCSWiki 开发专题 → AI 赋能开发"
+  },
+  {
+    "code": "P-DEVELOPMENT-GIT-BASICS",
+    "path": "/development/git-basics",
+    "title": "Git 入门",
+    "breadcrumb": "SCSWiki 开发专题 → Git 入门"
+  },
+  {
+    "code": "P-DEVELOPMENT-GPT-SUBSCRIPTION",
+    "path": "/development/gpt-subscription",
+    "title": "GPT 订阅与支付经验",
+    "breadcrumb": "SCSWiki 开发专题 → GPT 订阅与支付经验"
+  },
+  {
+    "code": "P-DEVELOPMENT-LINUX-BASICS",
+    "path": "/development/linux-basics",
+    "title": "Linux 入门",
+    "breadcrumb": "SCSWiki 开发专题 → Linux 入门"
+  },
+  {
+    "code": "P-DEVELOPMENT-TRADITION",
+    "path": "/development/tradition",
+    "title": "传统开发",
+    "breadcrumb": "SCSWiki 开发专题 → 传统开发"
+  },
+  {
+    "code": "P-EVENTS",
+    "path": "/events/",
+    "title": "活动与竞赛",
+    "breadcrumb": "SCSWiki → 活动与竞赛"
+  },
+  {
+    "code": "P-EVENTS-CONTRIBUTE",
+    "path": "/events/contribute",
+    "title": "推荐活动与补充经验",
+    "breadcrumb": "SCSWiki 活动与竞赛 → 推荐活动与补充经验"
+  },
+  {
+    "code": "P-EVENTS-RESEARCH",
+    "path": "/events/research",
+    "title": "活动与竞赛收录研究及名称核验",
+    "breadcrumb": "SCSWiki 活动与竞赛 → 活动与竞赛收录研究及名称核验"
+  },
+  { "code": "P-FAQ", "path": "/faq/", "title": "常见问题", "breadcrumb": "SCSWiki → 常见问题" },
+  {
+    "code": "P-FAQ-COMMUNITY",
+    "path": "/faq/community",
+    "title": "同学问答",
+    "breadcrumb": "SCSWiki 常见问题 → 同学问答"
+  },
+  {
+    "code": "P-FAQ-CONTENT-CORRECTION",
+    "path": "/faq/content-correction",
+    "title": "内容纠错说明",
+    "breadcrumb": "SCSWiki 常见问题 → 内容纠错说明"
+  },
+  {
+    "code": "P-LEADERBOARD",
+    "path": "/leaderboard/",
+    "title": "贡献榜",
+    "breadcrumb": "SCSWiki → 贡献榜"
+  },
+  {
+    "code": "P-MATERIALS",
+    "path": "/materials/",
+    "title": "资料分享",
+    "breadcrumb": "SCSWiki → 资料库"
+  },
+  {
+    "code": "P-ORGANIZATION",
+    "path": "/organization/",
+    "title": "学院组织",
+    "breadcrumb": "SCSWiki → 学院组织"
+  },
+  {
+    "code": "P-ORGANIZATION-LAB",
+    "path": "/organization/lab",
+    "title": "办公室/实验室",
+    "breadcrumb": "SCSWiki 学院组织 → 办公室/实验室"
+  },
+  {
+    "code": "P-ORGANIZATION-LDBZ",
+    "path": "/organization/ldbz",
+    "title": "学院领导班子",
+    "breadcrumb": "SCSWiki 学院组织 → 学院领导班子"
+  },
+  {
+    "code": "P-ORGANIZATION-LWH",
+    "path": "/organization/lwh",
+    "title": "两委会",
+    "breadcrumb": "SCSWiki 学院组织 → 两委会"
+  },
+  {
+    "code": "P-ORGANIZATION-XSST",
+    "path": "/organization/xsst",
+    "title": "学生社团",
+    "breadcrumb": "SCSWiki 学院组织 → 学生社团"
+  },
+  { "code": "P-PARTY", "path": "/party/", "title": "党建专题", "breadcrumb": "SCSWiki → 党建专题" },
+  {
+    "code": "P-PARTY-JOIN",
+    "path": "/party/join",
+    "title": "入党流程",
+    "breadcrumb": "SCSWiki 党建专题 → 入党流程"
+  },
+  {
+    "code": "P-PARTY-SELECTION",
+    "path": "/party/selection",
+    "title": "评选制度",
+    "breadcrumb": "SCSWiki 党建专题 → 评选制度"
+  },
+  {
+    "code": "P-RESEARCH",
+    "path": "/research/",
+    "title": "科研与实验室总览",
+    "breadcrumb": "SCSWiki → 科研与实验室"
+  },
+  {
+    "code": "P-RESEARCH-LAB-TEMPLATE",
+    "path": "/research/lab-template",
+    "title": "科研与实验室信息模板",
+    "breadcrumb": "SCSWiki 科研与实验室 → 科研与实验室信息模板"
+  },
+  {
+    "code": "P-RESEARCH-PLATFORMS",
+    "path": "/research/platforms",
+    "title": "科研平台与创新团队",
+    "breadcrumb": "SCSWiki 科研与实验室 → 科研平台与创新团队"
+  },
+  {
+    "code": "P-SERVICES",
+    "path": "/services/",
+    "title": "办事指南总览",
+    "breadcrumb": "SCSWiki → 办事指南"
+  },
+  {
+    "code": "P-SERVICES-EXCELLENT-TEACHER",
+    "path": "/services/excellent-teacher",
+    "title": "“信息科技卓越教师班”",
+    "breadcrumb": "SCSWiki 办事指南 → “信息科技卓越教师班”"
+  },
+  {
+    "code": "P-SERVICES-HEALTH-CLASS",
+    "path": "/services/health-class",
+    "title": "体育课转修保健课",
+    "breadcrumb": "SCSWiki 办事指南 → 体育课转修保健课"
+  },
+  {
+    "code": "P-SERVICES-POSTGRADUATE",
+    "path": "/services/postgraduate",
+    "title": "保研（推荐免试研究生）",
+    "breadcrumb": "SCSWiki 办事指南 → 保研（推荐免试研究生）"
+  },
+  {
+    "code": "P-SERVICES-SCHOLARSHIP",
+    "path": "/services/scholarship",
+    "title": "奖助学金",
+    "breadcrumb": "SCSWiki 办事指南 → 奖助学金"
+  },
+  {
+    "code": "P-SERVICES-TRANSFER-MAJOR",
+    "path": "/services/transfer-major",
+    "title": "本科生转专业",
+    "breadcrumb": "SCSWiki 办事指南 → 本科生转专业"
+  },
+  {
+    "code": "P-SERVICES-ZYB",
+    "path": "/services/zyb",
+    "title": "“网鼎卓越”卓越人才培养班",
+    "breadcrumb": "SCSWiki 办事指南 → “网鼎卓越”卓越人才培养班"
+  },
+  { "code": "P-SPONSOR", "path": "/sponsor/", "title": "赞助鸣谢", "breadcrumb": "SCSWiki → 赞助" },
+  {
+    "code": "P-START",
+    "path": "/start/",
+    "title": "2026 级新生报到",
+    "breadcrumb": "SCSWiki → 新生专题"
+  },
+  {
+    "code": "P-START-ACCOMMODATION",
+    "path": "/start/accommodation",
+    "title": "住宿物品与军训服装",
+    "breadcrumb": "SCSWiki 新生专题 → 住宿物品与军训服装"
+  },
+  {
+    "code": "P-START-ARRIVAL-SAFETY",
+    "path": "/start/arrival-safety",
+    "title": "新生报到安全",
+    "breadcrumb": "SCSWiki 新生专题 → 新生报到安全"
+  },
+  {
+    "code": "P-START-FAQ",
+    "path": "/start/faq",
+    "title": "新生常见问题",
+    "breadcrumb": "SCSWiki 新生专题 → 新生常见问题"
+  },
+  {
+    "code": "P-START-FINANCIAL-AID",
+    "path": "/start/financial-aid",
+    "title": "学生资助与助学贷款",
+    "breadcrumb": "SCSWiki 新生专题 → 学生资助与助学贷款"
+  },
+  {
+    "code": "P-START-INFO",
+    "path": "/start/info",
+    "title": "新生专题学院信息",
+    "breadcrumb": "SCSWiki 新生专题 → 新生专题学院信息"
+  },
+  {
+    "code": "P-START-INTERNATIONAL-EXCHANGE",
+    "path": "/start/international-exchange",
+    "title": "国（境）外交流项目",
+    "breadcrumb": "SCSWiki 新生专题 → 国（境）外交流项目"
+  },
+  {
+    "code": "P-START-JX",
+    "path": "/start/jx",
+    "title": "新生军训",
+    "breadcrumb": "SCSWiki 新生专题 → 新生军训"
+  },
+  {
+    "code": "P-START-ONLINE-REGISTRATION",
+    "path": "/start/online-registration",
+    "title": "易班网上迎新",
+    "breadcrumb": "SCSWiki 新生专题 → 易班网上迎新"
+  },
+  {
+    "code": "P-START-ORG",
+    "path": "/start/org",
+    "title": "新生专题组织信息",
+    "breadcrumb": "SCSWiki 新生专题 → 新生专题组织信息"
+  },
+  {
+    "code": "P-START-PAYMENT",
+    "path": "/start/payment",
+    "title": "学杂费缴费",
+    "breadcrumb": "SCSWiki 新生专题 → 学杂费缴费"
+  },
+  {
+    "code": "P-START-PROGRAMMING-LANGUAGES",
+    "path": "/start/programming-languages",
+    "title": "程序设计语言导览",
+    "breadcrumb": "SCSWiki 新生专题 → 程序设计语言导览"
+  },
+  {
+    "code": "P-START-RECORDS-AND-HOUSEHOLD",
+    "path": "/start/records-and-household",
+    "title": "档案、组织关系与户口",
+    "breadcrumb": "SCSWiki 新生专题 → 档案、组织关系与户口"
+  },
+  {
+    "code": "P-START-SH",
+    "path": "/start/sh",
+    "title": "新生作息生活",
+    "breadcrumb": "SCSWiki 新生专题 → 新生作息生活"
+  },
+  {
+    "code": "P-START-XINGSHU-CAMPUS-MAP",
+    "path": "/start/xingshu-campus-map",
+    "title": "行署校区三维地图",
+    "breadcrumb": "SCSWiki 新生专题 → 行署校区三维地图"
+  },
+  {
+    "code": "P-STUDY",
+    "path": "/study/",
+    "title": "专业学习总览",
+    "breadcrumb": "SCSWiki → 专业学习"
+  },
+  {
+    "code": "P-STUDY-ADVANCED-MATHEMATICS",
+    "path": "/study/advanced-mathematics",
+    "title": "高等数学",
+    "breadcrumb": "SCSWiki 专业学习 → 高等数学"
+  },
+  {
+    "code": "P-STUDY-C",
+    "path": "/study/c",
+    "title": "C 语言程序设计",
+    "breadcrumb": "SCSWiki 专业学习 → C 语言程序设计"
+  },
+  {
+    "code": "P-STUDY-COMPUTATIONAL-THINKING",
+    "path": "/study/computational-thinking",
+    "title": "计算思维",
+    "breadcrumb": "SCSWiki 专业学习 → 计算思维"
+  },
+  {
+    "code": "P-STUDY-COMPUTER-BASIC-SKILLS",
+    "path": "/study/computer-basic-skills",
+    "title": "计算机基本技能",
+    "breadcrumb": "SCSWiki 专业学习 → 计算机基本技能"
+  },
+  {
+    "code": "P-STUDY-CPP-BASICS",
+    "path": "/study/cpp-basics",
+    "title": "C/C++ 入门",
+    "breadcrumb": "SCSWiki 专业学习 → C/C++ 入门"
+  },
+  {
+    "code": "P-STUDY-CYBERSECURITY-INTRODUCTION",
+    "path": "/study/cybersecurity-introduction",
+    "title": "网络空间安全导论",
+    "breadcrumb": "SCSWiki 专业学习 → 网络空间安全导论"
+  },
+  {
+    "code": "P-STUDY-DS",
+    "path": "/study/ds",
+    "title": "数据结构",
+    "breadcrumb": "SCSWiki 专业学习 → 数据结构"
+  },
+  {
+    "code": "P-STUDY-JC",
+    "path": "/study/jc",
+    "title": "计算机操作系统",
+    "breadcrumb": "SCSWiki 专业学习 → 计算机操作系统"
+  },
+  {
+    "code": "P-STUDY-JW",
+    "path": "/study/jw",
+    "title": "计算机网络",
+    "breadcrumb": "SCSWiki 专业学习 → 计算机网络"
+  },
+  {
+    "code": "P-STUDY-JZ",
+    "path": "/study/jz",
+    "title": "计算机组成原理",
+    "breadcrumb": "SCSWiki 专业学习 → 计算机组成原理"
+  },
+  {
+    "code": "P-STUDY-LINEAR-ALGEBRA",
+    "path": "/study/linear-algebra",
+    "title": "线性代数",
+    "breadcrumb": "SCSWiki 专业学习 → 线性代数"
+  },
+  {
+    "code": "P-STUDY-LS",
+    "path": "/study/ls",
+    "title": "离散数学",
+    "breadcrumb": "SCSWiki 专业学习 → 离散数学"
+  },
+  {
+    "code": "P-STUDY-WEB-FRONTEND",
+    "path": "/study/web-frontend",
+    "title": "Web 前端设计",
+    "breadcrumb": "SCSWiki 专业学习 → Web 前端设计"
+  },
+  {
+    "code": "P-TEACHER",
+    "path": "/teacher/",
+    "title": "老师专栏",
+    "breadcrumb": "SCSWiki → 老师专栏"
+  },
+  {
+    "code": "P-TEACHER-GGK",
+    "path": "/teacher/ggk",
+    "title": "公共课",
+    "breadcrumb": "SCSWiki 老师专栏 → 公共课"
+  },
+  {
+    "code": "P-TEACHER-JYS",
+    "path": "/teacher/jys",
+    "title": "教研室",
+    "breadcrumb": "SCSWiki 老师专栏 → 教研室"
+  },
+  {
+    "code": "P-TEACHER-SSDS",
+    "path": "/teacher/ssds",
+    "title": "硕士生导师",
+    "breadcrumb": "SCSWiki 老师专栏 → 硕士生导师"
+  },
+  {
+    "code": "P-TEACHER-SYS",
+    "path": "/teacher/sys",
+    "title": "办公室/实验室",
+    "breadcrumb": "SCSWiki 老师专栏 → 办公室/实验室"
+  },
+  {
+    "code": "P-TEACHER-XGTD",
+    "path": "/teacher/xgtd",
+    "title": "学工团队",
+    "breadcrumb": "SCSWiki 老师专栏 → 学工团队"
+  }
+]

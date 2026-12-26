@@ -1,8 +1,14 @@
+import { mergeCommunityMaterials } from './community-materials';
+import communityMaterials from './data/community-materials.json';
+
 export type MaterialFile = {
   title: string;
-  href: string;
+  href: string; // '/materials/<course>/<file>' or a full CDN URL
   format: string;
   role?: string;
+  size?: number; // bytes; required for CDN files
+  sha256?: string; // 64 lowercase hex; required for CDN files
+  legacyHrefs?: string[]; // retired local addresses, used by the 404 page
 };
 
 export type MaterialResource = {
@@ -26,7 +32,7 @@ export type CourseMaterials = {
   categories: MaterialCategory[];
 };
 
-export const courseMaterials = {
+export const builtinCourseMaterials = {
   'computer-organization': {
     title: '计算机组成原理',
     directory: '/materials/computer-organization/',
@@ -1507,3 +1513,5 @@ export const courseMaterials = {
     ],
   },
 } satisfies Record<string, CourseMaterials>;
+
+export const courseMaterials = mergeCommunityMaterials(builtinCourseMaterials, communityMaterials);

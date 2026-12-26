@@ -7,6 +7,7 @@ import {
   courses,
   filterCourses,
   searchCatalog,
+  type Course,
 } from '../../docs/.vitepress/theme/home/catalog';
 import { covers } from '../../docs/.vitepress/theme/home/covers';
 import { guidePages, legacyGuideHref } from '../../docs/.vitepress/theme/home/routes';
@@ -84,8 +85,17 @@ describe('course shelf', () => {
     expect(filterCourses('高 数', '试题资料').map((course) => course.id)).toEqual([
       'advanced-math',
     ]);
-    expect(filterCourses('高数', '实验资料')).toEqual([]);
-    expect(filterCourses('线代', '知识点笔记')).toEqual([]);
+    // Community entries can fill an empty category, so check the filter instead of the current data.
+    for (const [alias, id, title] of [
+      ['高数', 'advanced-math', '实验资料'],
+      ['线代', 'linear-algebra', '知识点笔记'],
+    ]) {
+      const hasGroup = (course: Course) => course.groups.some((group) => group.title === title);
+      const all = filterCourses(alias, '');
+      expect(all.map((course) => course.id)).toContain(id);
+      expect(filterCourses(alias, title).every(hasGroup)).toBe(true);
+      expect(filterCourses(alias, title)).toEqual(all.filter(hasGroup));
+    }
     expect(filterCourses('  ', '')).toEqual(courses);
   });
   it('has cover art and consistent categories for every course', () => {

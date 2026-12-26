@@ -8,6 +8,8 @@
 - `docs/.vitepress/`：站点配置、导航、侧边栏和主题扩展。
 - `docs/.vitepress/theme/components/`：Vue 组件。
 - `docs/public/`：静态资源。
+- `assistant-api/`：智能助手与投稿后端。
+- `packages/shared/`：前后端共用的类型、校验和常量。
 - `scripts/`：内容验证、内部链接检查和测试代码。
 - `.github/`：Issue Forms、PR 模板、CODEOWNERS 和 GitHub Actions。
 
@@ -22,7 +24,9 @@
 ## 编码和工程规范
 
 - 使用 UTF-8、TypeScript、Vue 3、VitePress 和 pnpm。
-- 不引入 React、Nuxt、数据库、SSR 服务或大型 UI 框架。
+- 站点保持静态：不引入 React、Nuxt、SSR 服务或大型 UI 框架，构建过程不得依赖投稿后端、数据库或对象存储。
+- 数据库只允许用于 `assistant-api/` 的账号、投稿、审核、贡献值与任务队列（PostgreSQL；Redis 仅存可丢失的限流和缓存数据）。公开内容仍以 Git 仓库为准。
+- 投稿后端不可用时，所有静态页面必须仍可阅读。
 - 不关闭 TypeScript 严格检查来规避错误。
 - 不通过删除测试、关闭规则或忽略错误来让检查通过。
 - CI 中使用 `format:check`，不要自动修改文件。

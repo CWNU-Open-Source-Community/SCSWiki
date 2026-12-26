@@ -16,6 +16,7 @@ config:
       - MaterialResourceList
       - PdfReader
       - PackingList
+      - ScsApp
       - XingshuCampusMap
       - a
       - div
@@ -33,6 +34,6 @@ config:
 globs:
   - '**/*.md'
 ignores:
-  - 'node_modules/**'
+  - '**/node_modules/**'
   - 'docs/.vitepress/cache/**'
   - 'docs/.vitepress/dist/**'

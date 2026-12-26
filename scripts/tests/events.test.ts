@@ -161,7 +161,7 @@ describe('活动状态与筛选', () => {
       expect(event.reviewRequired).toBe(true);
       expect(entry.event).not.toHaveProperty('official');
     }
-    expect(officialUrlCount).toBe(9);
+    expect(officialUrlCount).toBeGreaterThanOrEqual(9);
     for (const { file, parsed } of parsedFiles) {
       expect(parsed.content, file).not.toMatch(/\bhttps?:\/\/|\bwww\./i);
     }

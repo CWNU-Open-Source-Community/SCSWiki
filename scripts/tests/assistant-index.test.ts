@@ -2,7 +2,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { courseMaterials } from '../../docs/.vitepress/materials';
+import {
+  builtinCourseMaterials,
+  courseMaterials,
+  type CourseMaterials,
+} from '../../docs/.vitepress/materials';
 import {
   buildAssistantChunks,
   buildAssistantChunksForPage,
@@ -380,7 +384,11 @@ describe('assistant markdown index extraction', () => {
     );
     expect(dengChunk?.anchor).toBe('邓利平-主任');
 
-    // 2. Verify all 18 courses, 51 resource titles, and 117 file hrefs from materials.ts are indexed,
+    const communityPage = pages.find((page) => page.url === '/faq/community');
+    expect(communityPage?.title).toBe('同学问答');
+    expect(chunks.some((chunk) => chunk.url === '/faq/community')).toBe(true);
+
+    // 2. Verify all built-in (18 courses, 51 resources, 117 files) and community materials are indexed,
     //    and contributor boilerplate sections (维护方式, 上传前检查) are stripped from /materials/* pages.
     const materialChunks = chunks.filter((chunk) => chunk.category === 'materials');
     expect(
@@ -389,32 +397,30 @@ describe('assistant markdown index extraction', () => {
       ),
     ).toBe(false);
 
-    const courseEntries = Object.entries(courseMaterials);
-    expect(courseEntries).toHaveLength(18);
+    const builtinCourses: CourseMaterials[] = Object.values(builtinCourseMaterials);
+    const builtinResources = builtinCourses.flatMap((course) =>
+      course.categories.flatMap((category) => category.resources),
+    );
+    expect(builtinCourses).toHaveLength(18);
+    expect(builtinResources).toHaveLength(51);
+    expect(builtinResources.flatMap((resource) => resource.files)).toHaveLength(117);
 
     const allMaterialText = materialChunks.map((chunk) => chunk.text).join('\n');
-    let totalResources = 0;
-    let totalFiles = 0;
 
-    for (const [courseKey, course] of courseEntries) {
+    for (const [courseKey, course] of Object.entries(courseMaterials)) {
       const courseUrl = `/materials/${courseKey}`;
       expect(materialChunks.some((chunk) => chunk.url === courseUrl)).toBe(true);
 
       for (const category of course.categories) {
         for (const resource of category.resources) {
-          totalResources += 1;
           expect(allMaterialText).toContain(resource.title);
 
           for (const file of resource.files) {
-            totalFiles += 1;
             expect(allMaterialText).toContain(file.href);
           }
         }
       }
     }
-
-    expect(totalResources).toBe(51);
-    expect(totalFiles).toBe(117);
 
     // 3. Verify elective chunks from both semesters point to /course/xk#通识教育选修课 (real anchor in xk.md).
     const xkRaw = fs.readFileSync(path.resolve('docs/course/xk.md'), 'utf8');

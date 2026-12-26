@@ -1,7 +1,12 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { courseMaterials, type CourseMaterials } from '../docs/.vitepress/materials';
+import {
+  courseMaterials,
+  type CourseMaterials,
+  type MaterialFile,
+} from '../docs/.vitepress/materials';
+import { materialCdnBase } from '../packages/shared/src/material-cdn';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const defaultPublicRoot = path.join(repoRoot, 'docs', 'public');
@@ -28,12 +33,35 @@ export function isValidIsoDate(value: string): boolean {
   return parsed.toISOString().slice(0, 10) === value;
 }
 
+const externalHref = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
+const sha256Hex = /^[0-9a-f]{64}$/;
+
+// CI cannot stat an external object, so the registry must pin its identity.
+export function checkExternalFile(file: MaterialFile, courseKey: string): string[] {
+  const errors: string[] = [];
+  const base = materialCdnBase(courseKey);
+  const fileName = file.href.startsWith(base) ? file.href.slice(base.length) : '';
+  if (!validFileName.test(fileName)) {
+    errors.push(`external href must be ${base}<sha256-12>-<kebab-name>.<ext>, got ${file.href}`);
+  }
+  if (typeof file.size !== 'number' || !Number.isSafeInteger(file.size) || file.size <= 0) {
+    errors.push('external file requires size as a positive integer in bytes');
+  }
+  if (typeof file.sha256 !== 'string' || !sha256Hex.test(file.sha256)) {
+    errors.push('external file requires sha256 as 64 lowercase hex characters');
+  } else if (fileName && !fileName.startsWith(`${file.sha256.slice(0, 12)}-`)) {
+    errors.push('external filename must start with the first 12 characters of sha256');
+  }
+  return errors;
+}
+
 export function checkCourseMaterials(
   materials: Record<string, CourseMaterials> = courseMaterials,
   publicRoot = defaultPublicRoot,
 ): { errors: string[]; checkedFiles: number } {
   const errors: string[] = [];
   const seenHrefs = new Set<string>();
+  const seenLegacyHrefs = new Set<string>();
   const materialsRoot = path.join(publicRoot, 'materials');
 
   for (const [courseKey, course] of Object.entries(materials)) {
@@ -69,7 +97,12 @@ export function checkCourseMaterials(
         }
 
         for (const file of resource.files) {
-          if (!file.href.startsWith(expectedDirectory)) {
+          const external = externalHref.test(file.href);
+          if (external) {
+            for (const message of checkExternalFile(file, courseKey)) {
+              errors.push(`${resource.title} / ${file.title}: ${message}`);
+            }
+          } else if (!file.href.startsWith(expectedDirectory)) {
             errors.push(
               `${resource.title} / ${file.title}: href must start with ${expectedDirectory}`,
             );
@@ -88,7 +121,7 @@ export function checkCourseMaterials(
           }
 
           const filePath = path.join(publicRoot, decodeURI(file.href));
-          if (!existsSync(filePath)) {
+          if (!external && !existsSync(filePath)) {
             errors.push(
               `${resource.title} / ${file.title}: file does not exist at docs/public${decodeURI(
                 file.href,
@@ -102,8 +135,27 @@ export function checkCourseMaterials(
               `${resource.title} / ${file.title}: format should be ${extension}, got ${file.format}`,
             );
           }
+
+          for (const legacyHref of file.legacyHrefs ?? []) {
+            if (!legacyHref.startsWith(expectedDirectory)) {
+              errors.push(
+                `${resource.title} / ${file.title}: legacyHref must start with ${expectedDirectory}`,
+              );
+            }
+            if (seenLegacyHrefs.has(legacyHref)) {
+              errors.push(`${resource.title} / ${file.title}: duplicate legacyHref ${legacyHref}`);
+            }
+            seenLegacyHrefs.add(legacyHref);
+          }
         }
       }
+    }
+  }
+
+  // A retired address must not stay registered or keep a second copy of the file.
+  for (const legacyHref of seenLegacyHrefs) {
+    if (seenHrefs.has(legacyHref) || existsSync(path.join(publicRoot, decodeURI(legacyHref)))) {
+      errors.push(`legacyHref is still in use: ${legacyHref}`);
     }
   }
 

@@ -16,6 +16,7 @@ declare module 'markdown-it-katex';
 interface ImportMetaEnv {
   readonly DEV: boolean;
   readonly VITE_SCS_ASSISTANT_API_BASE?: string;
+  readonly VITE_SCS_API_MOCK?: string;
 }
 
 interface ImportMeta {
