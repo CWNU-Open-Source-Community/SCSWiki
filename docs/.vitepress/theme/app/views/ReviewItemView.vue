@@ -223,10 +223,8 @@ const afterColTitle = computed(() => `用户提交新增 / 修改 (${ticketCode.
 // 1. Markdown Diff (page_revision)
 const markdownBeforeText = computed(() => {
   if (!detail.value || detail.value.diff.kind !== 'markdown') return '';
-  if (compareAgainstBase.value) {
-    return detail.value.diff.before;
-  }
-  return detail.value.diff.current;
+  // A submitted body is trimmed, so trim this side too. Otherwise every revision seems to delete a line.
+  return (compareAgainstBase.value ? detail.value.diff.before : detail.value.diff.current).trim();
 });
 
 const markdownBeforeTitle = computed(() => {
