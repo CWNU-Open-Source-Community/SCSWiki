@@ -611,7 +611,9 @@ function formatMaterialCategoryResourceLines(
       const meta = [format ? `格式：${format}` : '', role ? `角色：${role}` : '']
         .filter(Boolean)
         .join('，');
-      return `[${fileTitle}](${file.href.trim()})${meta ? `（${meta}）` : ''}`;
+      const href = file.href.trim();
+      // A file that is approved but not yet public has no address: name it without an empty link.
+      return `${href ? `[${fileTitle}](${href})` : fileTitle}${meta ? `（${meta}）` : ''}`;
     });
 
     lines.push(

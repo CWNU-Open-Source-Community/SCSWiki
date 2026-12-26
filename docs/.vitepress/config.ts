@@ -40,6 +40,8 @@ export default defineConfig({
     define: {
       __PDF_DEV_ROOT__: JSON.stringify('/@fs/' + pdfAssets.replaceAll('\\', '/') + '/'),
     },
+    // Loaded only by lazy chunks. Found late on a cold cache, they make Vite reload the page mid-click.
+    optimizeDeps: { include: ['markdown-it', 'zod'] },
     server: {
       proxy: {
         '/__scs': {

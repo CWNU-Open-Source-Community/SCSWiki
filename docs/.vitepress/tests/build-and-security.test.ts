@@ -143,14 +143,21 @@ describe('build hooks, privatePages parity, page-source hashes, zero-email contr
       expect(manifest.version).toBe(1);
       expect(manifest.commit).toMatch(/^[0-9a-f]{40}$/);
 
-      const unmodifiedTrackedPages = [
+      const trackedPages = [
         'start/faq.md',
         'events/icpc.md',
         'services/transfer-major.md',
         'start/sh.md',
       ] as const;
 
-      for (const relPath of unmodifiedTrackedPages) {
+      // An author runs this suite before committing, so a page with a pending edit has no HEAD blob to equal.
+      const edited = execFileSync('git', ['diff', '--name-only', 'HEAD', '--', 'docs'], {
+        cwd: repoRoot,
+        encoding: 'utf8',
+      }).split('\n');
+
+      for (const relPath of trackedPages) {
+        if (edited.includes(`docs/${relPath}`)) continue;
         const gitBlob = execFileSync('git', ['cat-file', 'blob', `HEAD:docs/${relPath}`], {
           cwd: repoRoot,
         });

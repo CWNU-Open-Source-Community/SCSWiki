@@ -58,7 +58,7 @@ export async function discard(
   code?: Attachment['rejectCode'],
 ) {
   const changed = await tx.query(
-    `UPDATE attachments SET status=$2,updated_at=now(),deleted_at=CASE WHEN $2::text='deleted' THEN now() END,reject_code=$4 WHERE id=$1 AND status=$3 RETURNING id`,
+    `UPDATE attachments SET status=$2::attachment_status,updated_at=now(),deleted_at=CASE WHEN $2::attachment_status='deleted' THEN now() END,reject_code=$4 WHERE id=$1 AND status=$3 RETURNING id`,
     [a.id, status, a.status, code ?? null],
   );
   if (!changed.length) fail('invalid_state');

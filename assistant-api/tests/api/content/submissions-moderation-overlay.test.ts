@@ -40,7 +40,7 @@ import {
   takedownResponseSchema,
 } from '@scswiki/shared';
 import type { InjectOptions } from 'fastify';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { z } from 'zod';
 import {
   buildAssistantChunksForPage,
@@ -360,7 +360,7 @@ describe('G5 + G9 + G12 submissions, attachments, moderation, takedown, merge ru
       embed: async () => [0.5, 0.5, 0.5, 0.5],
       complete: async (messages: { role: string; content: string }[]) => {
         const prompt = messages.at(-1)?.content ?? '';
-        return `依据检索内容：${prompt.slice(0, 600)}`;
+        return `依据检索内容：${prompt.slice(0, 1200)}`;
       },
     };
 
@@ -844,6 +844,8 @@ describe('G5 + G9 + G12 submissions, attachments, moderation, takedown, merge ru
 
     const chatAnswer = await legacyChat('请介绍操作系统 ZetaMat 死锁专题讲义');
     expect(chatAnswer.answer).toContain('ZetaMat');
+    expect(chatAnswer.answer).not.toContain(']()');
+    expect(chatAnswer.answer).not.toContain('files.scswiki.com');
 
     // Run worker promote() -> attachment becomes public with exact CDN URL
     await promote(ctx, attId);
@@ -855,6 +857,8 @@ describe('G5 + G9 + G12 submissions, attachments, moderation, takedown, merge ru
     expect(publicAtt.attachment.url).toBe(
       `https://files.scswiki.com/public/materials/computer-os/${pdfSha.slice(0, 12)}-computer-os-deadlock-guide.pdf`,
     );
+    const linkedAnswer = await legacyChat('请介绍操作系统 ZetaMat 死锁专题讲义');
+    expect(linkedAnswer.answer).toContain(`](${publicAtt.attachment.url})`);
   });
 
   it('covers request-changes, previousRevision, event_entry, faq_guide (major_guide), credit_trailer & profile/leaderboard/notifications', async () => {
@@ -1779,28 +1783,31 @@ describe('G5 + G9 + G12 submissions, attachments, moderation, takedown, merge ru
     });
     await restartedApp.listen({ host: '127.0.0.1', port: 0 });
     try {
-      const restartedLookup = await restartedApp.inject({
-        method: 'GET',
-        url: `${ROUTES.botPageLookup}?q=BetaLiveOverlayPhrase&externalUserId=u1001`,
-        headers: (() => {
-          const target = `${ROUTES.botPageLookup}?q=BetaLiveOverlayPhrase&externalUserId=u1001`;
-          const ts = String(Math.floor(Date.now() / 1000));
-          const nonce = randomBytes(18).toString('base64url');
-          return {
-            'x-bot-key': botKeyId,
-            'x-bot-timestamp': ts,
-            'x-bot-nonce': nonce,
-            'x-bot-signature': botSignature(botSecret, 'GET', target, ts, nonce, ''),
-          };
-        })(),
+      // Patches load right after listen() by design, so a very fast first request can precede them.
+      await vi.waitFor(async () => {
+        const restartedLookup = await restartedApp.inject({
+          method: 'GET',
+          url: `${ROUTES.botPageLookup}?q=BetaLiveOverlayPhrase&externalUserId=u1001`,
+          headers: (() => {
+            const target = `${ROUTES.botPageLookup}?q=BetaLiveOverlayPhrase&externalUserId=u1001`;
+            const ts = String(Math.floor(Date.now() / 1000));
+            const nonce = randomBytes(18).toString('base64url');
+            return {
+              'x-bot-key': botKeyId,
+              'x-bot-timestamp': ts,
+              'x-bot-nonce': nonce,
+              'x-bot-signature': botSignature(botSecret, 'GET', target, ts, nonce, ''),
+            };
+          })(),
+        });
+        expect(restartedLookup.statusCode).toBe(200);
+        const parsedRestarted = botPageLookupResponseSchema.parse(restartedLookup.json());
+        expect(
+          parsedRestarted.items.some(
+            (p) => 'url' in p && typeof p.url === 'string' && p.url.endsWith('/start/faq'),
+          ),
+        ).toBe(true);
       });
-      expect(restartedLookup.statusCode).toBe(200);
-      const parsedRestarted = botPageLookupResponseSchema.parse(restartedLookup.json());
-      expect(
-        parsedRestarted.items.some(
-          (p) => 'url' in p && typeof p.url === 'string' && p.url.endsWith('/start/faq'),
-        ),
-      ).toBe(true);
     } finally {
       await restartedApp.close();
     }

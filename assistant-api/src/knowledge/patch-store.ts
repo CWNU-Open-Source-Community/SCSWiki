@@ -1,12 +1,14 @@
-import type { SubmissionPayload } from '@scswiki/shared';
+import type { PayloadOf, SubmissionPayload } from '@scswiki/shared';
 import type { Context } from '../context';
 import type { Sql } from '../db/client';
 import { toOverlayRuntimeChunks, type IndexedChunk } from '../rag';
 import { buildCatalog, replaceCatalog, type CatalogPatch } from '../content/catalog';
 import { contains } from '../content/page-source';
 import { audit, job } from '../content/actions';
+import { courseMaterial } from '../git-sync/mutations/course-material';
+import type { CommunityMaterialsFile } from '../../../docs/.vitepress/community-materials';
 import type { KnowledgeOverlay, ActivePatch } from './overlay';
-import type { Chunks } from './patch-chunker';
+import { materialChunks, type Chunks } from './patch-chunker';
 
 type Stored = Omit<ActivePatch, 'chunks'> &
   CatalogPatch & {
@@ -25,6 +27,48 @@ export async function storeChunks(tx: Sql, id: string, version: number, chunks: 
     [id, JSON.stringify(data)],
   );
   await job(tx, 'knowledge.embed', { patchId: id }, ':' + version);
+}
+// Approval describes a material without links. Once its last file is public, add the real addresses.
+export async function linkPublicFiles(tx: Sql, submissionId: string) {
+  const [patch] = await tx.query<{
+    id: string;
+    payload: PayloadOf<'course_material'>;
+    decided_at: Date;
+  }>(
+    `SELECT p.id,s.payload,s.decided_at FROM knowledge_patches p JOIN submissions s ON s.id=p.submission_id
+    WHERE s.id=$1 AND s.type='course_material' AND p.status='active' FOR UPDATE OF p`,
+    [submissionId],
+  );
+  const files = await tx.query<{
+    id: string;
+    status: string;
+    publicKey: string;
+    sha256: string;
+    sizeBytes: string;
+    ext: string;
+  }>(
+    `SELECT a.id,a.status,a.public_key "publicKey",a.sha256,a.size_bytes "sizeBytes",a.extension ext
+    FROM attachments a JOIN submission_attachments sa ON sa.attachment_id=a.id WHERE sa.submission_id=$1`,
+    [submissionId],
+  );
+  if (!patch || files.some((f) => f.status !== 'public')) return;
+  const attachments = files.map((f) => ({ ...f, sizeBytes: Number(f.sizeBytes) }));
+  const [file] = await courseMaterial(
+    {
+      id: submissionId,
+      payload: patch.payload,
+      attachments,
+      approvedAt: new Date(patch.decided_at),
+    },
+    patch.payload,
+    { read: async () => null, list: async () => [] },
+  );
+  const [entry] = (JSON.parse(file.content) as CommunityMaterialsFile).entries;
+  const [{ version }] = await tx.query<{ version: number }>(
+    'UPDATE knowledge_patches SET version=version+1,updated_at=now() WHERE id=$1 RETURNING version',
+    [patch.id],
+  );
+  await storeChunks(tx, patch.id, version, materialChunks(entry, true));
 }
 export async function supersede(tx: Sql, path: string) {
   const rows = await tx.query<{ id: string }>(

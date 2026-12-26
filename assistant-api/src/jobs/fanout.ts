@@ -145,8 +145,8 @@ export async function deliver(ctx: Context) {
           : 'failed_retryable';
     await ctx.db.tx(async (tx) => {
       const saved = await tx.query(
-        `UPDATE webhook_deliveries SET status=$2,locked_until=NULL,
-    delivered_at=CASE WHEN $2='done' THEN now() ELSE NULL END,last_error=$3,next_attempt_at=now()+$4*interval '1 second'
+        `UPDATE webhook_deliveries SET status=$2::job_status,locked_until=NULL,
+    delivered_at=CASE WHEN $2::job_status='done' THEN now() ELSE NULL END,last_error=$3,next_attempt_at=now()+$4*interval '1 second'
     WHERE id=$1 AND status='processing' AND attempts=$5 AND locked_until>now() RETURNING id`,
         [
           row.id,

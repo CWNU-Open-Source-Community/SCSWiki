@@ -93,7 +93,7 @@ VITE_SCS_ASSISTANT_API_BASE=http://127.0.0.1:8787
 
 ## 云服务器部署
 
-以下示例适用于 Ubuntu/Debian。服务器需要 Node.js 20+、pnpm、PM2 和 Caddy。
+以下示例适用于 Ubuntu/Debian。服务器需要 Node.js 24+、pnpm、PM2 和 Caddy；启用投稿、审核与机器人还需要 PostgreSQL 15+，建议同时部署 Redis。
 
 ```bash
 corepack enable

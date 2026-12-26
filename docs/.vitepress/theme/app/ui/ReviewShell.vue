@@ -284,8 +284,13 @@ const filteredItems = computed<QueueItem[]>(() => {
   });
 });
 
+// The default tab only counts as a filter while other tabs still hold tickets.
 const hasActiveFilter = computed(() =>
-  Boolean(props.typeFilter || props.searchQuery.trim() || props.queueState !== 'all'),
+  Boolean(
+    props.typeFilter ||
+    props.searchQuery.trim() ||
+    (props.queueState !== 'all' && resolvedCounts.value.all > 0),
+  ),
 );
 
 function handleTypeChange(event: Event): void {

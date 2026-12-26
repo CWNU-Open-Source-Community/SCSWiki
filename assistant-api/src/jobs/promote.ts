@@ -2,7 +2,7 @@ import { basename } from 'node:path';
 import type { Context } from '../context';
 import { audit, job } from '../content/actions';
 import { file, discard } from '../modules/attachments/repo';
-import { changed } from '../knowledge/patch-store';
+import { changed, linkPublicFiles } from '../knowledge/patch-store';
 
 export async function deleteObject(ctx: Context, id: string) {
   const a = await ctx.db.tx(async (tx) => {
@@ -64,6 +64,7 @@ export async function promote(ctx: Context, id: string) {
     );
     if (!rows.length) return false;
     await audit(tx, null, 'attachment.public', 'attachment', id);
+    if (a.submission_id) await linkPublicFiles(tx, a.submission_id);
     await job(tx, 'attachment.delete_object', { attachmentId: id }, ':quarantine');
     return true;
   });

@@ -49,8 +49,8 @@ export async function runJob(ctx: Context, job: Job) {
   const delay = [30, 120, 600, 3600, 21600][Math.min(4, job.attempts - 1)];
   await ctx.db.tx(async (tx) => {
     const changed = await tx.query(
-      `UPDATE outbox_jobs SET status=$3,locked_by=null,locked_until=null,last_error=$4,
- next_attempt_at=now()+$5*interval '1 second',finished_at=CASE WHEN $3='failed_retryable' THEN NULL ELSE now() END
+      `UPDATE outbox_jobs SET status=$3::job_status,locked_by=null,locked_until=null,last_error=$4,
+ next_attempt_at=now()+$5*interval '1 second',finished_at=CASE WHEN $3::job_status='failed_retryable' THEN NULL ELSE now() END
  WHERE id=$1 AND status='processing' AND locked_by=$2 AND locked_until>now() AND attempts=$6 RETURNING id`,
       [
         job.id,

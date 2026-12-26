@@ -97,7 +97,12 @@ else
   log "Skipping dependency install"
 fi
 
-if [[ "$SKIP_MIGRATE" -eq 0 ]]; then
+if [[ "$SKIP_MIGRATE" -eq 1 ]]; then
+  log "Skipping database migrations"
+elif [[ -z "${SCS_MIGRATION_DATABASE_URL:-}${SCS_DATABASE_URL:-}" ]]; then
+  # The assistant runs without a database; /api/v1 then answers 503 not_configured.
+  log "No database configured: skipping migrations"
+else
   log "Applying database migrations"
   pnpm exec tsx assistant-api/src/cli/migrate.ts
 fi
