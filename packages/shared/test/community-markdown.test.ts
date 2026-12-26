@@ -261,6 +261,14 @@ describe('existing pages', () => {
   });
 });
 
+// Processor time, so that other suites competing for the machine do not count.
+function cpuMilliseconds(work: () => unknown) {
+  const started = process.cpuUsage();
+  work();
+  const { user, system } = process.cpuUsage(started);
+  return (user + system) / 1_000;
+}
+
 describe('hostile input', () => {
   it.each([
     ['backticks', '`'.repeat(100_000)],
@@ -272,9 +280,7 @@ describe('hostile input', () => {
     ['includes', '<!-- @include'.repeat(7_000)],
     ['closing braces', '}'.repeat(100_000)],
   ])('100,000 characters of %s finish quickly', (_name, text) => {
-    const started = performance.now();
-    checkCommunityMarkdown(text);
-    expect(performance.now() - started).toBeLessThan(2_000);
+    expect(cpuMilliseconds(() => checkCommunityMarkdown(text))).toBeLessThan(2_000);
   });
 });
 
@@ -288,9 +294,7 @@ describe('hostile input with quadratic cost', () => {
     ['spaces after a container', `::: tip${' '.repeat(10_000)}<`],
     ['control characters', '\u200e\n'.repeat(5_000)],
   ])('10,000 characters of %s finish quickly', (_name, text) => {
-    const started = performance.now();
-    checkCommunityMarkdown(text);
-    expect(performance.now() - started).toBeLessThan(2_000);
+    expect(cpuMilliseconds(() => checkCommunityMarkdown(text))).toBeLessThan(2_000);
   });
 });
 

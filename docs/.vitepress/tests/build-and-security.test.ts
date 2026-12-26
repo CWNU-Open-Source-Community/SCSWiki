@@ -150,18 +150,17 @@ describe('build hooks, privatePages parity, page-source hashes, zero-email contr
         'start/sh.md',
       ] as const;
 
-      // An author runs this suite before committing, so a page with a pending edit has no HEAD blob to equal.
+      // An author runs this suite before committing, so a page with a pending edit is compared with the file.
       const edited = execFileSync('git', ['diff', '--name-only', 'HEAD', '--', 'docs'], {
         cwd: repoRoot,
         encoding: 'utf8',
       }).split('\n');
 
       for (const relPath of trackedPages) {
-        if (edited.includes(`docs/${relPath}`)) continue;
-        const gitBlob = execFileSync('git', ['cat-file', 'blob', `HEAD:docs/${relPath}`], {
-          cwd: repoRoot,
-        });
         const rawDiskBytes = await readFile(path.join(docsDir, relPath));
+        const gitBlob = edited.includes(`docs/${relPath}`)
+          ? rawDiskBytes
+          : execFileSync('git', ['cat-file', 'blob', `HEAD:docs/${relPath}`], { cwd: repoRoot });
         const expectedSha256 = createHash('sha256').update(gitBlob).digest('hex');
 
         const computed = computePageSourceEntry(rawDiskBytes);
