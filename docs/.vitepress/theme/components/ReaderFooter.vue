@@ -6,7 +6,7 @@ import { readerTopics } from '../reader-nav';
 import ReaderIcon from './ReaderIcon.vue';
 
 const props = defineProps<{ path: string; missing?: boolean }>();
-const { theme } = useData();
+const { theme, frontmatter } = useData();
 const neighbors = computed(() => {
   const links = readerTopics(theme.value.sidebar, props.path).flatMap((group) => group.links);
   const current = links.findIndex((item) => item.current);
@@ -33,13 +33,23 @@ const neighbors = computed(() => {
         ><img :src="withBase('/logo.svg')" width="24" height="24" alt="" />SCSWiki</a
       >
       <nav aria-label="站点信息">
-        <a
-          v-if="!missing"
-          :href="'https://github.com/CWNU-Open-Source-Community/SCSWiki/edit/main/docs/' + path"
-          target="_blank"
-          rel="noopener noreferrer"
-          >编辑此页<ReaderIcon name="external"
-        /></a>
+        <template v-if="!missing && !frontmatter.scsApp">
+          <a
+            :href="
+              withBase(
+                '/contribute/revise?path=/' +
+                  path.replace(/\.md$/, '').replace(/(^|\/)index$/, '$1'),
+              )
+            "
+            >改进本页</a
+          >
+          <a
+            :href="'https://github.com/CWNU-Open-Source-Community/SCSWiki/edit/main/docs/' + path"
+            target="_blank"
+            rel="noopener noreferrer"
+            >编辑此页<ReaderIcon name="external"
+          /></a>
+        </template>
         <a :href="withBase('/faq/content-correction')">内容纠错</a>
         <a :href="withBase('/about/contribute')">参与贡献</a>
         <a :href="withBase(sectionHref('about'))">关于本站</a>

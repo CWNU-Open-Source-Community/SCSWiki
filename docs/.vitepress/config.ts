@@ -2,9 +2,12 @@ import { readFileSync } from 'node:fs';
 import { cp } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vitepress';
+import { defineConfig, type HeadConfig } from 'vitepress';
 import katex from 'markdown-it-katex';
 import { nav } from './nav';
+import { getStaticPageContributors } from './page-contributors';
+import { emitPageSources, pageSourcesDevPlugin } from './page-sources';
+import { isPrivatePageUrl } from './private-pages';
 import { sidebar } from './sidebar';
 import { readTimetables } from './theme/home/guide-data';
 
@@ -29,11 +32,42 @@ export default defineConfig({
   base,
   sitemap: {
     hostname: siteOrigin,
+    transformItems: (items) => items.filter((item) => !isPrivatePageUrl(item.url)),
   },
   vite: {
     envDir: repoRoot,
+    plugins: [pageSourcesDevPlugin(path.join(repoRoot, 'docs'))],
     define: {
       __PDF_DEV_ROOT__: JSON.stringify('/@fs/' + pdfAssets.replaceAll('\\', '/') + '/'),
+    },
+    server: {
+      proxy: {
+        '/__scs': {
+          target: process.env.SCS_DEV_API_TARGET ?? 'http://127.0.0.1:8787',
+          changeOrigin: true,
+          rewrite: (reqPath) => reqPath.replace(/^\/__scs/, ''),
+          configure(proxy) {
+            proxy.on('proxyReq', (request) => {
+              const cookie = request.getHeader('cookie');
+              if (typeof cookie === 'string') {
+                request.setHeader(
+                  'cookie',
+                  cookie.replace(/\bscs_dev_(session|preauth|ticket)=/g, '__Host-scs_$1='),
+                );
+              }
+            });
+            proxy.on('proxyRes', (response) => {
+              const cookies = response.headers['set-cookie'];
+              if (!cookies) return;
+              response.headers['set-cookie'] = cookies.map((item) =>
+                item
+                  .replace(/^__Host-scs_(session|preauth|ticket)=/, 'scs_dev_$1=')
+                  .replace(/;\s*Secure/gi, ''),
+              );
+            });
+          },
+        },
+      },
     },
   },
   // Keep PDF.js character maps and fonts on the same origin as the course files.
@@ -41,6 +75,7 @@ export default defineConfig({
     for (const name of ['cmaps', 'standard_fonts', 'LICENSE']) {
       await cp(path.join(pdfAssets, name), path.join(outDir, 'pdfjs', name), { recursive: true });
     }
+    await emitPageSources(path.join(repoRoot, 'docs'), outDir);
   },
   transformPageData(page) {
     if (page.params?.sectionId) {
@@ -50,6 +85,9 @@ export default defineConfig({
       page.frontmatter.timetables = readTimetables(
         readFileSync(path.join(repoRoot, 'docs/start/sh.md'), 'utf8'),
       );
+    }
+    if (!page.frontmatter.meta_exempt) {
+      page.frontmatter.scsContributors = getStaticPageContributors(page.relativePath, repoRoot);
     }
     // Give the file list and the document room to sit side by side on a desktop.
     if (page.relativePath.startsWith('materials/')) {
@@ -75,7 +113,7 @@ export default defineConfig({
       siteData.description;
     const ogImage = `${siteOrigin}/logo.svg`;
 
-    return [
+    const head: HeadConfig[] = [
       ['link', { rel: 'canonical', href: canonicalUrl }],
       ['meta', { property: 'og:type', content: canonicalPath === '/' ? 'website' : 'article' }],
       ['meta', { property: 'og:site_name', content: siteData.title }],
@@ -88,6 +126,10 @@ export default defineConfig({
       ['meta', { name: 'twitter:title', content: pageTitle }],
       ['meta', { name: 'twitter:description', content: pageDescription }],
     ];
+    if (pageData.frontmatter?.scsPrivate) {
+      head.push(['meta', { name: 'robots', content: 'noindex' }]);
+    }
+    return head;
   },
   lastUpdated: true,
   ignoreDeadLinks: false,

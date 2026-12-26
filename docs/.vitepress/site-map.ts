@@ -293,7 +293,7 @@ export const siteSections: SiteSection[] = [
 export const aboutSection: SiteSection = {
   id: 'about',
   title: '关于本站',
-  activeMatch: '^/(about|faq|sponsor)/',
+  activeMatch: '^/(about|faq|sponsor|contribute|contributors|leaderboard|account|review)/',
   links: [
     { href: '/about/', note: '知识库的定位与维护方式', icon: 'books', title: '项目介绍' },
     {
@@ -301,6 +301,18 @@ export const aboutSection: SiteSection = {
       note: '来源标记、内容类型与更新时间',
       icon: 'list',
       title: '可信度与内容边界',
+    },
+    {
+      href: '/contribute/',
+      note: '上传资料、提交活动与改进页面',
+      icon: 'branch',
+      title: '投稿与共建',
+    },
+    {
+      href: '/leaderboard/',
+      note: '按学期查看共建者',
+      icon: 'award',
+      title: '贡献榜',
     },
     {
       href: '/about/contribute',
