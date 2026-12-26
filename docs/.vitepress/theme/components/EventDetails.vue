@@ -30,7 +30,18 @@ const artworkLabels = {
         <strong>{{ event.scope === 'series' ? '常设活动指南' : '当届活动指南' }}</strong>
         <span role="status">{{ eventStatus(event, now) }}</span>
       </div>
-      <a :href="withBase('/events/')"><ReaderIcon name="prev" />返回活动目录</a>
+      <div class="event-guide-actions">
+        <a
+          v-if="event.officialUrl"
+          class="event-guide-official"
+          :href="event.officialUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          官方网站<ReaderIcon name="external" />
+        </a>
+        <a :href="withBase('/events/')"><ReaderIcon name="prev" />返回活动目录</a>
+      </div>
     </header>
     <div class="event-guide-body">
       <figure class="event-guide-cover">
@@ -118,6 +129,26 @@ const artworkLabels = {
 .event-guide-profile a:hover {
   text-decoration: underline;
   text-underline-offset: 4px;
+}
+
+.event-guide-actions {
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+
+.event-guide-profile .event-guide-official {
+  min-height: 32px;
+  padding: 2px 12px;
+  border-radius: 999px;
+  background: var(--inside-soft);
+  border: 1px solid color-mix(in srgb, var(--inside-accent) 26%, var(--inside-line));
+  font-weight: 560;
+}
+
+.event-guide-profile .event-guide-official:hover {
+  text-decoration: none;
+  color: var(--inside-deep);
+  background: color-mix(in srgb, var(--inside-accent) 10%, var(--inside-soft));
 }
 
 .event-guide-profile svg {

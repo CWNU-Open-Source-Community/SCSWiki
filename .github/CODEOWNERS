@@ -1,8 +1,7 @@
-# CODEOWNERS 模板
-# 建立 GitHub 组织或维护团队后，可将下面的示例改为真实团队。
-# 不要填写虚构账号。
-#
-# * @org/team
-# /docs/study/ @org/study-maintainers
-# /docs/services/ @org/content-reviewers
-
+# SCSWiki 仓库维护负责人
+* @pppolf
+/docs/services/ @pppolf
+/docs/materials/ @pppolf
+/docs/about/ @pppolf
+/assistant-api/ @pppolf
+/.github/ @pppolf

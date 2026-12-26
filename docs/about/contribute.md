@@ -168,7 +168,7 @@ chore/update-tooling         工程配置
 如果要新增页面，还应：
 
 1. 先确认目标目录中没有同名文件或相同 URL；
-2. 参考同目录页面补全 Front Matter、`<ContentMeta />`、来源和核验状态；
+2. 参考同目录页面或站内维护者模板页（如[校园网络连接指南模板](/campus/network-template)、[科研与实验室信息模板](/research/lab-template)）补全 Front Matter、`<ContentMeta />`、来源和核验状态；
 3. 按项目现有结构更新 `docs/.vitepress/sidebar.ts`；
 4. 不编造学校政策，不写入账号、联系方式等个人敏感信息；
 5. 参考仓库根目录的 [内容贡献规范](https://github.com/CWNU-Open-Source-Community/SCSWiki/blob/main/CONTENT_GUIDE.md)。

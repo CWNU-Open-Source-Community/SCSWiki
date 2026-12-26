@@ -9,6 +9,8 @@ export type MaterialResource = {
   title: string;
   description: string;
   status: string;
+  permissionNote?: string;
+  reviewedAt?: string;
   files: MaterialFile[];
 };
 
@@ -328,6 +330,9 @@ export const courseMaterials = {
             title: '2024–2025 学年第一学期',
             description: '闭卷 120 分钟，满分 100 分。共 2 页，不含答案。',
             status: '已授权公开',
+            permissionNote:
+              '由社区贡献者整理提供模拟练习卷，经 SCSWiki 维护组脱敏核验并确认公开授权记录。',
+            reviewedAt: '2026-12-26',
             files: [
               {
                 title: '高等数学 A 模拟试题',
@@ -479,6 +484,9 @@ export const courseMaterials = {
             description:
               '报告记录了学生成绩管理系统和贪吃蛇的开发过程。源码包另含窗口版贪吃蛇和五子棋。学生管理系统使用预设口令，仅供本地练习。',
             status: '已授权公开',
+            permissionNote:
+              '由 2025 级实训报告与源码作者本人授权提交，经 SCSWiki 维护组脱敏核验后公开。',
+            reviewedAt: '2026-12-26',
             files: [
               {
                 title: 'C语言程序设计 2025级实训报告',
@@ -884,6 +892,8 @@ export const courseMaterials = {
             description:
               '报告包括 5 项个人练习和仿白宫网站小组项目。解压后，个人练习从“实训网页跳转功能实现”目录下的 index.html 进入，仿白宫网站从项目根目录的 index.html 进入。',
             status: '已授权公开',
+            permissionNote: '由 2025 级实训项目组成员授权提交，经 SCSWiki 维护组脱敏核验后公开。',
+            reviewedAt: '2026-12-26',
             files: [
               {
                 title: 'Web前端程序设计 2025级实训报告',
@@ -1056,6 +1066,9 @@ export const courseMaterials = {
             title: '2025 级形势与政策试题 A 卷',
             description: '2026—2027 学年第一学期考查试题。',
             status: '已授权公开',
+            permissionNote:
+              '由社区贡献者整理提交，经 SCSWiki 维护组完成脱敏核验并确认公开授权记录。',
+            reviewedAt: '2026-12-26',
             files: [
               {
                 title: '试题 A 卷',
@@ -1081,6 +1094,9 @@ export const courseMaterials = {
             title: '习近平新时代中国特色社会主义思想章节知识点',
             description: '按章节整理的课程知识点 PDF，共 17 份。',
             status: '已授权公开',
+            permissionNote:
+              '由社区贡献者授权分享章节学习笔记，经 SCSWiki 维护组核验无敏感信息后公开。',
+            reviewedAt: '2026-12-26',
             files: [
               {
                 title: '第一章',
@@ -1201,6 +1217,9 @@ export const courseMaterials = {
             title: '习近平新时代中国特色社会主义思想期末练习题',
             description: '课程期末练习题 PDF。',
             status: '已授权公开',
+            permissionNote:
+              '由社区贡献者授权分享课程复习练习题，经 SCSWiki 维护组核验无敏感信息后公开。',
+            reviewedAt: '2026-12-26',
             files: [
               {
                 title: '期末练习题',
@@ -1465,6 +1484,9 @@ export const courseMaterials = {
             description:
               '2027 年全国硕士研究生招生考试计算机学科专业基础（科目代码 408）试题与参考答案，试题 11 页、参考答案 6 页，共 17 页。',
             status: '已授权公开',
+            permissionNote:
+              '由社区贡献者整理授权提交，经 SCSWiki 维护组完成脱敏核验并确认公开授权记录。',
+            reviewedAt: '2026-12-26',
             files: [
               {
                 title: '2027 年 408 试题',

@@ -72,6 +72,7 @@ const audience = computed(() => {
         {{ statusLabels[status] ?? status }}
       </span>
       <span v-if="sources.length">{{ sources.length }} 个来源</span>
+      <span v-else>无公开来源</span>
       <ReaderIcon name="next" />
     </summary>
     <div class="content-meta__body">

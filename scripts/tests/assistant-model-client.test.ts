@@ -85,6 +85,92 @@ describe('assistant model clients', () => {
     expect(content).toBe('你好');
   });
 
+  it('aborts and rejects when a streaming response stalls past streamIdleTimeoutMs (P2-2)', async () => {
+    const encoder = new TextEncoder();
+    let upstreamSignal: AbortSignal | null | undefined;
+
+    const fetchImpl: FetchLike = async (_url, init) => {
+      upstreamSignal = init.signal;
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode('data: {"choices":[{"delta":{"content":"前半句"}}]}\n\n'),
+            );
+            // Intentionally never enqueue [DONE] or close to simulate a stalled stream.
+          },
+        }),
+        {
+          headers: { 'content-type': 'text/event-stream' },
+        },
+      );
+    };
+
+    const client = createChatCompletionClient({
+      apiKey: 'chat-key',
+      endpoint: 'https://api.deepseek.com/chat/completions',
+      fetchImpl,
+      maxTokens: 512,
+      model: 'deepseek-v4-flash',
+      streamIdleTimeoutMs: 25,
+    });
+
+    let emitted = '';
+    await expect(
+      client.completeStream([{ content: '测试超时', role: 'user' }], (delta) => {
+        emitted += delta;
+      }),
+    ).rejects.toThrow(/idle timeout/i);
+
+    expect(emitted).toBe('前半句');
+    expect(upstreamSignal?.aborted).toBe(true);
+  });
+
+  it('propagates caller AbortSignal immediately to cancel upstream streaming (P2-2)', async () => {
+    const encoder = new TextEncoder();
+    let upstreamSignal: AbortSignal | null | undefined;
+    const callerController = new AbortController();
+
+    const fetchImpl: FetchLike = async (_url, init) => {
+      upstreamSignal = init.signal;
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode('data: {"choices":[{"delta":{"content":"第一段"}}]}\n\n'),
+            );
+          },
+        }),
+        {
+          headers: { 'content-type': 'text/event-stream' },
+        },
+      );
+    };
+
+    const client = createChatCompletionClient({
+      apiKey: 'chat-key',
+      endpoint: 'https://api.deepseek.com/chat/completions',
+      fetchImpl,
+      maxTokens: 512,
+      model: 'deepseek-v4-flash',
+      streamIdleTimeoutMs: 5_000,
+    });
+
+    let emitted = '';
+    const streamPromise = client.completeStream(
+      [{ content: '测试主动停止', role: 'user' }],
+      (delta) => {
+        emitted += delta;
+        callerController.abort();
+      },
+      { signal: callerController.signal },
+    );
+
+    await expect(streamPromise).rejects.toMatchObject({ name: 'AbortError' });
+    expect(emitted).toBe('第一段');
+    expect(upstreamSignal?.aborted).toBe(true);
+  });
+
   it('sends DashScope embedding requests with text-embedding-v4 dimensions', async () => {
     const calls: Array<{ init: RequestInit; url: string }> = [];
     const fetchImpl: FetchLike = async (url, init) => {

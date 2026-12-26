@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +10,7 @@ import {
   type EmbeddedAssistantChunk,
 } from './assistant-index';
 import { createEmbeddingClient } from '../assistant-api/src/model-client';
+import type { AssistantIndexFile } from '../assistant-api/src/index-file';
 
 export type ReusableEmbeddingsOptions = {
   embeddingDimensions: number;
@@ -19,6 +22,47 @@ export type IncrementalEmbeddingResult = {
   embeddedCount: number;
   reusedCount: number;
 };
+
+export function resolveGitCommit(cwd = process.cwd()): string | undefined {
+  const envCommit = process.env.SCS_ASSISTANT_GIT_COMMIT?.trim();
+
+  if (envCommit) {
+    return envCommit;
+  }
+
+  try {
+    const commit = execFileSync('git', ['rev-parse', 'HEAD'], {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    return commit || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function writeAssistantIndexAtomically(
+  outputPath: string,
+  assistantIndex: AssistantIndex | AssistantIndexFile,
+): Promise<void> {
+  const directory = path.dirname(outputPath);
+  await fs.mkdir(directory, { recursive: true });
+  const tempPath = path.join(
+    directory,
+    `.${path.basename(outputPath)}.${process.pid}.${Date.now()}.${crypto
+      .randomBytes(4)
+      .toString('hex')}.tmp`,
+  );
+
+  try {
+    await fs.writeFile(tempPath, `${JSON.stringify(assistantIndex, null, 2)}\n`, 'utf8');
+    await fs.rename(tempPath, outputPath);
+  } catch (error) {
+    await fs.rm(tempPath, { force: true }).catch(() => {});
+    throw error;
+  }
+}
 
 export async function loadReusableEmbeddings(
   indexPath: string,
@@ -193,17 +237,18 @@ async function main() {
     process.stdout.write('\n');
   }
 
+  const gitCommit = resolveGitCommit();
   const assistantIndex: AssistantIndex = {
     version: 1,
     createdAt: new Date().toISOString(),
+    ...(gitCommit ? { gitCommit } : {}),
     embeddingDimensions,
     embeddingModel,
     chunkCount: embeddedChunks.length,
     chunks: embeddedChunks,
   };
 
-  await fs.mkdir(path.dirname(outputPath), { recursive: true });
-  await fs.writeFile(outputPath, `${JSON.stringify(assistantIndex, null, 2)}\n`, 'utf8');
+  await writeAssistantIndexAtomically(outputPath, assistantIndex);
   console.log(
     `Reused ${reusedCount} cached embeddings, embedded ${embeddedCount} new/changed chunks.`,
   );

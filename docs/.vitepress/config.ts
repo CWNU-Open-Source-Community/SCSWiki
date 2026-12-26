@@ -9,15 +9,27 @@ import { sidebar } from './sidebar';
 import { readTimetables } from './theme/home/guide-data';
 
 const base = process.env.VITEPRESS_BASE ?? '/';
+const siteOrigin = 'https://scswiki.com';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 const pdfAssets = path.join(repoRoot, 'node_modules/pdfjs-dist');
+
+function canonicalPathFromRelative(relativePath: string) {
+  const clean = relativePath.replace(/(?:^|\/)index\.md$/, '/').replace(/\.md$/, '');
+  if (!clean || clean === '/') {
+    return '/';
+  }
+  return clean.startsWith('/') ? clean : `/${clean}`;
+}
 
 export default defineConfig({
   title: 'SCSWiki',
   description: '西华师范大学计算机学院学生知识库（非官方）',
   lang: 'zh-CN',
   base,
+  sitemap: {
+    hostname: siteOrigin,
+  },
   vite: {
     envDir: repoRoot,
     define: {
@@ -51,9 +63,38 @@ export default defineConfig({
   cleanUrls: true,
   scrollOffset: 88,
   head: [['link', { href: '/logo.svg', rel: 'icon', type: 'image/svg+xml' }]],
+  transformHead({ pageData, siteData }) {
+    const canonicalPath = canonicalPathFromRelative(pageData.relativePath);
+    const canonicalUrl = `${siteOrigin}${canonicalPath}`;
+    const pageTitle = pageData.title ? `${pageData.title} | ${siteData.title}` : siteData.title;
+    const pageDescription =
+      pageData.description ||
+      (typeof pageData.frontmatter?.description === 'string'
+        ? pageData.frontmatter.description
+        : '') ||
+      siteData.description;
+    const ogImage = `${siteOrigin}/logo.svg`;
+
+    return [
+      ['link', { rel: 'canonical', href: canonicalUrl }],
+      ['meta', { property: 'og:type', content: canonicalPath === '/' ? 'website' : 'article' }],
+      ['meta', { property: 'og:site_name', content: siteData.title }],
+      ['meta', { property: 'og:locale', content: 'zh_CN' }],
+      ['meta', { property: 'og:title', content: pageTitle }],
+      ['meta', { property: 'og:description', content: pageDescription }],
+      ['meta', { property: 'og:url', content: canonicalUrl }],
+      ['meta', { property: 'og:image', content: ogImage }],
+      ['meta', { name: 'twitter:card', content: 'summary' }],
+      ['meta', { name: 'twitter:title', content: pageTitle }],
+      ['meta', { name: 'twitter:description', content: pageDescription }],
+    ];
+  },
   lastUpdated: true,
   ignoreDeadLinks: false,
   markdown: {
+    image: {
+      lazyLoading: true,
+    },
     config(md) {
       md.use(katex, {
         throwOnError: false,

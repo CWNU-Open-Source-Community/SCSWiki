@@ -1,13 +1,16 @@
 import fs from 'node:fs/promises';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   AssistantDependencyError,
   AssistantInputError,
   buildExtractiveFallback,
   createAssistantAnswer,
+  createMarkdownStreamSanitizer,
   ensureAnswerLinks,
   prepareAssistantGeneration,
+  sanitizeAnswerMarkdown,
   type ModelMessage,
   type RuntimeChunk,
 } from './rag';
@@ -17,215 +20,205 @@ import {
   type AssistantIndexFile,
   type AssistantIndexInfo,
 } from './index-file';
-import { createChatCompletionClient, createEmbeddingClient } from './model-client';
+import {
+  createChatCompletionClient,
+  createEmbeddingClient,
+  type ChatStreamCallOptions,
+} from './model-client';
 
 type RateLimitBucket = {
   count: number;
   resetAt: number;
 };
 
-const host = process.env.SCS_ASSISTANT_HOST ?? '127.0.0.1';
-const port = readNumberEnv('SCS_ASSISTANT_PORT', 8787);
-const chatEndpoint =
-  process.env.SCS_ASSISTANT_CHAT_URL ?? 'https://api.deepseek.com/chat/completions';
-const chatModel = process.env.SCS_ASSISTANT_CHAT_MODEL ?? 'deepseek-v4-flash';
-const chatApiKey = process.env.SCS_ASSISTANT_CHAT_API_KEY ?? '';
-const embeddingEndpoint =
-  process.env.SCS_ASSISTANT_EMBEDDING_URL ??
-  'https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings';
-const embeddingModel = process.env.SCS_ASSISTANT_EMBEDDING_MODEL ?? 'text-embedding-v4';
-const embeddingApiKey = process.env.SCS_ASSISTANT_EMBEDDING_API_KEY ?? '';
-const embeddingDimensions = readNumberEnv('SCS_ASSISTANT_EMBEDDING_DIMENSIONS', 1024);
-const embeddingBatchSize = readNumberEnv('SCS_ASSISTANT_EMBEDDING_BATCH_SIZE', 10);
-const embeddingTimeoutMs = readNumberEnv('SCS_ASSISTANT_EMBEDDING_TIMEOUT_MS', 30_000);
-const embeddingRetries = readNonNegativeNumberEnv('SCS_ASSISTANT_EMBEDDING_RETRIES', 1);
-const indexPath = path.resolve(
-  process.env.SCS_ASSISTANT_INDEX_PATH ?? 'assistant-data/scswiki-rag-index.json',
-);
-const allowedOrigins = new Set(
-  (
-    process.env.SCS_ASSISTANT_ALLOWED_ORIGINS ??
-    'https://scswiki.com,https://www.scswiki.com,http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173'
-  )
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean),
-);
-const rateLimitWindowMs = readNumberEnv('SCS_ASSISTANT_RATE_LIMIT_WINDOW_MS', 60_000);
-const rateLimitMax = readNumberEnv('SCS_ASSISTANT_RATE_LIMIT_MAX', 10);
-const maxTokens = readNumberEnv('SCS_ASSISTANT_MAX_TOKENS', 2048);
+type DailyUsageBucket = {
+  count: number;
+  dayKey: string;
+};
 
-let runtimeChunks: RuntimeChunk[] = [];
-let indexInfo: AssistantIndexInfo | null = null;
-let indexError: AssistantIndexError | null = null;
-let indexMtimeMs = 0;
-
-const rateLimits = new Map<string, RateLimitBucket>();
-const chatClient = createChatCompletionClient({
-  apiKey: chatApiKey,
-  endpoint: chatEndpoint,
-  maxTokens,
-  model: chatModel,
-});
-const embeddingClient = createEmbeddingClient({
-  apiKey: embeddingApiKey,
-  batchSize: embeddingBatchSize,
-  dimensions: embeddingDimensions,
-  endpoint: embeddingEndpoint,
-  maxRetries: embeddingRetries,
-  model: embeddingModel,
-  timeoutMs: embeddingTimeoutMs,
-});
-
-await loadIndex();
-
-const server = http.createServer((request, response) => {
-  void handleRequest(request, response);
-});
-
-server.listen(port, host, () => {
-  console.log(`SCSWiki assistant API listening on http://${host}:${port}`);
-});
-
-async function handleRequest(request: IncomingMessage, response: ServerResponse) {
-  const corsOrigin = getAllowedCorsOrigin(request);
-
-  if (corsOrigin === false) {
-    sendJson(response, 403, {
-      error: { code: 'origin_not_allowed', message: 'Origin not allowed.' },
-    });
-    return;
+class PayloadTooLargeError extends Error {
+  constructor() {
+    super('请求内容过大，请精简提问内容。');
+    this.name = 'PayloadTooLargeError';
   }
-
-  if (request.method === 'OPTIONS') {
-    sendOptions(response, corsOrigin);
-    return;
-  }
-
-  if (request.method === 'GET' && request.url === '/health') {
-    sendJson(
-      response,
-      200,
-      {
-        api: {
-          ok: true,
-        },
-        llm: {
-          endpoint: chatEndpoint,
-          model: chatModel,
-        },
-        embedding: {
-          dimensions: embeddingDimensions,
-          endpoint: embeddingEndpoint,
-          model: embeddingModel,
-        },
-        index: {
-          loaded: runtimeChunks.length > 0,
-          path: indexPath,
-          chunks: runtimeChunks.length,
-          createdAt: indexInfo?.createdAt ?? null,
-          embeddingDimensions: indexInfo?.embeddingDimensions ?? null,
-          embeddingModel: indexInfo?.embeddingModel ?? null,
-          error: indexError,
-        },
-      },
-      corsOrigin,
-    );
-    return;
-  }
-
-  if (request.method === 'POST' && request.url === '/api/assistant/chat') {
-    await handleChat(request, response, corsOrigin);
-    return;
-  }
-
-  sendJson(response, 404, { error: { code: 'not_found', message: 'Not found.' } }, corsOrigin);
 }
 
-async function handleChat(
-  request: IncomingMessage,
-  response: ServerResponse,
-  corsOrigin: string | null,
-) {
-  const clientId = getClientId(request);
+export type AssistantApiServerOptions = {
+  allowedOrigins?: Iterable<string>;
+  chatApiKey?: string;
+  chatEndpoint?: string;
+  chatModel?: string;
+  complete?: (messages: ModelMessage[]) => Promise<string>;
+  completeStream?: (
+    messages: ModelMessage[],
+    onDelta: (delta: string) => void,
+    options?: ChatStreamCallOptions,
+  ) => Promise<void>;
+  dailyCap?: number;
+  embed?: (input: string) => Promise<number[]>;
+  embeddingApiKey?: string;
+  embeddingBatchSize?: number;
+  embeddingDimensions?: number;
+  embeddingEndpoint?: string;
+  embeddingModel?: string;
+  embeddingRetries?: number;
+  embeddingTimeoutMs?: number;
+  indexPath?: string;
+  maxBodyBytes?: number;
+  maxTokens?: number;
+  now?: () => number;
+  rateLimitMax?: number;
+  rateLimitWindowMs?: number;
+  streamIdleTimeoutMs?: number;
+};
 
-  if (!consumeRateLimit(clientId)) {
-    sendJson(
-      response,
-      429,
-      { error: { code: 'rate_limited', message: 'Too many requests. Please try again later.' } },
-      corsOrigin,
-    );
-    return;
-  }
+const defaultAllowedOrigins = [
+  'https://scswiki.com',
+  'https://www.scswiki.com',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:4173',
+  'http://127.0.0.1:4173',
+];
+const modelDegradedWarning = '生成模型服务暂时不可用，已降级展示站内原文摘录';
 
-  await reloadIndexIfChanged();
+export async function createAssistantApiServer(options: AssistantApiServerOptions = {}) {
+  const chatEndpoint =
+    options.chatEndpoint ??
+    process.env.SCS_ASSISTANT_CHAT_URL ??
+    'https://api.deepseek.com/chat/completions';
+  const chatModel =
+    options.chatModel ?? process.env.SCS_ASSISTANT_CHAT_MODEL ?? 'deepseek-v4-flash';
+  const chatApiKey = options.chatApiKey ?? process.env.SCS_ASSISTANT_CHAT_API_KEY ?? '';
+  const embeddingEndpoint =
+    options.embeddingEndpoint ??
+    process.env.SCS_ASSISTANT_EMBEDDING_URL ??
+    'https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings';
+  const embeddingModel =
+    options.embeddingModel ?? process.env.SCS_ASSISTANT_EMBEDDING_MODEL ?? 'text-embedding-v4';
+  const embeddingApiKey =
+    options.embeddingApiKey ?? process.env.SCS_ASSISTANT_EMBEDDING_API_KEY ?? '';
+  const embeddingDimensions =
+    options.embeddingDimensions ?? readNumberEnv('SCS_ASSISTANT_EMBEDDING_DIMENSIONS', 1024);
+  const embeddingBatchSize =
+    options.embeddingBatchSize ?? readNumberEnv('SCS_ASSISTANT_EMBEDDING_BATCH_SIZE', 10);
+  const embeddingTimeoutMs =
+    options.embeddingTimeoutMs ?? readNumberEnv('SCS_ASSISTANT_EMBEDDING_TIMEOUT_MS', 30_000);
+  const embeddingRetries =
+    options.embeddingRetries ?? readNonNegativeNumberEnv('SCS_ASSISTANT_EMBEDDING_RETRIES', 1);
+  const streamIdleTimeoutMs =
+    options.streamIdleTimeoutMs ?? readNumberEnv('SCS_ASSISTANT_STREAM_IDLE_TIMEOUT_MS', 30_000);
+  const resolvedIndexPath = path.resolve(
+    options.indexPath ??
+      process.env.SCS_ASSISTANT_INDEX_PATH ??
+      'assistant-data/scswiki-rag-index.json',
+  );
+  const allowedOrigins = new Set(
+    options.allowedOrigins ??
+      (process.env.SCS_ASSISTANT_ALLOWED_ORIGINS
+        ? process.env.SCS_ASSISTANT_ALLOWED_ORIGINS.split(',')
+            .map((origin) => origin.trim())
+            .filter(Boolean)
+        : defaultAllowedOrigins),
+  );
+  const rateLimitWindowMs =
+    options.rateLimitWindowMs ?? readNumberEnv('SCS_ASSISTANT_RATE_LIMIT_WINDOW_MS', 60_000);
+  const rateLimitMax = options.rateLimitMax ?? readNumberEnv('SCS_ASSISTANT_RATE_LIMIT_MAX', 10);
+  const dailyCap =
+    options.dailyCap ??
+    readNumberEnv('ASSISTANT_DAILY_CAP', readNumberEnv('SCS_ASSISTANT_DAILY_CAP', 5000));
+  const maxTokens = options.maxTokens ?? readNumberEnv('SCS_ASSISTANT_MAX_TOKENS', 2048);
+  const maxBodyBytes = options.maxBodyBytes ?? 64 * 1024;
+  const now = options.now ?? Date.now;
 
-  if (indexError) {
-    sendJson(response, 503, { error: indexError }, corsOrigin);
-    return;
-  }
+  let runtimeChunks: RuntimeChunk[] = [];
+  let indexInfo: AssistantIndexInfo | null = null;
+  let indexError: AssistantIndexError | null = null;
+  let lastReloadError: AssistantIndexError | null = null;
+  let indexSignature = '';
 
-  if (runtimeChunks.length === 0) {
-    sendJson(
-      response,
-      503,
-      {
-        error: {
-          code: 'index_unavailable',
-          message: 'Assistant index is not available. Run pnpm assistant:index first.',
-        },
-      },
-      corsOrigin,
-    );
-    return;
-  }
+  const rateLimits = new Map<string, RateLimitBucket>();
+  let dailyUsage: DailyUsageBucket = {
+    count: 0,
+    dayKey: getShanghaiDayKey(now()),
+  };
 
-  let body: unknown;
+  const chatClient = createChatCompletionClient({
+    apiKey: chatApiKey,
+    endpoint: chatEndpoint,
+    maxTokens,
+    model: chatModel,
+    streamIdleTimeoutMs,
+  });
+  const embeddingClient = createEmbeddingClient({
+    apiKey: embeddingApiKey,
+    batchSize: embeddingBatchSize,
+    dimensions: embeddingDimensions,
+    endpoint: embeddingEndpoint,
+    maxRetries: embeddingRetries,
+    model: embeddingModel,
+    timeoutMs: embeddingTimeoutMs,
+  });
 
-  try {
-    body = JSON.parse(await readBody(request));
-  } catch {
-    sendJson(
-      response,
-      400,
-      { error: { code: 'invalid_json', message: 'Invalid JSON body.' } },
-      corsOrigin,
-    );
-    return;
-  }
+  const createEmbedding = options.embed ?? ((input: string) => embeddingClient.embed(input));
+  const createCompletion =
+    options.complete ?? ((messages: ModelMessage[]) => chatClient.complete(messages));
+  const createCompletionStream =
+    options.completeStream ??
+    ((
+      messages: ModelMessage[],
+      onDelta: (delta: string) => void,
+      streamOptions?: ChatStreamCallOptions,
+    ) => chatClient.completeStream(messages, onDelta, streamOptions));
 
-  if (
-    request.headers.accept?.includes('text/event-stream') ||
-    getBodyProperty(body, 'stream') === true
-  ) {
-    await handleChatStream(body, response, corsOrigin);
-    return;
-  }
+  await loadIndex(false);
 
-  try {
-    const result = await createAssistantAnswer(
-      {
-        history: getBodyProperty(body, 'history'),
-        message: getBodyProperty(body, 'message'),
-      },
-      {
-        chunks: runtimeChunks,
-        complete: createCompletion,
-        embed: createEmbedding,
-      },
-    );
+  const server = http.createServer((request, response) => {
+    void handleRequest(request, response);
+  });
 
-    sendJson(response, 200, result, corsOrigin);
-  } catch (error) {
-    if (error instanceof AssistantInputError || error instanceof AssistantDependencyError) {
+  async function handleRequest(request: IncomingMessage, response: ServerResponse) {
+    const corsOrigin = getAllowedCorsOrigin(request);
+
+    if (corsOrigin === false) {
+      sendJson(response, 403, {
+        error: { code: 'origin_not_allowed', message: '当前来源未被允许访问智能助手接口。' },
+      });
+      return;
+    }
+
+    if (request.method === 'OPTIONS') {
+      sendOptions(response, corsOrigin);
+      return;
+    }
+
+    if (request.method === 'GET' && request.url === '/health') {
       sendJson(
         response,
-        error.statusCode,
+        200,
         {
-          error: {
-            code: error.code,
-            message: error.message,
+          api: {
+            ok: true,
+          },
+          llm: {
+            endpoint: chatEndpoint,
+            model: chatModel,
+          },
+          embedding: {
+            dimensions: embeddingDimensions,
+            endpoint: embeddingEndpoint,
+            model: embeddingModel,
+          },
+          index: {
+            loaded: runtimeChunks.length > 0,
+            path: resolvedIndexPath,
+            chunks: runtimeChunks.length,
+            gitCommit: indexInfo?.gitCommit ?? null,
+            createdAt: indexInfo?.createdAt ?? null,
+            embeddingDimensions: indexInfo?.embeddingDimensions ?? null,
+            embeddingModel: indexInfo?.embeddingModel ?? null,
+            error: indexError,
+            lastReloadError,
           },
         },
         corsOrigin,
@@ -233,157 +226,461 @@ async function handleChat(
       return;
     }
 
-    sendJson(
-      response,
-      500,
-      { error: { code: 'internal_error', message: 'Assistant API failed.' } },
-      corsOrigin,
-    );
-  }
-}
-
-async function handleChatStream(
-  body: unknown,
-  response: ServerResponse,
-  corsOrigin: string | null,
-) {
-  startSse(response, corsOrigin);
-
-  try {
-    writeSse(response, 'status', { message: 'retrieving' });
-
-    const prepared = await prepareAssistantGeneration(
-      {
-        history: getBodyProperty(body, 'history'),
-        message: getBodyProperty(body, 'message'),
-      },
-      {
-        chunks: runtimeChunks,
-        embed: createEmbedding,
-      },
-    );
-
-    if (prepared.earlyAnswer) {
-      writeSse(response, 'delta', { delta: prepared.earlyAnswer.answer });
-      writeSse(response, 'done', {
-        sources: prepared.earlyAnswer.sources,
-        warnings: prepared.earlyAnswer.warnings,
-      });
-      response.end();
+    if (request.method === 'POST' && request.url === '/api/assistant/chat') {
+      await handleChat(request, response, corsOrigin);
       return;
     }
 
-    let emittedModelContent = '';
+    sendJson(
+      response,
+      404,
+      { error: { code: 'not_found', message: '请求的接口不存在。' } },
+      corsOrigin,
+    );
+  }
 
-    if (prepared.warnings.length > 0) {
-      writeSse(response, 'delta', {
-        delta: `可信度提醒：${prepared.warnings.join('；')}\n\n`,
-      });
+  async function handleChat(
+    request: IncomingMessage,
+    response: ServerResponse,
+    corsOrigin: string | null,
+  ) {
+    const currentNow = now();
+    const clientId = getClientId(request);
+
+    if (!consumeRateLimit(clientId, currentNow)) {
+      sendJson(
+        response,
+        429,
+        { error: { code: 'rate_limited', message: '请求过于频繁，请稍后再试。' } },
+        corsOrigin,
+      );
+      return;
     }
 
-    writeSse(response, 'status', { message: 'generating' });
+    if (!consumeDailyCap(currentNow)) {
+      sendJson(
+        response,
+        429,
+        {
+          error: {
+            code: 'daily_cap_exceeded',
+            message: '今日智能助手问答次数已达上限，请明天再试。',
+          },
+        },
+        corsOrigin,
+      );
+      return;
+    }
+
+    await reloadIndexIfChanged();
+
+    if (indexError && runtimeChunks.length === 0) {
+      sendJson(response, 503, { error: indexError }, corsOrigin);
+      return;
+    }
+
+    if (runtimeChunks.length === 0) {
+      sendJson(
+        response,
+        503,
+        {
+          error: {
+            code: 'index_unavailable',
+            message: '智能助手知识库索引暂不可用，请稍后再试。',
+          },
+        },
+        corsOrigin,
+      );
+      return;
+    }
+
+    let body: unknown;
 
     try {
-      await createCompletionStream(prepared.modelMessages, (delta) => {
-        const cleanDelta = sanitizeStreamDelta(delta);
+      body = JSON.parse(await readBody(request, maxBodyBytes));
+    } catch (error) {
+      if (error instanceof PayloadTooLargeError) {
+        sendJson(
+          response,
+          413,
+          { error: { code: 'payload_too_large', message: error.message } },
+          corsOrigin,
+        );
+        return;
+      }
 
-        if (!cleanDelta) {
+      sendJson(
+        response,
+        400,
+        { error: { code: 'invalid_json', message: '请求体格式无效，请发送合法的 JSON。' } },
+        corsOrigin,
+      );
+      return;
+    }
+
+    if (
+      request.headers.accept?.includes('text/event-stream') ||
+      getBodyProperty(body, 'stream') === true
+    ) {
+      await handleChatStream(request, body, response, corsOrigin);
+      return;
+    }
+
+    try {
+      const result = await createAssistantAnswer(
+        {
+          history: getBodyProperty(body, 'history'),
+          message: getBodyProperty(body, 'message'),
+        },
+        {
+          chunks: runtimeChunks,
+          complete: createCompletion,
+          embed: createEmbedding,
+        },
+      );
+
+      sendJson(response, 200, result, corsOrigin);
+    } catch (error) {
+      if (error instanceof AssistantInputError || error instanceof AssistantDependencyError) {
+        sendJson(
+          response,
+          error.statusCode,
+          {
+            error: {
+              code: error.code,
+              message: error.message,
+            },
+          },
+          corsOrigin,
+        );
+        return;
+      }
+
+      sendJson(
+        response,
+        500,
+        { error: { code: 'internal_error', message: '智能助手服务暂时出错，请稍后再试。' } },
+        corsOrigin,
+      );
+    }
+  }
+
+  async function handleChatStream(
+    request: IncomingMessage,
+    body: unknown,
+    response: ServerResponse,
+    corsOrigin: string | null,
+  ) {
+    const streamAbortController = new AbortController();
+    let clientDisconnected = false;
+
+    const onClientDisconnect = () => {
+      if (clientDisconnected) {
+        return;
+      }
+      clientDisconnected = true;
+      streamAbortController.abort();
+    };
+
+    const onResponseClose = () => {
+      if (!response.writableEnded) {
+        onClientDisconnect();
+      }
+    };
+
+    request.on('aborted', onClientDisconnect);
+    response.on('close', onResponseClose);
+
+    startSse(response, corsOrigin);
+
+    try {
+      writeSse(response, 'status', { message: 'retrieving' });
+
+      const prepared = await prepareAssistantGeneration(
+        {
+          history: getBodyProperty(body, 'history'),
+          message: getBodyProperty(body, 'message'),
+        },
+        {
+          chunks: runtimeChunks,
+          embed: createEmbedding,
+        },
+      );
+
+      if (clientDisconnected) {
+        return;
+      }
+
+      if (prepared.earlyAnswer) {
+        writeSse(response, 'delta', { delta: prepared.earlyAnswer.answer });
+        writeSse(response, 'done', {
+          sources: prepared.earlyAnswer.sources,
+          warnings: prepared.earlyAnswer.warnings,
+        });
+        return;
+      }
+
+      let emittedModelContent = '';
+      const streamSanitizer = createMarkdownStreamSanitizer(prepared.allowedLinks);
+
+      if (prepared.warnings.length > 0) {
+        writeSse(response, 'delta', {
+          delta: `可信度提醒：${prepared.warnings.join('；')}\n\n`,
+        });
+      }
+
+      writeSse(response, 'status', { message: 'generating' });
+
+      let streamFailed = false;
+
+      try {
+        await createCompletionStream(
+          prepared.modelMessages,
+          (delta) => {
+            if (clientDisconnected) {
+              return;
+            }
+
+            const cleanDelta = streamSanitizer.push(sanitizeStreamDelta(delta));
+
+            if (!cleanDelta) {
+              return;
+            }
+
+            emittedModelContent += cleanDelta;
+            writeSse(response, 'delta', { delta: cleanDelta });
+          },
+          { signal: streamAbortController.signal },
+        );
+
+        const trailingClean = streamSanitizer.flush();
+        if (trailingClean && !clientDisconnected) {
+          emittedModelContent += trailingClean;
+          writeSse(response, 'delta', { delta: trailingClean });
+        }
+      } catch {
+        if (clientDisconnected) {
           return;
         }
 
-        emittedModelContent += cleanDelta;
-        writeSse(response, 'delta', { delta: cleanDelta });
+        const trailingClean = streamSanitizer.flush();
+        if (trailingClean) {
+          emittedModelContent += trailingClean;
+          writeSse(response, 'delta', { delta: trailingClean });
+        }
+
+        if (emittedModelContent.trim().length > 0) {
+          throw new AssistantDependencyError('model_unavailable', '生成模型响应中断，请稍后再试。');
+        }
+
+        streamFailed = true;
+      }
+
+      if (clientDisconnected) {
+        return;
+      }
+
+      const finalWarnings = streamFailed
+        ? uniqueWarnings([modelDegradedWarning, ...prepared.warnings])
+        : prepared.warnings;
+
+      if (!emittedModelContent.trim()) {
+        const rawFallback = buildExtractiveFallback(prepared.chunks, {
+          reason: streamFailed ? 'model_unavailable' : 'empty_answer',
+        });
+        const cleanFallback = sanitizeAnswerMarkdown(rawFallback, prepared.allowedLinks);
+        emittedModelContent += cleanFallback;
+        writeSse(response, 'delta', {
+          delta: cleanFallback,
+        });
+      }
+
+      const linkedContent = ensureAnswerLinks(emittedModelContent, prepared.sources);
+
+      if (linkedContent.length > emittedModelContent.length) {
+        writeSse(response, 'delta', {
+          delta: linkedContent.slice(emittedModelContent.length),
+        });
+      }
+
+      writeSse(response, 'done', {
+        sources: prepared.sources,
+        warnings: finalWarnings,
       });
+    } catch (error) {
+      if (clientDisconnected) {
+        return;
+      }
+
+      const statusError =
+        error instanceof AssistantInputError || error instanceof AssistantDependencyError
+          ? error
+          : new AssistantDependencyError(
+              'internal_error',
+              '智能助手服务暂时出错，请稍后再试。',
+              500,
+            );
+
+      writeSse(response, 'error', {
+        code: statusError.code,
+        message: statusError.message,
+      });
+    } finally {
+      request.off('aborted', onClientDisconnect);
+      response.off('close', onResponseClose);
+      if (!response.writableEnded) {
+        response.end();
+      }
+    }
+  }
+
+  async function loadIndex(isHotReload: boolean) {
+    const hasHealthyOldIndex = isHotReload && runtimeChunks.length > 0;
+
+    try {
+      const stats = await fs.stat(resolvedIndexPath);
+      const nextSignature = `${stats.mtimeMs}:${stats.size}:${stats.ino}`;
+      const raw = await fs.readFile(resolvedIndexPath, 'utf8');
+      const index = JSON.parse(raw) as AssistantIndexFile;
+      const prepared = prepareAssistantIndex(index, {
+        expectedEmbeddingDimensions: embeddingDimensions,
+        expectedEmbeddingModel: embeddingModel,
+      });
+
+      if (prepared.error) {
+        if (hasHealthyOldIndex) {
+          indexSignature = nextSignature;
+          lastReloadError = prepared.error;
+          console.warn(
+            `Assistant index reload failed, keeping existing index (${runtimeChunks.length} chunks): ${prepared.error.message}`,
+          );
+          return;
+        }
+
+        runtimeChunks = [];
+        indexInfo = prepared.info;
+        indexError = prepared.error;
+        lastReloadError = null;
+        indexSignature = nextSignature;
+        console.warn(`Assistant index is not usable: ${prepared.error.message}`);
+        return;
+      }
+
+      if (prepared.chunks.length === 0 && hasHealthyOldIndex) {
+        indexSignature = nextSignature;
+        lastReloadError = {
+          code: 'index_empty_reload_rejected',
+          message: '新索引不包含任何有效分块，已保留旧索引继续提供服务。',
+        };
+        console.warn(lastReloadError.message);
+        return;
+      }
+
+      runtimeChunks = prepared.chunks;
+      indexInfo = prepared.info;
+      indexError = null;
+      lastReloadError = null;
+      indexSignature = nextSignature;
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : String(error);
+
+      if (hasHealthyOldIndex) {
+        lastReloadError = {
+          code: 'index_reload_failed',
+          message: `索引热重载失败，已保留旧索引继续服务：${errorMessage}`,
+        };
+        console.warn(lastReloadError.message);
+        return;
+      }
+
+      runtimeChunks = [];
+      indexInfo = null;
+      indexError = null;
+      lastReloadError = null;
+      indexSignature = '';
+      console.warn(`Assistant index is not loaded: ${errorMessage}`);
+    }
+  }
+
+  async function reloadIndexIfChanged() {
+    try {
+      const stats = await fs.stat(resolvedIndexPath);
+      const currentSignature = `${stats.mtimeMs}:${stats.size}:${stats.ino}`;
+
+      if (currentSignature !== indexSignature) {
+        await loadIndex(true);
+      }
     } catch {
-      throw new AssistantDependencyError('model_unavailable', '生成模型服务暂时不可用。');
+      if (indexSignature !== '') {
+        await loadIndex(true);
+        indexSignature = '';
+      }
     }
+  }
 
-    if (!emittedModelContent.trim()) {
-      const fallback = buildExtractiveFallback(prepared.chunks);
-      emittedModelContent += fallback;
-      writeSse(response, 'delta', {
-        delta: fallback,
+  function pruneExpiredRateLimits(currentNow: number) {
+    for (const [key, bucket] of rateLimits) {
+      if (bucket.resetAt <= currentNow) {
+        rateLimits.delete(key);
+      }
+    }
+  }
+
+  function consumeRateLimit(clientId: string, currentNow: number) {
+    pruneExpiredRateLimits(currentNow);
+    const current = rateLimits.get(clientId);
+
+    if (!current || current.resetAt <= currentNow) {
+      rateLimits.set(clientId, {
+        count: 1,
+        resetAt: currentNow + rateLimitWindowMs,
       });
+      return true;
     }
 
-    const linkedContent = ensureAnswerLinks(emittedModelContent, prepared.sources);
-
-    if (linkedContent.length > emittedModelContent.length) {
-      writeSse(response, 'delta', {
-        delta: linkedContent.slice(emittedModelContent.length),
-      });
+    if (current.count >= rateLimitMax) {
+      return false;
     }
 
-    writeSse(response, 'done', {
-      sources: prepared.sources,
-      warnings: prepared.warnings,
-    });
-  } catch (error) {
-    const statusError =
-      error instanceof AssistantInputError || error instanceof AssistantDependencyError
-        ? error
-        : new AssistantDependencyError('internal_error', 'Assistant API failed.', 500);
-
-    writeSse(response, 'error', {
-      code: statusError.code,
-      message: statusError.message,
-    });
-  } finally {
-    response.end();
+    current.count += 1;
+    return true;
   }
-}
 
-async function createEmbedding(input: string) {
-  return embeddingClient.embed(input);
-}
+  function consumeDailyCap(currentNow: number) {
+    const dayKey = getShanghaiDayKey(currentNow);
 
-async function createCompletion(messages: ModelMessage[]) {
-  return chatClient.complete(messages);
-}
-
-async function createCompletionStream(messages: ModelMessage[], onDelta: (delta: string) => void) {
-  await chatClient.completeStream(messages, onDelta);
-}
-
-async function loadIndex() {
-  try {
-    const stats = await fs.stat(indexPath);
-    const raw = await fs.readFile(indexPath, 'utf8');
-    const index = JSON.parse(raw) as AssistantIndexFile;
-    const prepared = prepareAssistantIndex(index, {
-      expectedEmbeddingDimensions: embeddingDimensions,
-      expectedEmbeddingModel: embeddingModel,
-    });
-
-    runtimeChunks = prepared.chunks;
-    indexInfo = prepared.info;
-    indexError = prepared.error;
-    indexMtimeMs = stats.mtimeMs;
-
-    if (indexError) {
-      console.warn(`Assistant index is not usable: ${indexError.message}`);
+    if (dailyUsage.dayKey !== dayKey) {
+      dailyUsage = {
+        count: 0,
+        dayKey,
+      };
     }
-  } catch (error) {
-    runtimeChunks = [];
-    indexInfo = null;
-    indexError = null;
-    indexMtimeMs = 0;
-    console.warn(`Assistant index is not loaded: ${(error as Error).message}`);
+
+    if (dailyUsage.count >= dailyCap) {
+      return false;
+    }
+
+    dailyUsage.count += 1;
+    return true;
   }
-}
 
-async function reloadIndexIfChanged() {
-  try {
-    const stats = await fs.stat(indexPath);
+  function getAllowedCorsOrigin(request: IncomingMessage) {
+    const origin = request.headers.origin;
 
-    if (stats.mtimeMs !== indexMtimeMs) {
-      await loadIndex();
+    if (!origin) {
+      return null;
     }
-  } catch {
-    if (indexMtimeMs !== 0) {
-      await loadIndex();
-    }
+
+    return allowedOrigins.has(origin) ? origin : false;
   }
+
+  return {
+    getDailyUsageCount: () => dailyUsage.count,
+    getRateLimitStoreSize: () => rateLimits.size,
+    loadIndex: () => loadIndex(false),
+    reloadIndexIfChanged,
+    server,
+  };
 }
 
 async function readBody(request: IncomingMessage, maxBytes = 64 * 1024) {
@@ -395,33 +692,13 @@ async function readBody(request: IncomingMessage, maxBytes = 64 * 1024) {
     length += buffer.length;
 
     if (length > maxBytes) {
-      throw new Error('Request body is too large.');
+      throw new PayloadTooLargeError();
     }
 
     chunks.push(buffer);
   }
 
   return Buffer.concat(chunks).toString('utf8');
-}
-
-function consumeRateLimit(clientId: string) {
-  const now = Date.now();
-  const current = rateLimits.get(clientId);
-
-  if (!current || current.resetAt <= now) {
-    rateLimits.set(clientId, {
-      count: 1,
-      resetAt: now + rateLimitWindowMs,
-    });
-    return true;
-  }
-
-  if (current.count >= rateLimitMax) {
-    return false;
-  }
-
-  current.count += 1;
-  return true;
 }
 
 function getClientId(request: IncomingMessage) {
@@ -432,16 +709,6 @@ function getClientId(request: IncomingMessage) {
   }
 
   return request.socket.remoteAddress ?? 'unknown';
-}
-
-function getAllowedCorsOrigin(request: IncomingMessage) {
-  const origin = request.headers.origin;
-
-  if (!origin) {
-    return null;
-  }
-
-  return allowedOrigins.has(origin) ? origin : false;
 }
 
 function sendOptions(response: ServerResponse, corsOrigin: string | null) {
@@ -487,12 +754,24 @@ function startSse(response: ServerResponse, corsOrigin: string | null) {
 }
 
 function writeSse(response: ServerResponse, event: string, data: unknown) {
+  if (response.writableEnded || response.destroyed) {
+    return;
+  }
   response.write(`event: ${event}\n`);
   response.write(`data: ${JSON.stringify(data)}\n\n`);
 }
 
 function sanitizeStreamDelta(delta: string) {
   return delta.replace(/<\/?think>/gi, '');
+}
+
+function getShanghaiDayKey(timestampMs: number) {
+  const shanghaiMs = timestampMs + 8 * 60 * 60 * 1000;
+  return new Date(shanghaiMs).toISOString().slice(0, 10);
+}
+
+function uniqueWarnings(warnings: string[]) {
+  return [...new Set(warnings)];
 }
 
 function readNumberEnv(name: string, fallback: number) {
@@ -511,4 +790,20 @@ function getBodyProperty(body: unknown, key: string) {
   }
 
   return Reflect.get(body, key);
+}
+
+async function startCliServer() {
+  const host = process.env.SCS_ASSISTANT_HOST ?? '127.0.0.1';
+  const port = readNumberEnv('SCS_ASSISTANT_PORT', 8787);
+  const { server } = await createAssistantApiServer();
+
+  server.listen(port, host, () => {
+    console.log(`SCSWiki assistant API listening on http://${host}:${port}`);
+  });
+}
+
+const isCli =
+  Boolean(process.argv[1]) && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
+if (isCli) {
+  await startCliServer();
 }

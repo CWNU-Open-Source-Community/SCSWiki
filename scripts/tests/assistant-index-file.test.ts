@@ -23,13 +23,14 @@ function makeIndex(overrides: Partial<AssistantIndexFile> = {}): AssistantIndexF
     createdAt: '2026-07-07T00:00:00.000Z',
     embeddingDimensions: 2,
     embeddingModel: 'text-embedding-v4',
+    gitCommit: '93042ed',
     version: 1,
     ...overrides,
   };
 }
 
 describe('assistant index validation', () => {
-  it('accepts an index built with the configured embedding model and dimensions', () => {
+  it('accepts an index built with the configured embedding model and dimensions and exposes gitCommit', () => {
     const result = prepareAssistantIndex(makeIndex(), {
       expectedEmbeddingDimensions: 2,
       expectedEmbeddingModel: 'text-embedding-v4',
@@ -38,6 +39,17 @@ describe('assistant index validation', () => {
     expect(result.error).toBeNull();
     expect(result.chunks).toHaveLength(1);
     expect(result.info.embeddingDimensions).toBe(2);
+    expect(result.info.gitCommit).toBe('93042ed');
+  });
+
+  it('normalizes missing gitCommit to null', () => {
+    const result = prepareAssistantIndex(makeIndex({ gitCommit: undefined }), {
+      expectedEmbeddingDimensions: 2,
+      expectedEmbeddingModel: 'text-embedding-v4',
+    });
+
+    expect(result.error).toBeNull();
+    expect(result.info.gitCommit).toBeNull();
   });
 
   it('rejects an index built with a different embedding model', () => {
@@ -60,18 +72,31 @@ describe('assistant index validation', () => {
     expect(result.chunks).toEqual([]);
   });
 
-  it('drops non-active chunks when loading an existing index', () => {
+  it('keeps active and needs-review discovery chunks while dropping draft and archived chunks', () => {
     const activeChunk = makeIndex().chunks[0];
     const result = prepareAssistantIndex(
       makeIndex({
-        chunkCount: 2,
+        chunkCount: 4,
         chunks: [
           activeChunk,
           {
             ...activeChunk,
             id: 'chunk-needs-review',
             status: 'needs-review',
-            text: '这段内容不应进入检索。',
+            text: '蓝桥杯全国大学生软件和信息技术大赛\n页面状态：待核验',
+            url: '/events/lanqiao',
+          },
+          {
+            ...activeChunk,
+            id: 'chunk-draft',
+            status: 'draft',
+            text: '草稿不应进入检索。',
+          },
+          {
+            ...activeChunk,
+            id: 'chunk-archived',
+            status: 'archived',
+            text: '归档内容不应进入检索。',
           },
         ],
       }),
@@ -82,7 +107,7 @@ describe('assistant index validation', () => {
     );
 
     expect(result.error).toBeNull();
-    expect(result.chunks.map((chunk) => chunk.id)).toEqual(['chunk-1']);
+    expect(result.chunks.map((chunk) => chunk.id)).toEqual(['chunk-1', 'chunk-needs-review']);
   });
 
   it('preserves valid anchor metadata and omits empty anchors', () => {

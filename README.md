@@ -4,8 +4,8 @@
 
 面向西华师范大学计算机学院学生的非官方知识库。
 
-[![CI](https://github.com/pppolf/SCSWiki/actions/workflows/ci.yml/badge.svg)](https://github.com/pppolf/SCSWiki/actions/workflows/ci.yml)
-[![Deploy Pages](https://github.com/pppolf/SCSWiki/actions/workflows/deploy-pages.yml/badge.svg)](https://github.com/pppolf/SCSWiki/actions/workflows/deploy-pages.yml)
+[![CI](https://github.com/CWNU-Open-Source-Community/SCSWiki/actions/workflows/ci.yml/badge.svg)](https://github.com/CWNU-Open-Source-Community/SCSWiki/actions/workflows/ci.yml)
+[![Deploy Pages](https://github.com/CWNU-Open-Source-Community/SCSWiki/actions/workflows/deploy-pages.yml/badge.svg)](https://github.com/CWNU-Open-Source-Community/SCSWiki/actions/workflows/deploy-pages.yml)
 [![License: MIT](https://img.shields.io/badge/Code-MIT-blue.svg)](./LICENSE)
 [![Content: CC BY-SA 4.0](https://img.shields.io/badge/Content-CC%20BY--SA%204.0-green.svg)](./LICENSE-CONTENT)
 

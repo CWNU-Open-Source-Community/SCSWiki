@@ -15,6 +15,11 @@ export const eventSchema = z
     schedule: z.string().min(1),
     checked: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     reviewRequired: z.boolean().optional(),
+    officialUrl: z
+      .string()
+      .url()
+      .regex(/^https:\/\//)
+      .optional(),
     artwork: z
       .object({
         src: z

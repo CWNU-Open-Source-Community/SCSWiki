@@ -22,25 +22,31 @@ const files = computed(() => articleFiles(props.path));
       </a>
     </div>
   </nav>
-  <section v-if="!section && path === 'faq/index.md'" class="article-trail article-feedback">
+  <section
+    v-if="!section && (path === 'faq/index.md' || path === 'faq/content-correction.md')"
+    class="article-trail article-feedback"
+  >
     <h2>如何反馈错误或过期内容？</h2>
     <ol>
       <li>复制出问题的页面链接，说明哪句话有误或哪些内容已过期。</li>
       <li>如果有更新的公开资料，附上来源名称、链接和适用时间。</li>
-      <li>删去个人信息和内部系统链接，再选择对应的 GitHub 表单。</li>
+      <li>删去个人信息和内部系统链接，再选择对应的 GitHub 表单或通过社区交流群反馈。</li>
     </ol>
     <div class="article-trail-links">
       <a
         href="https://github.com/CWNU-Open-Source-Community/SCSWiki/issues/new?template=content-error.yml"
         target="_blank"
-        rel="noreferrer"
+        rel="noopener noreferrer"
         >反馈内容错误<ReaderIcon name="external"
       /></a>
       <a
         href="https://github.com/CWNU-Open-Source-Community/SCSWiki/issues/new?template=outdated-content.yml"
         target="_blank"
-        rel="noreferrer"
+        rel="noopener noreferrer"
         >反馈过期内容<ReaderIcon name="external"
+      /></a>
+      <a href="https://qm.qq.com/q/GKen4KYYaC" target="_blank" rel="noopener noreferrer"
+        >加入交流群反馈（无需 GitHub）<ReaderIcon name="external"
       /></a>
     </div>
   </section>

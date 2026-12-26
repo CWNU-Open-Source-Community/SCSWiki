@@ -30,6 +30,7 @@ event:
   topic: 开源实践
   scope: edition
   reviewRequired: true
+  officialUrl: https://hacktoberfest.com/
   overview:
     format: 参加具体线上或线下 Fest
     focus: 开源 AI 动手学习与交流
@@ -105,7 +106,7 @@ Hacktoberfest 2026 围绕开源 AI 的线上和线下社区活动展开，由 ML
 
 ## 参考资料名称
 
-以下列出介绍所参考的公开资料名称，便于检索核对；历史资料已标明适用范围。本站暂未提供外部跳转，具体规则仍需向主办方确认。
+以下列出介绍所参考的公开资料名称，便于检索核对；历史资料已标明适用范围。上方“官方网站”入口指向主办方公开主页，具体规则仍需向主办方确认。
 
 - Hacktoberfest 2026 官网：活动形式与 Find a Fest
 - Hacktoberfest 2026 官网

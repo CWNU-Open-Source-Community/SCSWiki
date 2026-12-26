@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { withBase } from 'vitepress';
 import { courseMaterials, type MaterialCategory, type MaterialFile } from '../../materials';
+import { data as materialSizes } from '../../materials-sizes.data';
 import SelectionMarker from '../home/SelectionMarker.vue';
 import '../home/library.css';
 import ReaderIcon from './ReaderIcon.vue';
@@ -32,7 +33,28 @@ const active = computed(
 );
 const query = ref('');
 const search = ref<HTMLInputElement>();
+const mounted = ref(false);
 const files = computed(() => active.value?.resources.flatMap((resource) => resource.files) ?? []);
+const activeHasPreview = computed(() => files.value.some(supportsPreview));
+function isMobileViewport() {
+  if (typeof window === 'undefined') return true;
+  if (typeof window.matchMedia === 'function') {
+    return window.matchMedia('(max-width: 767px)').matches;
+  }
+  return window.innerWidth < 768;
+}
+function defaultPreviewFile() {
+  return mounted.value && !isMobileViewport() ? files.value.find(supportsPreview) : undefined;
+}
+function formatFileSize(bytes?: number) {
+  if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) {
+    return kb >= 100 ? `${Math.round(kb)} KB` : `${kb.toFixed(1).replace(/\.0$/, '')} KB`;
+  }
+  return `${(kb / 1024).toFixed(1)} MB`;
+}
 const searchTerm = (value: string) => value.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
 const sections = computed(() => {
   const term = searchTerm(query.value);
@@ -72,9 +94,10 @@ const otherPapers = computed(() =>
     ),
 );
 function fileInfo(file: MaterialFile, status?: string) {
+  const size = formatFileSize(materialSizes?.[file.href]);
   const role =
     file.role && file.role !== '文档' && !file.title.includes(file.role) ? file.role : '';
-  return [file.format, role, status].filter(Boolean).join(' · ');
+  return [file.format, size, role, status].filter(Boolean).join(' · ');
 }
 watch(
   [groups, () => props.initialGroup],
@@ -83,14 +106,16 @@ watch(
   },
   { immediate: true },
 );
-watch(
-  active,
-  () => {
-    query.value = '';
-    selected.value = files.value.find(supportsPreview);
-  },
-  { immediate: true },
-);
+watch(active, () => {
+  query.value = '';
+  selected.value = defaultPreviewFile();
+});
+onMounted(() => {
+  mounted.value = true;
+  if (!selected.value) {
+    selected.value = defaultPreviewFile();
+  }
+});
 
 async function choose(file: MaterialFile, expand = false) {
   selected.value = file;
@@ -212,7 +237,14 @@ async function showPaper(group: MaterialCategory, file: MaterialFile) {
       <div v-if="selected" class="material-reading">
         <MaterialPreview ref="preview" :file="selected" :key="selected.href" />
       </div>
-      <nav v-else-if="otherPapers.length" class="other-papers" aria-label="本课程的其他资料">
+      <p v-else-if="activeHasPreview && mounted" class="mobile-preview-hint">
+        移动端默认不自动下载大体积 PDF，点击上方资料或“预览”即可按需在线阅读。
+      </p>
+      <nav
+        v-else-if="!activeHasPreview && otherPapers.length"
+        class="other-papers"
+        aria-label="本课程的其他资料"
+      >
         <h3>本课程的其他资料</h3>
         <button
           v-for="{ group, file, label } in otherPapers"
@@ -242,6 +274,12 @@ async function showPaper(group: MaterialCategory, file: MaterialFile) {
 }
 .material-shelf {
   min-width: 0;
+}
+.mobile-preview-hint {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--inside-muted);
 }
 .other-papers {
   border-top: 1px solid var(--inside-line);

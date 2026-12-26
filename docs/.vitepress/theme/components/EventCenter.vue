@@ -69,7 +69,10 @@ const inPeriod = computed(() =>
 );
 const emptyArchive = computed(() => archive.value && !inPeriod.value.length);
 const allPending = computed(
-  () => inPeriod.value.length > 0 && inPeriod.value.every((item) => item.reviewRequired),
+  () =>
+    !archive.value &&
+    inPeriod.value.length > 0 &&
+    inPeriod.value.every((item) => eventStatus(item, now.value) === '待核验'),
 );
 const count = (category: string) =>
   inPeriod.value.filter((event) => event.kind === category).length;
@@ -193,7 +196,8 @@ async function loadMore(event: MouseEvent) {
                 <div class="event-card-meta">
                   <span>{{ kind && event.topic ? event.topic : event.kind }}</span>
                   <span v-if="event.beginner">新手友好</span>
-                  <span v-if="!archive && !allPending">{{ eventStatus(event, now) }}</span>
+                  <span v-if="archive || !allPending">{{ eventStatus(event, now) }}</span>
+                  <span v-if="event.officialUrl">官网直达</span>
                 </div>
                 <h2 :id="'event-title-' + index">{{ event.title }}</h2>
                 <p class="event-description">{{ event.description }}</p>

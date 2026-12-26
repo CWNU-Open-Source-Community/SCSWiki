@@ -5,7 +5,7 @@ category: start
 audience:
   - 2026 级本科新生
 content_type: official-source
-status: active
+status: needs-review
 maintainers:
   - SCSWiki 维护组
 sources:

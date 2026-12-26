@@ -26,18 +26,28 @@ SCS_ASSISTANT_EMBEDDING_DIMENSIONS=1024
 SCS_ASSISTANT_EMBEDDING_BATCH_SIZE=10
 SCS_ASSISTANT_EMBEDDING_TIMEOUT_MS=30000
 SCS_ASSISTANT_EMBEDDING_RETRIES=1
+SCS_ASSISTANT_STREAM_IDLE_TIMEOUT_MS=30000
 SCS_ASSISTANT_INDEX_EMBEDDING_TIMEOUT_MS=120000
 SCS_ASSISTANT_INDEX_EMBEDDING_RETRIES=3
 SCS_ASSISTANT_INDEX_PATH=assistant-data/scswiki-rag-index.json
 SCS_ASSISTANT_PORT=8787
 SCS_ASSISTANT_ALLOWED_ORIGINS=https://scswiki.com,https://www.scswiki.com,http://localhost:5173
+SCS_ASSISTANT_RATE_LIMIT_WINDOW_MS=60000
+SCS_ASSISTANT_RATE_LIMIT_MAX=10
+ASSISTANT_DAILY_CAP=5000
 ```
+
+其中全局每日问答上限优先读取 `ASSISTANT_DAILY_CAP`（同时兼容 `SCS_ASSISTANT_DAILY_CAP`，默认 `5000`）。
 
 ## 生成索引
 
-旧的 `bge-m3` 索引不能和 `text-embedding-v4` 混用。Markdown 更新后，在云服务器上加载环境变量并重新生成索引：
+旧的 `bge-m3` 索引不能和 `text-embedding-v4` 混用。Markdown 或结构化资料更新后，在云服务器上加载环境变量并重新生成索引：
 
-只有 Front Matter 中 `status: active` 的页面会进入向量索引。`draft`、`needs-review` 和 `archived` 页面不会提供给 AI；后端加载旧索引时也会再次过滤这些状态。
+索引收录与状态策略如下：
+
+- `status: active` 的页面会索引清洗后的完整正文分块（`docs/materials/*.md` 课程资料详情页会自动剔除“维护方式”“上传前检查”等面向贡献者的样板小节）；同时自动纳入 `docs/.vitepress/materials.ts` 的全部课程资料清单与 `docs/.vitepress/data/electives-*.json` 的通识教育选修课数据。
+- `status: needs-review` 的页面仅作为安全“发现条目（Discovery Entry）”进入索引，只记录页面标题、简介、所属栏目、页面链接与 `needs-review` 状态，不索引未核验正文的事实细节；后端加载索引时同样保留 `active` 与 `needs-review` 分块，命中后自动附带“待核验”可信度提醒。
+- `draft` 和 `archived` 页面不进入检索索引，后端加载索引时也会过滤这两种状态。
 
 ```bash
 set -a
@@ -46,13 +56,13 @@ set +a
 pnpm assistant:index
 ```
 
-索引默认写入：
+索引默认通过同目录临时文件原子替换写入：
 
 ```text
 assistant-data/scswiki-rag-index.json
 ```
 
-API 会热加载索引文件。如果索引的 `embeddingModel` 或 `embeddingDimensions` 与当前环境变量不一致，`/health` 会显示错误，聊天接口会返回 503。
+构建时会记录当前仓库的 `gitCommit`。API 支持热重载索引文件：启动时如果索引的 `embeddingModel` 或 `embeddingDimensions` 与当前环境变量不一致，`/health` 会显示错误且聊天接口返回 503；若运行中已加载可用旧索引而热重载遇到损坏文件或配置不匹配，服务会保留旧索引继续提供服务，并在 `/health` 的 `index.lastReloadError` 中记录告警。
 
 如果生成索引时出现 `AbortError: This operation was aborted`，通常是 embedding 请求超时，不是内容被敏感词拦截。可以先降低批量并延长索引超时：
 

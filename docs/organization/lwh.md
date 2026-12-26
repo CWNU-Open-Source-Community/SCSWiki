@@ -56,10 +56,10 @@ sources:
 
 <div class="image-grid two">
   <figure>
-    <img src="/images/lwh-jjb-1.png" alt="两委会图片" />
+    <img src="/images/lwh-jjb-1.webp" alt="两委会图片" loading="lazy" decoding="async" />
   </figure>
   <figure>
-    <img src="/images/lwh-jjb-2.png" alt="两委会图片" />
+    <img src="/images/lwh-jjb-2.webp" alt="两委会图片" loading="lazy" decoding="async" />
   </figure>
 </div>
 
@@ -84,10 +84,10 @@ sources:
 
 <div class="image-grid two">
   <figure>
-    <img src="/images/lwh-zh-1.png" alt="两委会图片" />
+    <img src="/images/lwh-zh-1.webp" alt="两委会图片" loading="lazy" decoding="async" />
   </figure>
   <figure>
-    <img src="/images/lwh-zh-2.png" alt="两委会图片" />
+    <img src="/images/lwh-zh-2.webp" alt="两委会图片" loading="lazy" decoding="async" />
   </figure>
 </div>
 
@@ -112,10 +112,10 @@ sources:
 
 <div class="image-grid two">
   <figure>
-    <img src="/images/lwh-ty-1.png" alt="两委会图片" />
+    <img src="/images/lwh-ty-1.webp" alt="两委会图片" loading="lazy" decoding="async" />
   </figure>
   <figure>
-    <img src="/images/lwh-ty-2.png" alt="两委会图片" />
+    <img src="/images/lwh-ty-2.webp" alt="两委会图片" loading="lazy" decoding="async" />
   </figure>
 </div>
 
@@ -138,10 +138,10 @@ sources:
 
 <div class="image-grid two">
   <figure>
-    <img src="/images/lwh-xx-1.png" alt="两委会图片" />
+    <img src="/images/lwh-xx-1.webp" alt="两委会图片" loading="lazy" decoding="async" />
   </figure>
   <figure>
-    <img src="/images/lwh-xx-2.png" alt="两委会图片" />
+    <img src="/images/lwh-xx-2.webp" alt="两委会图片" loading="lazy" decoding="async" />
   </figure>
 </div>
 
@@ -171,7 +171,7 @@ sources:
 
 <div class="image-grid">
   <figure>
-    <img src="/images/lwh-qy-1.png" alt="两委会图片" />
+    <img src="/images/lwh-qy-1.webp" alt="两委会图片" loading="lazy" decoding="async" />
   </figure>
 </div>
 
@@ -199,10 +199,10 @@ sources:
 
 <div class="image-grid two">
   <figure>
-    <img src="/images/lwh-sc-1.png" alt="两委会图片" />
+    <img src="/images/lwh-sc-1.webp" alt="两委会图片" loading="lazy" decoding="async" />
   </figure>
   <figure>
-    <img src="/images/lwh-sc-2.png" alt="两委会图片" />
+    <img src="/images/lwh-sc-2.webp" alt="两委会图片" loading="lazy" decoding="async" />
   </figure>
 </div>
 
@@ -236,10 +236,10 @@ sources:
 
 <div class="image-grid two">
   <figure>
-    <img src="/images/lwh-qzx-1.png" alt="两委会图片" />
+    <img src="/images/lwh-qzx-1.webp" alt="两委会图片" loading="lazy" decoding="async" />
   </figure>
   <figure>
-    <img src="/images/lwh-qzx-2.png" alt="两委会图片" />
+    <img src="/images/lwh-qzx-2.webp" alt="两委会图片" loading="lazy" decoding="async" />
   </figure>
 </div>
 
@@ -266,10 +266,10 @@ sources:
 
 <div class="image-grid two">
   <figure>
-    <img src="/images/lwh-wyb-1.png" alt="两委会图片" />
+    <img src="/images/lwh-wyb-1.webp" alt="两委会图片" loading="lazy" decoding="async" />
   </figure>
   <figure>
-    <img src="/images/lwh-wyb-2.png" alt="两委会图片" />
+    <img src="/images/lwh-wyb-2.webp" alt="两委会图片" loading="lazy" decoding="async" />
   </figure>
 </div>
 
@@ -302,10 +302,10 @@ sources:
 
 <div class="image-grid two">
   <figure>
-    <img src="/images/lwh-xcb-1.png" alt="两委会图片" />
+    <img src="/images/lwh-xcb-1.webp" alt="两委会图片" loading="lazy" decoding="async" />
   </figure>
   <figure>
-    <img src="/images/lwh-xcb-2.png" alt="两委会图片" />
+    <img src="/images/lwh-xcb-2.webp" alt="两委会图片" loading="lazy" decoding="async" />
   </figure>
 </div>
 
@@ -330,10 +330,10 @@ sources:
 
 <div class="image-grid two">
   <figure>
-    <img src="/images/lwh-zzb-1.png" alt="两委会图片" />
+    <img src="/images/lwh-zzb-1.webp" alt="两委会图片" loading="lazy" decoding="async" />
   </figure>
   <figure>
-    <img src="/images/lwh-zzb-2.png" alt="两委会图片" />
+    <img src="/images/lwh-zzb-2.webp" alt="两委会图片" loading="lazy" decoding="async" />
   </figure>
 </div>
 
@@ -359,10 +359,10 @@ sources:
 
 <div class="image-grid two">
   <figure>
-    <img src="/images/lwh-xmt-1.png" alt="两委会图片" />
+    <img src="/images/lwh-xmt-1.webp" alt="两委会图片" loading="lazy" decoding="async" />
   </figure>
   <figure>
-    <img src="/images/lwh-xmt-2.png" alt="两委会图片" />
+    <img src="/images/lwh-xmt-2.webp" alt="两委会图片" loading="lazy" decoding="async" />
   </figure>
 </div>
 
@@ -387,7 +387,7 @@ sources:
 3. 解锁朗诵、辩论隐藏技能，表达力 upup；
 4. 收获超强团队默契，和同频伙伴并肩战斗，攒下珍贵友谊。
 
-![两委会图片](/images/lwh-zcd-1.png)
+![两委会图片](/images/lwh-zcd-1.webp)
 
 > 辩论队
 
@@ -403,7 +403,7 @@ sources:
 
 在这里，能沉浸式感受观点交锋的趣味，锻炼出惊艳的口才，不再怯场；在这里，能轻松获取第二课堂学时，没有繁冗的工作任务；在这里，队友们同频又合拍，相处氛围融洽温暖，既能在思辨中成长，也能收获真挚友谊。
 
-![两委会图片](/images/lwh-bld-1.png)
+![两委会图片](/images/lwh-bld-1.webp)
 
 > 礼仪队
 
@@ -420,7 +420,7 @@ sources:
 
 加入礼仪队，既能通过系统的礼仪培训塑造优雅气质，在各类重要活动中锻炼沟通、应变与团队协作能力，积累丰富的社交经验和视野；又能在为活动与组织增光添彩中收获成就感，增强自信心，实现个人素养与价值感的双重提升。
 
-![两委会图片](/images/lwh-lyd-1.png)
+![两委会图片](/images/lwh-lyd-1.webp)
 
 > 舞蹈队
 
@@ -438,7 +438,7 @@ sources:
 
 舞蹈是独特的艺术表达形式，队员们通过不同舞蹈作品传递细腻情感、展现深刻思想，收获美的享受。在学习与表演过程中，不断提升审美能力，更好地感知美、创造美。提供社交平台，结识志同道合的朋友，收获自信心和满足感。
 
-![两委会图片](/images/lwh-wdd-1.png)
+![两委会图片](/images/lwh-wdd-1.webp)
 
 ### 党建办
 

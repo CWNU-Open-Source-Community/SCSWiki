@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { inBrowser, useRouter, withBase } from 'vitepress';
-import { nextTick, ref } from 'vue';
+import { nextTick, onBeforeUnmount, ref } from 'vue';
 import MarkdownIt from 'markdown-it';
 
 defineProps<{ target: HTMLElement | null }>();
@@ -28,6 +28,9 @@ type UiMessage = {
   sources?: AssistantSource[];
   warnings?: string[];
 };
+
+const autoScrollBottomThresholdPx = 64;
+const imeCompositionEndGuardMs = 50;
 
 const apiBase = (import.meta.env.VITE_SCS_ASSISTANT_API_BASE ?? '').replace(/\/+$/g, '');
 const isEnabled = apiBase.length > 0;
@@ -128,9 +131,10 @@ function isHtmlRoutePath(pathname: string): boolean {
 const markdown = new MarkdownIt({
   breaks: true,
   html: false,
-  linkify: true,
+  linkify: false,
 });
 
+markdown.disable('image');
 markdown.validateLink = (url: string) => isSafeHref(url);
 
 const renderToken: NonNullable<typeof markdown.renderer.rules.link_open> = (
@@ -164,6 +168,7 @@ markdown.renderer.rules.link_open = (tokens, idx, options, env, self) => {
 
   return defaultLinkOpen(tokens, idx, options, env, self);
 };
+
 const isOpen = ref(false);
 const opener = ref<HTMLButtonElement>();
 const question = ref<HTMLTextAreaElement>();
@@ -177,6 +182,10 @@ const messages = ref<UiMessage[]>([
     role: 'assistant',
   },
 ]);
+
+let activeAbortController: AbortController | null = null;
+let stoppedByUser = false;
+let lastCompositionEndAt: number | null = null;
 
 const contentTypeLabels: Record<string, string> = {
   archived: '历史归档',
@@ -192,6 +201,11 @@ const statusLabels: Record<string, string> = {
   'needs-review': '待核验',
 };
 
+onBeforeUnmount(() => {
+  activeAbortController?.abort();
+  activeAbortController = null;
+});
+
 function closeAssistant() {
   isOpen.value = false;
   opener.value?.focus({ preventScroll: true });
@@ -202,7 +216,34 @@ async function toggleAssistant() {
   isOpen.value = true;
   await nextTick();
   question.value?.focus({ preventScroll: true });
-  void scrollToBottom();
+  void scrollToBottom({ force: true });
+}
+
+function handleCompositionEnd(event: CompositionEvent) {
+  lastCompositionEndAt = event.timeStamp;
+}
+
+function handleInputEnter(event: KeyboardEvent) {
+  if (
+    event.isComposing ||
+    event.keyCode === 229 ||
+    (lastCompositionEndAt !== null &&
+      Math.abs(event.timeStamp - lastCompositionEndAt) < imeCompositionEndGuardMs)
+  ) {
+    return;
+  }
+
+  event.preventDefault();
+  void sendMessage();
+}
+
+function stopGenerating() {
+  if (!activeAbortController) {
+    return;
+  }
+
+  stoppedByUser = true;
+  activeAbortController.abort();
 }
 
 async function sendMessage() {
@@ -227,13 +268,18 @@ async function sendMessage() {
   });
   input.value = '';
   isLoading.value = true;
+  stoppedByUser = false;
+
+  const controller = new AbortController();
+  activeAbortController = controller;
+
   const assistantMessageId = window.crypto.randomUUID();
   messages.value.push({
     content: '',
     id: assistantMessageId,
     role: 'assistant',
   });
-  await scrollToBottom();
+  await scrollToBottom({ force: true });
 
   try {
     const response = await fetch(`${apiBase}/api/assistant/chat`, {
@@ -247,22 +293,33 @@ async function sendMessage() {
         'content-type': 'application/json',
       },
       method: 'POST',
+      signal: controller.signal,
     });
 
     if (!response.ok) {
-      const body = (await response.json()) as { error?: { message?: string } };
-      throw new Error('error' in body ? body.error?.message : '');
+      let errorDetail = '';
+      try {
+        const body = (await response.json()) as { error?: { message?: string } };
+        errorDetail = body.error?.message ?? '';
+      } catch {
+        errorDetail = '';
+      }
+      throw new Error(errorDetail || `请求失败（状态码 ${response.status}）`);
     }
 
     if (response.headers.get('content-type')?.includes('text/event-stream') && response.body) {
       await readAssistantStream(response, assistantMessageId);
     } else {
+      const shouldFollow = isNearBottom();
       const result = (await response.json()) as AssistantResponse;
       updateMessage(assistantMessageId, (item) => {
         item.content = result.answer;
         item.sources = result.sources;
         item.warnings = result.warnings;
       });
+      if (shouldFollow) {
+        await scrollToBottom({ force: true });
+      }
     }
 
     const finalMessage = messages.value.find((item) => item.id === assistantMessageId);
@@ -273,14 +330,38 @@ async function sendMessage() {
       });
     }
   } catch (error) {
-    updateMessage(assistantMessageId, (item) => {
-      item.content = `暂时无法连接智能助手。${
-        error instanceof Error && error.message ? error.message : '请稍后再试。'
-      }`;
-    });
+    const shouldFollow = isNearBottom();
+    const isAbortError =
+      stoppedByUser || (error instanceof DOMException && error.name === 'AbortError');
+
+    if (isAbortError) {
+      updateMessage(assistantMessageId, (item) => {
+        if (item.content.trim()) {
+          item.content = `${item.content.trimEnd()}\n\n（已停止生成）`;
+        } else {
+          item.content = '已停止生成。';
+        }
+      });
+    } else {
+      const detail = error instanceof Error && error.message ? error.message : '请稍后再试。';
+      updateMessage(assistantMessageId, (item) => {
+        if (item.content.trim()) {
+          item.content = `${item.content.trimEnd()}\n\n> 回答未完整生成：${detail}`;
+        } else {
+          item.content = `暂时无法连接智能助手：${detail}`;
+        }
+      });
+    }
+
+    if (shouldFollow) {
+      await scrollToBottom({ force: true, instant: true });
+    }
   } finally {
+    if (activeAbortController === controller) {
+      activeAbortController = null;
+    }
+    stoppedByUser = false;
     isLoading.value = false;
-    await scrollToBottom();
   }
 }
 
@@ -288,7 +369,7 @@ async function readAssistantStream(response: Response, targetId: string) {
   const reader = response.body?.getReader();
 
   if (!reader) {
-    throw new Error('流式响应为空');
+    throw new Error('流式响应为空。');
   }
 
   const decoder = new TextDecoder();
@@ -308,8 +389,11 @@ async function readAssistantStream(response: Response, targetId: string) {
     while (frameEnd !== -1) {
       const frame = buffer.slice(0, frameEnd);
       buffer = buffer.slice(frameEnd + 2);
+      const shouldFollow = isNearBottom();
       handleAssistantStreamFrame(frame, targetId);
-      await scrollToBottom();
+      if (shouldFollow) {
+        await scrollToBottom({ force: true, instant: true });
+      }
       frameEnd = buffer.indexOf('\n\n');
     }
   }
@@ -353,7 +437,7 @@ function handleAssistantStreamFrame(frame: string, targetId: string) {
   }
 
   if (event === 'error') {
-    throw new Error(payload.message || '智能助手请求失败');
+    throw new Error(payload.message || '智能助手请求失败，请稍后再试。');
   }
 }
 
@@ -446,15 +530,40 @@ function renderAssistantMarkdown(message: UiMessage) {
   return markdown.render(message.content);
 }
 
-async function scrollToBottom() {
+function isNearBottom(threshold = autoScrollBottomThresholdPx): boolean {
+  const el = messagesEl.value;
+
+  if (!el) {
+    return true;
+  }
+
+  return el.scrollHeight - el.scrollTop - el.clientHeight <= threshold;
+}
+
+async function scrollToBottom(options: { force?: boolean; instant?: boolean } = {}) {
   if (!inBrowser) {
     return;
   }
 
+  if (!options.force && !isNearBottom()) {
+    return;
+  }
+
   await nextTick();
-  messagesEl.value?.scrollTo({
+  const el = messagesEl.value;
+
+  if (!el) {
+    return;
+  }
+
+  if (options.instant) {
+    el.scrollTop = el.scrollHeight;
+    return;
+  }
+
+  el.scrollTo({
     behavior: 'smooth',
-    top: messagesEl.value.scrollHeight,
+    top: el.scrollHeight,
   });
 }
 </script>
@@ -530,31 +639,100 @@ async function scrollToBottom() {
             </div>
           </article>
 
-          <div v-if="isLoading" class="scs-assistant__loading">正在检索...</div>
+          <div v-if="isLoading" class="scs-assistant__loading">正在生成回答...</div>
         </div>
 
-        <form class="scs-assistant__form" @submit.prevent="sendMessage">
-          <textarea
-            ref="question"
-            v-model="input"
-            maxlength="500"
-            rows="2"
-            aria-label="输入问题"
-            placeholder="输入问题..."
-            @keydown.enter.exact.prevent="sendMessage"
-          />
-          <button
-            type="submit"
-            aria-label="发送"
-            title="发送"
-            :disabled="isLoading || !input.trim()"
+        <footer class="scs-assistant__footer">
+          <form
+            class="scs-assistant__form"
+            :class="{ 'is-loading': isLoading }"
+            @submit.prevent="sendMessage"
           >
-            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-              <path d="M3 20 21 12 3 4v6l10 2-10 2v6Z" />
-            </svg>
-          </button>
-        </form>
+            <textarea
+              ref="question"
+              v-model="input"
+              maxlength="500"
+              rows="2"
+              aria-label="输入问题"
+              aria-describedby="scs-assistant-privacy-note"
+              placeholder="输入问题..."
+              @compositionend="handleCompositionEnd"
+              @keydown.enter.exact="handleInputEnter"
+            />
+            <button
+              v-if="isLoading"
+              type="button"
+              class="scs-assistant__stop"
+              aria-label="停止生成"
+              title="停止生成"
+              @click="stopGenerating"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <rect x="6.5" y="6.5" width="11" height="11" rx="2" />
+              </svg>
+              <span>停止生成</span>
+            </button>
+            <button v-else type="submit" aria-label="发送" title="发送" :disabled="!input.trim()">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path d="M3 20 21 12 3 4v6l10 2-10 2v6Z" />
+              </svg>
+            </button>
+          </form>
+
+          <p id="scs-assistant-privacy-note" class="scs-assistant__privacy-note">
+            回答由 AI
+            生成，提问内容会发往第三方大模型服务处理，请勿输入学号、身份证号、成绩或资助等个人隐私信息。
+          </p>
+        </footer>
       </section>
     </Transition>
   </div>
 </template>
+
+<style scoped>
+.scs-assistant__footer {
+  background: var(--scs-soft-bg);
+  border-top: 1px solid var(--scs-line);
+  display: grid;
+}
+
+.scs-assistant__footer .scs-assistant__form {
+  border-top: 0;
+  padding-bottom: 8px;
+}
+
+.scs-assistant__form.is-loading {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.scs-assistant__form button.scs-assistant__stop {
+  background: var(--vp-c-bg);
+  border-color: var(--scs-line);
+  color: var(--scs-text);
+  font-size: 12.5px;
+  font-weight: 500;
+  gap: 5px;
+  padding: 0 11px;
+  white-space: nowrap;
+  width: auto;
+}
+
+.scs-assistant__form button.scs-assistant__stop svg {
+  height: 15px;
+  width: 15px;
+}
+
+.scs-assistant__form button.scs-assistant__stop:hover {
+  background: var(--vp-c-brand-soft);
+  border-color: var(--scs-active);
+  color: var(--scs-active);
+}
+
+.scs-assistant__privacy-note {
+  color: var(--scs-muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+  margin: 0;
+  padding: 0 12px 10px;
+}
+</style>

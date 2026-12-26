@@ -8,7 +8,14 @@ export type ChatClientOptions = {
   fetchImpl?: FetchLike;
   maxTokens: number;
   model: string;
+  requestTimeoutMs?: number;
+  streamIdleTimeoutMs?: number;
   temperature?: number;
+};
+
+export type ChatStreamCallOptions = {
+  signal?: AbortSignal;
+  streamIdleTimeoutMs?: number;
 };
 
 export type EmbeddingClientOptions = {
@@ -20,6 +27,12 @@ export type EmbeddingClientOptions = {
   maxRetries?: number;
   model: string;
   timeoutMs?: number;
+};
+
+export type ReadEventStreamOptions = {
+  controller?: AbortController;
+  externalSignal?: AbortSignal;
+  idleTimeoutMs?: number;
 };
 
 type ChatCompletionResponse = {
@@ -43,9 +56,13 @@ type EmbeddingResponse = {
   embedding?: number[];
 };
 
+const defaultStreamIdleTimeoutMs = 30_000;
+
 export function createChatCompletionClient(options: ChatClientOptions) {
   const fetchImpl = options.fetchImpl ?? fetch;
   const temperature = options.temperature ?? 0.2;
+  const defaultIdleTimeout = options.streamIdleTimeoutMs ?? defaultStreamIdleTimeoutMs;
+  const streamRequestTimeoutMs = options.requestTimeoutMs ?? 90_000;
 
   async function complete(messages: ModelMessage[]) {
     const response = await requestWithTimeout(
@@ -75,11 +92,32 @@ export function createChatCompletionClient(options: ChatClientOptions) {
     return data.choices?.[0]?.message?.content ?? '';
   }
 
-  async function completeStream(messages: ModelMessage[], onDelta: (delta: string) => void) {
-    const response = await requestWithTimeout(
-      fetchImpl,
-      options.endpoint,
-      {
+  async function completeStream(
+    messages: ModelMessage[],
+    onDelta: (delta: string) => void,
+    callOptions: ChatStreamCallOptions = {},
+  ) {
+    const externalSignal = callOptions.signal;
+
+    if (externalSignal?.aborted) {
+      throw createAbortError('Chat stream aborted.');
+    }
+
+    const idleTimeoutMs = callOptions.streamIdleTimeoutMs ?? defaultIdleTimeout;
+    const streamController = new AbortController();
+    const onExternalAbort = () => {
+      streamController.abort();
+    };
+    externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+
+    const requestTimer = setTimeout(() => {
+      streamController.abort();
+    }, streamRequestTimeoutMs);
+
+    let response: Response;
+
+    try {
+      response = await fetchImpl(options.endpoint, {
         body: JSON.stringify({
           max_tokens: options.maxTokens,
           messages,
@@ -95,41 +133,55 @@ export function createChatCompletionClient(options: ChatClientOptions) {
           accept: 'text/event-stream',
         },
         method: 'POST',
-      },
-      90_000,
-    );
-
-    if (!response.ok) {
-      throw new Error(`Chat stream request failed with ${response.status}.`);
+        signal: streamController.signal,
+      });
+    } finally {
+      clearTimeout(requestTimer);
     }
 
-    const contentType = response.headers.get('content-type') ?? '';
-
-    if (!contentType.includes('text/event-stream')) {
-      const data = (await response.json()) as ChatCompletionResponse;
-      onDelta(data.choices?.[0]?.message?.content ?? '');
-      return;
-    }
-
-    const reader = response.body?.getReader();
-
-    if (!reader) {
-      throw new Error('Chat stream response did not include a body.');
-    }
-
-    await readEventStream(reader, (frame) => {
-      const delta = readChatStreamDelta(frame);
-
-      if (delta === '[DONE]') {
-        return false;
+    try {
+      if (!response.ok) {
+        throw new Error(`Chat stream request failed with ${response.status}.`);
       }
 
-      if (delta) {
-        onDelta(delta);
+      const contentType = response.headers.get('content-type') ?? '';
+
+      if (!contentType.includes('text/event-stream')) {
+        const data = (await response.json()) as ChatCompletionResponse;
+        onDelta(data.choices?.[0]?.message?.content ?? '');
+        return;
       }
 
-      return true;
-    });
+      const reader = response.body?.getReader();
+
+      if (!reader) {
+        throw new Error('Chat stream response did not include a body.');
+      }
+
+      await readEventStream(
+        reader,
+        (frame) => {
+          const delta = readChatStreamDelta(frame);
+
+          if (delta === '[DONE]') {
+            return false;
+          }
+
+          if (delta) {
+            onDelta(delta);
+          }
+
+          return true;
+        },
+        {
+          controller: streamController,
+          externalSignal,
+          idleTimeoutMs,
+        },
+      );
+    } finally {
+      externalSignal?.removeEventListener('abort', onExternalAbort);
+    }
   }
 
   return {
@@ -243,17 +295,23 @@ export function readChatStreamDelta(frame: string) {
   }
 }
 
-async function readEventStream(
+export async function readEventStream(
   reader: ReadableStreamDefaultReader<Uint8Array>,
   onFrame: (frame: string) => boolean,
+  options: ReadEventStreamOptions = {},
 ) {
   const decoder = new TextDecoder();
+  const idleTimeoutMs = options.idleTimeoutMs ?? defaultStreamIdleTimeoutMs;
   let buffer = '';
 
   while (true) {
-    const { done, value } = await reader.read();
+    const { done, value } = await readChunkWithIdleTimeout(reader, idleTimeoutMs, options);
 
     if (done) {
+      const trailing = buffer.trim();
+      if (trailing) {
+        onFrame(trailing);
+      }
       break;
     }
 
@@ -266,12 +324,74 @@ async function readEventStream(
       buffer = buffer.slice(frameEnd + 2);
 
       if (!onFrame(frame)) {
+        void reader.cancel().catch(() => {});
         return;
       }
 
       frameEnd = buffer.indexOf('\n\n');
     }
   }
+}
+
+async function readChunkWithIdleTimeout(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  idleTimeoutMs: number,
+  options: ReadEventStreamOptions,
+): Promise<ReadableStreamReadResult<Uint8Array>> {
+  const { controller, externalSignal } = options;
+
+  if (externalSignal?.aborted) {
+    controller?.abort();
+    void reader.cancel().catch(() => {});
+    throw createAbortError('Chat stream aborted.');
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
+  let streamGuardError: Error | null = null;
+
+  const guardPromise = new Promise<never>((_resolve, reject) => {
+    if (idleTimeoutMs > 0 && Number.isFinite(idleTimeoutMs)) {
+      timer = setTimeout(() => {
+        const timeoutError = new Error(`Chat stream idle timeout after ${idleTimeoutMs}ms.`);
+        timeoutError.name = 'TimeoutError';
+        streamGuardError = timeoutError;
+        reject(timeoutError);
+        controller?.abort();
+        void reader.cancel().catch(() => {});
+      }, idleTimeoutMs);
+    }
+
+    if (externalSignal) {
+      onAbort = () => {
+        const abortError = createAbortError('Chat stream aborted.');
+        streamGuardError = abortError;
+        reject(abortError);
+        controller?.abort();
+        void reader.cancel().catch(() => {});
+      };
+      externalSignal.addEventListener('abort', onAbort, { once: true });
+    }
+  });
+
+  try {
+    const result = await Promise.race([reader.read(), guardPromise]);
+    if (streamGuardError) {
+      throw streamGuardError;
+    }
+    return result;
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+    if (externalSignal && onAbort) {
+      externalSignal.removeEventListener('abort', onAbort);
+    }
+  }
+}
+
+function createAbortError(message: string) {
+  return new DOMException(message, 'AbortError');
 }
 
 async function requestWithTimeout(

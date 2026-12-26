@@ -15,9 +15,9 @@ export type EventStatus =
   | '时间待确认';
 
 export function eventStatus(event: EventInfo, now: number): EventStatus {
+  if (event.archived || (event.end && now >= Date.parse(event.end))) return '已结束';
   if (event.reviewRequired) return '待核验';
   if (event.scope === 'series') return '查看当届通知';
-  if (event.archived || (event.end && now >= Date.parse(event.end))) return '已结束';
   if (event.ongoing) return '长期开放';
   if (
     event.registrationOpen &&

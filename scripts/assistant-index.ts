@@ -1,8 +1,10 @@
 import crypto from 'node:crypto';
+import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import fg from 'fast-glob';
 import matter from 'gray-matter';
+import { courseMaterials, type CourseMaterials } from '../docs/.vitepress/materials';
 import { type FrontMatter, validateFrontMatter } from './content-schema';
 
 export type AssistantSource = {
@@ -37,16 +39,45 @@ export type EmbeddedAssistantChunk = AssistantChunk & {
 export type AssistantIndex = {
   version: 1;
   createdAt: string;
+  gitCommit?: string;
   embeddingDimensions?: number;
   embeddingModel: string;
   chunkCount: number;
   chunks: EmbeddedAssistantChunk[];
 };
 
+export type ElectiveCourseEntry = {
+  number: number;
+  name: string;
+  code: string;
+  credits: number | string;
+  platform?: string;
+  platformName?: string;
+  school?: string;
+  teacher?: string;
+  description?: string;
+  campus?: string;
+  type?: string;
+  url?: string;
+};
+
+export type ElectiveDataset = {
+  term: string;
+  sourceName?: string;
+  sourceUrl?: string;
+  attachmentName?: string;
+  attachmentUrl?: string;
+  localDownloadPath?: string;
+  dataNotice?: string;
+  courses: ElectiveCourseEntry[];
+};
+
 export type BuildChunksOptions = {
   docsRoot?: string;
   targetChars?: number;
   maxChars?: number;
+  courseMaterialsData?: Record<string, CourseMaterials>;
+  electiveJsonPaths?: string[];
 };
 
 type Section = {
@@ -59,6 +90,31 @@ type Section = {
 const defaultTargetChars = 600;
 const defaultMaxChars = 850;
 const defaultMinTrailingChars = 120;
+const electiveSectionAnchor = '通识教育选修课';
+const excludedMaterialSectionHeadings = new Set(['维护方式', '上传前检查']);
+const defaultElectiveJsonFileNames = [
+  'electives-2025-2026-2.json',
+  'electives-2026-2027-1.json',
+] as const;
+
+const categoryLabels: Record<FrontMatter['category'], string> = {
+  about: '关于本站',
+  campus: '校园生活',
+  career: '升学就业',
+  competitions: '学科竞赛与活动',
+  course: '课程与选课',
+  development: '技术拓展',
+  faq: '常见问题',
+  materials: '课程资料',
+  organization: '学院组织',
+  party: '党团建设',
+  research: '科研实践',
+  services: '办事服务',
+  sponsor: '赞助支持',
+  start: '新生入学',
+  study: '专业学习',
+  teacher: '师资队伍',
+};
 
 const explicitAnchorPattern = /\s*\{#([^}]+)\}\s*$/;
 const controlCharsPattern = /[\u0000-\u001f]/g;
@@ -136,7 +192,7 @@ export function parseAssistantMarkdown(raw: string, file: string, docsRoot = pat
   const frontMatter = validation.data;
   const markdown = cleanAssistantMarkdown(parsed.content);
 
-  if (!markdown) {
+  if (!markdown && frontMatter.status !== 'needs-review') {
     return null;
   }
 
@@ -177,13 +233,62 @@ export async function readAssistantPages(docsRoot = path.resolve('docs')) {
   return pages;
 }
 
+export function buildNeedsReviewDiscoveryChunk(
+  page: AssistantPage,
+  options: Pick<BuildChunksOptions, 'maxChars'> = {},
+): AssistantChunk {
+  const maxChars = Math.max(120, options.maxChars ?? defaultMaxChars);
+  const cleanTitle = cleanInlineMetadataText(page.title);
+  const cleanDescription = cleanInlineMetadataText(page.description);
+  const categoryLabel = categoryLabels[page.category] ?? page.category;
+  const headingPath = [cleanTitle];
+  const lines = [
+    cleanTitle,
+    `页面链接：${page.url}`,
+    `所属栏目：${categoryLabel}（${page.category}）`,
+    `页面简介：${cleanDescription}`,
+    `页面状态：待核验（needs-review）`,
+    `收录说明：该页面已收录于 SCSWiki，但当前状态为“待核验”，暂不索引未核验正文细节；建议访问 ${page.url} 查看页面，并结合主办方、教务处或学院公开正式渠道确认最新报名、时间与规则。`,
+  ];
+  let chunkText = lines.join('\n').trim();
+
+  if (chunkText.length > maxChars) {
+    chunkText = chunkText.slice(0, maxChars).trimEnd();
+  }
+
+  return {
+    id: createChunkId(`${page.url}:discovery:${headingPath.join('/')}:0:${chunkText}`),
+    file: page.file,
+    url: page.url,
+    title: cleanTitle,
+    description: cleanDescription,
+    category: page.category,
+    content_type: page.content_type,
+    status: 'needs-review',
+    sources: page.sources,
+    headingPath,
+    text: chunkText,
+  };
+}
+
 export function buildAssistantChunksForPage(
   page: AssistantPage,
   options: Pick<BuildChunksOptions, 'targetChars' | 'maxChars'> = {},
 ) {
+  if (page.status === 'needs-review') {
+    return [buildNeedsReviewDiscoveryChunk(page, options)];
+  }
+
   const targetChars = options.targetChars ?? defaultTargetChars;
   const maxChars = options.maxChars ?? defaultMaxChars;
-  const sections = splitIntoSections(page.markdown);
+  const isMaterialDetailPage = isCourseMaterialDetailPage(page);
+  const sections = splitIntoSections(page.markdown).filter(
+    (section) =>
+      !(
+        isMaterialDetailPage &&
+        section.headingPath.some((heading) => excludedMaterialSectionHeadings.has(heading))
+      ),
+  );
   const chunks: AssistantChunk[] = [];
 
   sections.forEach((section) => {
@@ -206,11 +311,7 @@ export function buildAssistantChunksForPage(
       }
 
       const chunkText = `${contextTitle}\n${text}`.trim();
-      const id = crypto
-        .createHash('sha1')
-        .update(`${page.url}:${headingPath.join('/')}:${index}:${chunkText}`)
-        .digest('hex')
-        .slice(0, 16);
+      const id = createChunkId(`${page.url}:${headingPath.join('/')}:${index}:${chunkText}`);
 
       chunks.push({
         id,
@@ -232,12 +333,362 @@ export function buildAssistantChunksForPage(
   return chunks;
 }
 
+export function buildCourseMaterialChunks(
+  materialsMap: Record<string, CourseMaterials>,
+  pagesByUrl: ReadonlyMap<string, AssistantPage>,
+  options: Pick<BuildChunksOptions, 'docsRoot' | 'targetChars' | 'maxChars'> = {},
+): AssistantChunk[] {
+  const docsRoot = options.docsRoot ?? path.resolve('docs');
+  const targetChars = options.targetChars ?? defaultTargetChars;
+  const maxChars = options.maxChars ?? defaultMaxChars;
+  const chunks: AssistantChunk[] = [];
+
+  for (const [courseKey, course] of Object.entries(materialsMap)) {
+    const pageUrl = `/materials/${courseKey}`;
+    const matchedPage = pagesByUrl.get(pageUrl);
+    const pageTitle = cleanInlineMetadataText(matchedPage?.title ?? `${course.title}资料`);
+    const pageDescription = cleanInlineMetadataText(
+      matchedPage?.description ?? `${course.title}课程相关学习资料整理`,
+    );
+    const pageFile = matchedPage?.file ?? path.join(docsRoot, 'materials', `${courseKey}.md`);
+    const contentType = matchedPage?.content_type ?? 'experience';
+    const status = matchedPage?.status === 'needs-review' ? 'needs-review' : 'active';
+    const sources = matchedPage?.sources ?? [];
+
+    const nonEmptyCategories = course.categories.filter(
+      (category) => category.resources.length > 0,
+    );
+    const emptyCategories = course.categories.filter((category) => category.resources.length === 0);
+    const emptyCategoriesNote =
+      emptyCategories.length > 0
+        ? `暂未收录分类：${emptyCategories
+            .map(
+              (category) =>
+                `${cleanInlineMetadataText(category.title)}（${cleanInlineMetadataText(
+                  category.description,
+                ).replace(/。$/, '')}）暂未收录`,
+            )
+            .join('；')}。`
+        : '';
+
+    const fullCourseHeadingPath = [pageTitle, '资料清单'];
+    const fullCourseContextTitle = fullCourseHeadingPath.join(' / ');
+    const fullCourseLines: string[] = [
+      `课程名称：${cleanInlineMetadataText(course.title)}（课程资料页：${pageUrl}）`,
+    ];
+
+    for (const category of nonEmptyCategories) {
+      fullCourseLines.push(
+        `分类：${cleanInlineMetadataText(category.title)}（${cleanInlineMetadataText(category.description)}）`,
+      );
+      fullCourseLines.push(...formatMaterialCategoryResourceLines(category));
+    }
+
+    if (emptyCategoriesNote) {
+      fullCourseLines.push(emptyCategoriesNote);
+    }
+
+    const fullCourseCandidate = `${fullCourseContextTitle}\n${fullCourseLines.join('\n')}`.trim();
+
+    if (fullCourseCandidate.length <= maxChars) {
+      chunks.push({
+        id: createChunkId(
+          `${pageUrl}:materials:${fullCourseHeadingPath.join('/')}:0:${fullCourseCandidate}`,
+        ),
+        file: pageFile,
+        url: pageUrl,
+        title: pageTitle,
+        description: pageDescription,
+        category: 'materials',
+        content_type: contentType,
+        status,
+        sources,
+        headingPath: fullCourseHeadingPath,
+        text: fullCourseCandidate,
+      });
+      continue;
+    }
+
+    nonEmptyCategories.forEach((category, categoryIndex) => {
+      const categoryTitle = cleanInlineMetadataText(category.title);
+      const categoryDescription = cleanInlineMetadataText(category.description);
+      const headingPath = [pageTitle, categoryTitle];
+      const contextTitle = headingPath.join(' / ');
+      const headerBlock = [
+        `课程名称：${cleanInlineMetadataText(course.title)}（课程资料页：${pageUrl}）`,
+        `分类：${categoryTitle}（${categoryDescription}）`,
+      ].join('\n');
+      const prefix = `${contextTitle}\n${headerBlock}\n`;
+      const bodyMaxChars = Math.max(120, maxChars - prefix.length);
+      const bodyTargetChars = Math.min(targetChars, bodyMaxChars);
+      const resourceLines = formatMaterialCategoryResourceLines(category);
+
+      if (categoryIndex === 0 && emptyCategoriesNote) {
+        resourceLines.push(emptyCategoriesNote);
+      }
+
+      const bodyText = resourceLines.join('\n');
+
+      splitText(bodyText, bodyTargetChars, bodyMaxChars).forEach((piece, splitIndex) => {
+        if (!hasMeaningfulContent(piece)) {
+          return;
+        }
+
+        const chunkText = `${prefix}${piece}`.trim();
+        const safeText = chunkText.length <= maxChars ? chunkText : chunkText.slice(0, maxChars);
+
+        chunks.push({
+          id: createChunkId(
+            `${pageUrl}:materials:${headingPath.join('/')}:${splitIndex}:${safeText}`,
+          ),
+          file: pageFile,
+          url: pageUrl,
+          title: pageTitle,
+          description: pageDescription,
+          category: 'materials',
+          content_type: contentType,
+          status,
+          sources,
+          headingPath,
+          text: safeText,
+        });
+      });
+    });
+  }
+
+  return chunks;
+}
+
+export async function buildElectiveCourseChunks(
+  jsonPaths: string[],
+  pagesByUrl: ReadonlyMap<string, AssistantPage>,
+  options: Pick<BuildChunksOptions, 'docsRoot' | 'targetChars' | 'maxChars'> = {},
+): Promise<AssistantChunk[]> {
+  const docsRoot = options.docsRoot ?? path.resolve('docs');
+  const targetChars = options.targetChars ?? defaultTargetChars;
+  const maxChars = options.maxChars ?? defaultMaxChars;
+  const pageUrl = '/course/xk';
+  const matchedPage = pagesByUrl.get(pageUrl);
+  const pageTitle = cleanInlineMetadataText(matchedPage?.title ?? '选课制度');
+  const pageDescription = cleanInlineMetadataText(
+    matchedPage?.description ??
+      '根据教务处公开通知整理选课入口、时间安排、注意事项和通识教育选修课开课信息',
+  );
+  const chunks: AssistantChunk[] = [];
+
+  for (const jsonPath of jsonPaths) {
+    if (!existsSync(jsonPath)) {
+      continue;
+    }
+
+    const raw = await fs.readFile(jsonPath, 'utf8');
+    const dataset = JSON.parse(raw) as ElectiveDataset;
+
+    if (!dataset || !Array.isArray(dataset.courses) || dataset.courses.length === 0) {
+      continue;
+    }
+
+    const term = cleanInlineMetadataText(dataset.term);
+    const sources = buildElectiveSources(dataset, matchedPage?.sources ?? []);
+    const headingPath = [pageTitle, '通识教育选修课', `${term}开课清单`];
+    const contextTitle = headingPath.join(' / ');
+    const headerLines = [
+      `学期：${term}｜选课批次：第二批 通识教育课程（通识教育选修课 / 公共选修课）｜页面：${pageUrl}#${electiveSectionAnchor}`,
+    ];
+
+    if (dataset.localDownloadPath?.trim()) {
+      headerLines.push(`原表下载：${dataset.localDownloadPath.trim()}`);
+    }
+
+    const prefix = `${contextTitle}\n${headerLines.join('\n')}\n`;
+    const bodyMaxChars = Math.max(140, maxChars - prefix.length);
+    const bodyTargetChars = Math.min(targetChars, bodyMaxChars);
+    const courseLines: string[] = [];
+
+    if (dataset.dataNotice?.trim()) {
+      courseLines.push(`数据说明：${cleanInlineMetadataText(dataset.dataNotice)}`);
+    }
+
+    for (const course of dataset.courses) {
+      courseLines.push(formatElectiveCourseLine(course));
+    }
+
+    splitText(courseLines.join('\n'), bodyTargetChars, bodyMaxChars).forEach(
+      (piece, splitIndex) => {
+        if (!hasMeaningfulContent(piece)) {
+          return;
+        }
+
+        const chunkText = `${prefix}${piece}`.trim();
+        const safeText = chunkText.length <= maxChars ? chunkText : chunkText.slice(0, maxChars);
+
+        chunks.push({
+          id: createChunkId(
+            `${pageUrl}:electives:${term}:${headingPath.join('/')}:${splitIndex}:${safeText}`,
+          ),
+          file: matchedPage?.file ?? path.join(docsRoot, 'course', 'xk.md'),
+          url: pageUrl,
+          anchor: electiveSectionAnchor,
+          title: pageTitle,
+          description: pageDescription,
+          category: 'course',
+          content_type: matchedPage?.content_type ?? 'official-source',
+          status: 'active',
+          sources,
+          headingPath,
+          text: safeText,
+        });
+      },
+    );
+  }
+
+  return chunks;
+}
+
 export async function buildAssistantChunks(options: BuildChunksOptions = {}) {
   const docsRoot = options.docsRoot ?? path.resolve('docs');
   const pages = await readAssistantPages(docsRoot);
-  return pages
-    .filter((page) => page.status === 'active')
+  const pagesByUrl = new Map(pages.map((page) => [page.url, page]));
+
+  const pageChunks = pages
+    .filter((page) => page.status === 'active' || page.status === 'needs-review')
     .flatMap((page) => buildAssistantChunksForPage(page, options));
+
+  const shouldIncludeCourseMaterials =
+    options.courseMaterialsData !== undefined ||
+    existsSync(path.join(docsRoot, '.vitepress', 'materials.ts'));
+  const materialChunks = shouldIncludeCourseMaterials
+    ? buildCourseMaterialChunks(options.courseMaterialsData ?? courseMaterials, pagesByUrl, {
+        docsRoot,
+        maxChars: options.maxChars,
+        targetChars: options.targetChars,
+      })
+    : [];
+
+  const electivePaths =
+    options.electiveJsonPaths ??
+    defaultElectiveJsonFileNames
+      .map((name) => path.join(docsRoot, '.vitepress', 'data', name))
+      .filter((candidate) => existsSync(candidate));
+  const electiveChunks =
+    electivePaths.length > 0
+      ? await buildElectiveCourseChunks(electivePaths, pagesByUrl, {
+          docsRoot,
+          maxChars: options.maxChars,
+          targetChars: options.targetChars,
+        })
+      : [];
+
+  return [...pageChunks, ...materialChunks, ...electiveChunks];
+}
+
+function isCourseMaterialDetailPage(page: Pick<AssistantPage, 'category' | 'url'>) {
+  return (
+    page.category === 'materials' &&
+    page.url.startsWith('/materials/') &&
+    page.url !== '/materials/'
+  );
+}
+
+function formatMaterialCategoryResourceLines(
+  category: CourseMaterials['categories'][number],
+): string[] {
+  const lines: string[] = [];
+
+  for (const resource of category.resources) {
+    const resourceTitle = cleanInlineMetadataText(resource.title);
+    const resourceDesc = cleanInlineMetadataText(resource.description);
+    const resourceStatus = cleanInlineMetadataText(resource.status);
+    const showDescription =
+      Boolean(resourceDesc) &&
+      resourceDesc !== resourceTitle &&
+      resourceDesc !== `${resourceTitle}。`;
+    const descSuffix = showDescription ? `；说明：${resourceDesc}` : '';
+    const fileParts = resource.files.map((file) => {
+      const fileTitle = cleanInlineMetadataText(file.title);
+      const format = cleanInlineMetadataText(file.format);
+      const role = file.role ? cleanInlineMetadataText(file.role) : '';
+      const meta = [format ? `格式：${format}` : '', role ? `角色：${role}` : '']
+        .filter(Boolean)
+        .join('，');
+      return `[${fileTitle}](${file.href.trim()})${meta ? `（${meta}）` : ''}`;
+    });
+
+    lines.push(
+      `- 资料组：${resourceTitle}（${resourceStatus}）${descSuffix}；文件：${fileParts.join('、')}`,
+    );
+  }
+
+  return lines;
+}
+
+function formatElectiveCourseLine(course: ElectiveCourseEntry) {
+  const name = cleanInlineMetadataText(course.name);
+  const code = cleanInlineMetadataText(String(course.code ?? ''));
+  const credits = cleanInlineMetadataText(String(course.credits ?? ''));
+  const type = course.type ? cleanInlineMetadataText(course.type) : '';
+  const campus = course.campus ? cleanInlineMetadataText(course.campus) : '';
+  const teacher = course.teacher ? cleanInlineMetadataText(course.teacher) : '';
+  const school = course.school ? cleanInlineMetadataText(course.school) : '';
+  const platform = course.platform ? cleanInlineMetadataText(course.platform) : '';
+  const platformName =
+    course.platformName && cleanInlineMetadataText(course.platformName) !== name
+      ? cleanInlineMetadataText(course.platformName)
+      : '';
+
+  const details = [
+    code ? `代码：${code}` : '',
+    credits ? `${credits}学分` : '',
+    [type, campus && campus !== `${type}课程` ? campus : ''].filter(Boolean).join('/'),
+    teacher ? `教师：${teacher}` : '',
+    school ? `开课学校：${school}` : '',
+    platform ? `平台：${platform}` : '',
+    platformName ? `平台课程名：${platformName}` : '',
+  ].filter(Boolean);
+
+  return `- 《${name}》（${details.join('，')}）`;
+}
+
+function buildElectiveSources(
+  dataset: ElectiveDataset,
+  fallbackSources: AssistantSource[],
+): AssistantSource[] {
+  const sources: AssistantSource[] = [];
+  const seen = new Set<string>();
+
+  const addSource = (name?: string, url?: string) => {
+    const trimmedName = name?.trim() ?? '';
+    const trimmedUrl = url?.trim() ?? '';
+
+    if (!trimmedName || !/^https?:\/\//i.test(trimmedUrl) || seen.has(trimmedUrl)) {
+      return;
+    }
+
+    seen.add(trimmedUrl);
+    sources.push({ name: trimmedName, url: trimmedUrl });
+  };
+
+  addSource(dataset.sourceName, dataset.sourceUrl);
+  addSource(dataset.attachmentName, dataset.attachmentUrl);
+
+  for (const source of fallbackSources) {
+    addSource(source.name, source.url);
+  }
+
+  return sources;
+}
+
+function cleanInlineMetadataText(value: string) {
+  return value
+    .replace(htmlWrapperTagPattern, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(controlCharsPattern, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function createChunkId(seed: string) {
+  return crypto.createHash('sha1').update(seed).digest('hex').slice(0, 16);
 }
 
 function splitCodeFenceSegments(markdown: string) {

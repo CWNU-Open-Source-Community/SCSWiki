@@ -27,13 +27,19 @@ const at = (date: string) => Date.parse(`${date}T00:00:00+08:00`);
 const filters = { query: '', kind: '', status: '', beginner: false, archive: false };
 
 describe('活动状态与筛选', () => {
-  it('待核验活动不会因历史时间而显示报名中或进行中', () => {
+  it('待核验活动在结束前保持待核验，但到达结束时间或手动归档后显示已结束', () => {
     const pending = { ...fixture, reviewRequired: true };
-    for (const date of ['2026-09-01', '2026-09-15', '2026-09-20']) {
+    for (const date of ['2026-09-01', '2026-09-15']) {
       expect(eventStatus(pending, at(date))).toBe('待核验');
       expect(filterEvents([pending], { ...filters, status: '报名中' }, at(date))).toHaveLength(0);
       expect(filterEvents([pending], { ...filters, status: '待核验' }, at(date))).toHaveLength(1);
     }
+    expect(eventStatus(pending, at('2026-09-20'))).toBe('已结束');
+    expect(filterEvents([pending], filters, at('2026-09-20'))).toHaveLength(0);
+    expect(filterEvents([pending], { ...filters, archive: true }, at('2026-09-20'))).toHaveLength(
+      1,
+    );
+    expect(eventStatus({ ...pending, archived: true }, at('2026-09-01'))).toBe('已结束');
   });
   it('常设入口不推测当前报名状态，且不可混入具体届次时间', () => {
     const series = {
@@ -107,25 +113,40 @@ describe('活动状态与筛选', () => {
       1,
     );
   });
-  it('拒绝没有截止时间的开放报名及倒序日期', () => {
+  it('拒绝没有截止时间的开放报名、倒序日期及非 HTTPS 官方网站链接', () => {
     expect(eventSchema.safeParse({ ...fixture, registrationClose: undefined }).success).toBe(false);
     expect(eventSchema.safeParse({ ...fixture, end: fixture.start }).success).toBe(false);
+    expect(eventSchema.safeParse({ ...fixture, officialUrl: 'https://icpc.global/' }).success).toBe(
+      true,
+    );
+    expect(eventSchema.safeParse({ ...fixture, officialUrl: 'http://icpc.global/' }).success).toBe(
+      false,
+    );
+    expect(eventSchema.safeParse({ ...fixture, officialUrl: '/events/icpc' }).success).toBe(false);
+    expect(eventSchema.safeParse({ ...fixture, officialUrl: 'javascript:alert(1)' }).success).toBe(
+      false,
+    );
   });
-  it('所有实际活动使用有效字段，无外部跳转时保持待核验及导航一致', () => {
+  it('所有实际活动使用有效字段，正文不含裸外链，已收录官网的活动均使用 HTTPS 且导航一致', () => {
     const root = path.resolve('docs/events');
-    const entries = fs
+    const parsedFiles = fs
       .readdirSync(root)
       .filter((file) => file.endsWith('.md'))
-      .map((file) => matter.read(path.join(root, file)).data)
-      .filter((data) => data.event);
+      .map((file) => ({ file, parsed: matter.read(path.join(root, file)) }));
+    const entries = parsedFiles.map(({ parsed }) => parsed.data).filter((data) => data.event);
     expect(new Set(entries.map((entry) => entry.title)).size).toBe(entries.length);
     const navigation = eventSidebar().flatMap((group) => group.items ?? []);
+    let officialUrlCount = 0;
     for (const entry of entries) {
       const event = eventSchema.parse(entry.event);
       expect(event.aliases?.length).toBeGreaterThan(0);
       expect(event.topic).toBeTruthy();
       expect(event.overview).toBeDefined();
       expect(event.artwork).toBeDefined();
+      if (event.officialUrl) {
+        expect(event.officialUrl).toMatch(/^https:\/\//);
+        officialUrlCount += 1;
+      }
       if (event.artwork?.src) {
         const asset = fs.readFileSync(path.resolve('docs/public', `.${event.artwork.src}`));
         expect(asset.subarray(0, 4).toString()).toBe('RIFF');
@@ -140,8 +161,9 @@ describe('活动状态与筛选', () => {
       expect(event.reviewRequired).toBe(true);
       expect(entry.event).not.toHaveProperty('official');
     }
-    for (const file of fs.readdirSync(root).filter((file) => file.endsWith('.md'))) {
-      expect(fs.readFileSync(path.join(root, file), 'utf8')).not.toMatch(/\bhttps?:\/\/|\bwww\./i);
+    expect(officialUrlCount).toBe(9);
+    for (const { file, parsed } of parsedFiles) {
+      expect(parsed.content, file).not.toMatch(/\bhttps?:\/\/|\bwww\./i);
     }
   });
   it('正式图像需有站内资源，不能使用越界路径', () => {

@@ -29,6 +29,7 @@ event:
   order: 12
   checked: '2026-09-12'
   reviewRequired: true
+  officialUrl: https://icpc.global/
   overview:
     format: 三人团队协作解题
     focus: 算法、数据结构与限时决策
@@ -108,7 +109,7 @@ ICPC 官方英文全称为 International Collegiate Programming Contest。其赛
 
 ## 参考资料名称
 
-以下列出介绍所参考的公开资料名称，便于检索核对；历史资料已标明适用范围。本站暂未提供外部跳转，具体规则仍需向主办方确认。
+以下列出介绍所参考的公开资料名称，便于检索核对；历史资料已标明适用范围。上方“官方网站”入口指向主办方公开主页，具体规则仍需向主办方确认。
 
 - ICPC Regional Rules（2026/27）
 - ICPC North America 区域赛规则说明

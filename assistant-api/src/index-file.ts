@@ -3,14 +3,16 @@ import { toRuntimeChunks, type IndexedChunk, type RuntimeChunk } from './rag';
 export type AssistantIndexFile = {
   version: 1;
   createdAt: string;
+  gitCommit?: string;
   embeddingDimensions?: number;
   embeddingModel: string;
   chunkCount: number;
   chunks: IndexedChunk[];
 };
 
-export type AssistantIndexInfo = Omit<AssistantIndexFile, 'chunks'> & {
+export type AssistantIndexInfo = Omit<AssistantIndexFile, 'chunks' | 'gitCommit'> & {
   embeddingDimensions: number | null;
+  gitCommit: string | null;
 };
 
 export type AssistantIndexError = {
@@ -32,14 +34,19 @@ export function prepareAssistantIndex(
   info: AssistantIndexInfo;
 } {
   const chunks = toRuntimeChunks(
-    index.chunks.filter((chunk) => chunk.status === 'active').map(normalizeIndexedChunk),
+    index.chunks
+      .filter((chunk) => chunk.status === 'active' || chunk.status === 'needs-review')
+      .map(normalizeIndexedChunk),
   );
   const actualDimensions = inferEmbeddingDimensions(index, chunks);
+  const gitCommit =
+    typeof index.gitCommit === 'string' && index.gitCommit.trim() ? index.gitCommit.trim() : null;
   const info: AssistantIndexInfo = {
     chunkCount: index.chunkCount,
     createdAt: index.createdAt,
     embeddingDimensions: actualDimensions,
     embeddingModel: index.embeddingModel,
+    gitCommit,
     version: index.version,
   };
   const dimensions = new Set(chunks.map((chunk) => chunk.embedding.length));
@@ -49,7 +56,7 @@ export function prepareAssistantIndex(
       chunks: [],
       error: {
         code: 'index_version_unsupported',
-        message: `Assistant index version ${index.version} is not supported.`,
+        message: `智能助手索引版本（v${index.version}）不受支持，请重新生成索引。`,
       },
       info,
     };
@@ -61,8 +68,8 @@ export function prepareAssistantIndex(
       error: {
         code: 'index_embedding_model_mismatch',
         message:
-          `Assistant index was built with ${index.embeddingModel}, ` +
-          `but the API expects ${expectations.expectedEmbeddingModel}. Run pnpm assistant:index again.`,
+          `智能助手索引由模型 ${index.embeddingModel} 构建，` +
+          `但当前服务配置为 ${expectations.expectedEmbeddingModel}，请重新运行 pnpm assistant:index。`,
       },
       info,
     };
@@ -73,7 +80,7 @@ export function prepareAssistantIndex(
       chunks: [],
       error: {
         code: 'index_embedding_dimensions_inconsistent',
-        message: 'Assistant index contains embeddings with inconsistent dimensions.',
+        message: '智能助手索引包含维度不一致的向量数据，请重新生成索引。',
       },
       info,
     };
@@ -85,8 +92,8 @@ export function prepareAssistantIndex(
       error: {
         code: 'index_embedding_dimensions_mismatch',
         message:
-          `Assistant index uses ${actualDimensions}-dimensional embeddings, ` +
-          `but the API expects ${expectations.expectedEmbeddingDimensions}. Run pnpm assistant:index again.`,
+          `智能助手索引向量为 ${actualDimensions} 维，` +
+          `但当前服务配置为 ${expectations.expectedEmbeddingDimensions} 维，请重新运行 pnpm assistant:index。`,
       },
       info,
     };

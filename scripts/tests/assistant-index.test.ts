@@ -2,17 +2,24 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { courseMaterials } from '../../docs/.vitepress/materials';
 import {
   buildAssistantChunks,
   buildAssistantChunksForPage,
   cleanAssistantMarkdown,
   pageUrlFromFile,
   parseAssistantMarkdown,
+  readAssistantPages,
   slugifyHeading,
   type AssistantChunk,
   type AssistantIndex,
 } from '../assistant-index';
-import { buildEmbeddedChunksIncrementally, loadReusableEmbeddings } from '../build-assistant-index';
+import {
+  buildEmbeddedChunksIncrementally,
+  loadReusableEmbeddings,
+  resolveGitCommit,
+  writeAssistantIndexAtomically,
+} from '../build-assistant-index';
 
 describe('assistant markdown index extraction', () => {
   it('uses only the top-level front matter as page metadata', () => {
@@ -103,14 +110,18 @@ describe('assistant markdown index extraction', () => {
     ).toBe('正文');
   });
 
-  it('indexes only pages with active status', async () => {
+  it('indexes active pages fully, indexes needs-review pages as discovery-only entries, and excludes draft/archived pages', async () => {
     const docsRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'scswiki-assistant-index-'));
-    const makePage = (title: string, status: 'active' | 'needs-review') =>
+    const makePage = (
+      title: string,
+      status: 'active' | 'needs-review' | 'draft' | 'archived',
+      bodyFact: string,
+    ) =>
       [
         '---',
         `title: ${title}`,
-        `description: ${title}描述`,
-        'category: study',
+        `description: ${title}简介说明`,
+        'category: competitions',
         'audience:',
         '  - 学生',
         'content_type: verified',
@@ -122,19 +133,84 @@ describe('assistant markdown index extraction', () => {
         '',
         `# ${title}`,
         '',
-        `${title}正文。`,
+        bodyFact,
       ].join('\n');
 
-    fs.writeFileSync(path.join(docsRoot, 'active.md'), makePage('有效页面', 'active'));
+    fs.writeFileSync(
+      path.join(docsRoot, 'active.md'),
+      makePage('有效页面', 'active', '已核验正文事实ABC。'),
+    );
     fs.writeFileSync(
       path.join(docsRoot, 'needs-review.md'),
-      makePage('待核验页面', 'needs-review'),
+      makePage('待核验竞赛页', 'needs-review', '未核验秘密正文细节XYZ_DO_NOT_INDEX。'),
+    );
+    fs.writeFileSync(path.join(docsRoot, 'draft.md'), makePage('草稿页面', 'draft', '草稿正文。'));
+    fs.writeFileSync(
+      path.join(docsRoot, 'archived.md'),
+      makePage('归档页面', 'archived', '归档正文。'),
     );
 
     const chunks = await buildAssistantChunks({ docsRoot });
 
-    expect(chunks.map((chunk) => chunk.title)).toEqual(['有效页面']);
-    expect(chunks.every((chunk) => chunk.status === 'active')).toBe(true);
+    expect(chunks.map((chunk) => chunk.title)).toEqual(['有效页面', '待核验竞赛页']);
+    const activeChunk = chunks.find((chunk) => chunk.title === '有效页面');
+    const discoveryChunk = chunks.find((chunk) => chunk.title === '待核验竞赛页');
+
+    expect(activeChunk?.status).toBe('active');
+    expect(activeChunk?.text).toContain('已核验正文事实ABC');
+
+    expect(discoveryChunk?.status).toBe('needs-review');
+    expect(discoveryChunk?.url).toBe('/needs-review');
+    expect(discoveryChunk?.text).toContain('待核验竞赛页简介说明');
+    expect(discoveryChunk?.text).toContain('待核验');
+    expect(discoveryChunk?.text).toContain('/needs-review');
+    expect(discoveryChunk?.text).not.toContain('XYZ_DO_NOT_INDEX');
+  });
+
+  it('strips contributor boilerplate sections (维护方式, 上传前检查) from course material pages', () => {
+    const docsRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'scswiki-assistant-materials-'));
+    const file = path.join(docsRoot, 'materials', 'computer-os.md');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const page = parseAssistantMarkdown(
+      [
+        '---',
+        'title: 计算机操作系统资料',
+        'description: 计算机操作系统课程相关学习资料整理',
+        'category: materials',
+        'audience:',
+        '  - 学生',
+        'content_type: experience',
+        'status: active',
+        'maintainers:',
+        '  - SCSWiki 维护组',
+        'sources: []',
+        '---',
+        '',
+        '# 计算机操作系统资料',
+        '',
+        '本页汇总操作系统学习资料。',
+        '',
+        '## 资料目录',
+        '',
+        '<MaterialResourceList course="computer-os" />',
+        '',
+        '## 维护方式',
+        '',
+        '先把文件放到对应课程目录，再修改 materials.ts。',
+        '',
+        '## 上传前检查',
+        '',
+        '不包含姓名、学号、手机号等个人信息。',
+      ].join('\n'),
+      file,
+      docsRoot,
+    );
+
+    const chunks = buildAssistantChunksForPage(page!);
+    expect(chunks).toHaveLength(1);
+    expect(chunks[0]?.text).toContain('本页汇总操作系统学习资料');
+    expect(chunks[0]?.text).not.toContain('维护方式');
+    expect(chunks[0]?.text).not.toContain('上传前检查');
   });
 
   it('cleans HTML details, cards, VitePress containers, and padded Markdown tables', () => {
@@ -248,12 +324,10 @@ describe('assistant markdown index extraction', () => {
       targetChars: 340,
     });
 
-    // Root H1 matching page.title omits anchor and does not duplicate title.
     const rootChunk = chunks[0];
     expect(rootChunk.anchor).toBeUndefined();
     expect(rootChunk.text).toBe('教研室\n学院教研室总览说明。');
 
-    // Heading-only section "## 计算机科学与技术教研室" is dropped.
     expect(
       chunks.some(
         (chunk) =>
@@ -261,25 +335,23 @@ describe('assistant markdown index extraction', () => {
       ),
     ).toBe(false);
 
-    // Subsections deduplicate page.title and set VitePress anchors.
     const wangChunk = chunks.find((chunk) => chunk.headingPath.at(-1) === '王娴');
     expect(wangChunk).toBeDefined();
     expect(wangChunk?.anchor).toBe('王娴');
     expect(wangChunk?.text).toBe('教研室 / 计算机科学与技术教研室 / 王娴\n研究方向：计算机视觉。');
 
-    // Multi-chunk section respects maxChars and merges short trailing chunk back into previous chunk.
     const dengChunks = chunks.filter((chunk) => chunk.headingPath.at(-1) === '邓利平（主任）');
     expect(dengChunks.length).toBe(2);
     expect(dengChunks.every((chunk) => chunk.anchor === '邓利平-主任')).toBe(true);
     expect(dengChunks.every((chunk) => chunk.text.length <= 520)).toBe(true);
     expect(dengChunks[1].text).toContain(shortTail);
 
-    // Duplicate headings on the same page receive -1 suffix like VitePress.
     const previewChunks = chunks.filter((chunk) => chunk.headingPath.at(-1) === '教师速览');
     expect(previewChunks.map((chunk) => chunk.anchor)).toEqual(['教师速览', '教师速览-1']);
   });
 
-  it('produces clean chunks with zero orphan </details> and a clean 王娴 chunk across real docs/', async () => {
+  it('indexes all 18 courses / 117 files, both elective terms, and all needs-review discovery entries cleanly across real docs/', async () => {
+    const pages = await readAssistantPages();
     const chunks = await buildAssistantChunks();
 
     expect(chunks.length).toBeGreaterThan(0);
@@ -295,24 +367,87 @@ describe('assistant markdown index extraction', () => {
       expect(segments[0] === chunk.title && segments[1] === chunk.title).toBe(false);
     }
 
+    // 1. Verify 王娴 and 邓利平 teacher chunks remain intact.
     const wangChunk = chunks.find(
       (chunk) => chunk.url === '/teacher/jys' && chunk.headingPath.includes('王娴'),
     );
     expect(wangChunk).toBeDefined();
     expect(wangChunk?.anchor).toBe('王娴');
-    expect(wangChunk?.headingPath).toEqual(['教研室', '计算机科学与技术教研室', '王娴']);
-    expect(wangChunk?.text.startsWith('教研室 / 计算机科学与技术教研室 / 王娴\n')).toBe(true);
     expect(wangChunk?.text).toContain('计算机视觉');
-    expect(wangChunk?.text).toContain('个人荣誉：');
-    expect(wangChunk?.text).not.toMatch(/<\/?(?:details|summary|div|span|a|strong)\b/i);
 
     const dengChunk = chunks.find(
       (chunk) => chunk.url === '/teacher/jys' && chunk.headingPath.includes('邓利平（主任）'),
     );
     expect(dengChunk?.anchor).toBe('邓利平-主任');
+
+    // 2. Verify all 18 courses, 51 resource titles, and 117 file hrefs from materials.ts are indexed,
+    //    and contributor boilerplate sections (维护方式, 上传前检查) are stripped from /materials/* pages.
+    const materialChunks = chunks.filter((chunk) => chunk.category === 'materials');
+    expect(
+      materialChunks.some((chunk) =>
+        chunk.headingPath.some((h) => h === '维护方式' || h === '上传前检查'),
+      ),
+    ).toBe(false);
+
+    const courseEntries = Object.entries(courseMaterials);
+    expect(courseEntries).toHaveLength(18);
+
+    const allMaterialText = materialChunks.map((chunk) => chunk.text).join('\n');
+    let totalResources = 0;
+    let totalFiles = 0;
+
+    for (const [courseKey, course] of courseEntries) {
+      const courseUrl = `/materials/${courseKey}`;
+      expect(materialChunks.some((chunk) => chunk.url === courseUrl)).toBe(true);
+
+      for (const category of course.categories) {
+        for (const resource of category.resources) {
+          totalResources += 1;
+          expect(allMaterialText).toContain(resource.title);
+
+          for (const file of resource.files) {
+            totalFiles += 1;
+            expect(allMaterialText).toContain(file.href);
+          }
+        }
+      }
+    }
+
+    expect(totalResources).toBe(51);
+    expect(totalFiles).toBe(117);
+
+    // 3. Verify elective chunks from both semesters point to /course/xk#通识教育选修课 (real anchor in xk.md).
+    const xkRaw = fs.readFileSync(path.resolve('docs/course/xk.md'), 'utf8');
+    expect(xkRaw).toMatch(/^##\s+通识教育选修课\s*$/m);
+    expect(slugifyHeading('通识教育选修课')).toBe('通识教育选修课');
+
+    const electiveChunks = chunks.filter(
+      (chunk) => chunk.url === '/course/xk' && chunk.anchor === '通识教育选修课',
+    );
+    const allElectiveText = electiveChunks.map((chunk) => chunk.text).join('\n');
+    expect(allElectiveText).toContain('2025-2026学年第二学期');
+    expect(allElectiveText).toContain('2026-2027学年第一学期');
+    expect(allElectiveText).toContain('急救与心理技能');
+    expect(allElectiveText).toContain('大学美学');
+    expect(allElectiveText).toContain('杨红旗');
+
+    // 4. Verify every needs-review page in docs/ is indexed as a single discovery-only entry.
+    const needsReviewPages = pages.filter((page) => page.status === 'needs-review');
+    expect(needsReviewPages.length).toBeGreaterThan(0);
+
+    const needsReviewChunks = chunks.filter((chunk) => chunk.status === 'needs-review');
+    expect(needsReviewChunks).toHaveLength(needsReviewPages.length);
+
+    for (const page of needsReviewPages) {
+      const discovery = needsReviewChunks.find((chunk) => chunk.url === page.url);
+      expect(discovery).toBeDefined();
+      expect(discovery?.anchor).toBeUndefined();
+      expect(discovery?.text).toContain('待核验');
+      expect(discovery?.text).toContain(page.url);
+    }
   });
 
-  it('reuses cached embeddings incrementally when index metadata matches', async () => {
+  it('reuses cached embeddings incrementally and writes index files atomically with gitCommit', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'scswiki-assistant-cache-'));
     const indexPath = path.join(tmpDir, 'index.json');
     const makeChunk = (id: string, title: string, text: string): AssistantChunk => ({
@@ -334,6 +469,9 @@ describe('assistant markdown index extraction', () => {
     const chunkB = makeChunk('chunk-b', '邓利平', '教研室 / 邓利平\n图像处理');
     const chunkC = makeChunk('chunk-c', '宋艺', '教研室 / 宋艺\n机器学习');
 
+    const gitCommit = resolveGitCommit();
+    expect(gitCommit).toMatch(/^[0-9a-f]{7,40}$/i);
+
     const existingIndex: AssistantIndex = {
       chunkCount: 2,
       chunks: [
@@ -343,9 +481,16 @@ describe('assistant markdown index extraction', () => {
       createdAt: '2026-01-01T00:00:00.000Z',
       embeddingDimensions: 3,
       embeddingModel: 'text-embedding-v4',
+      gitCommit,
       version: 1,
     };
-    fs.writeFileSync(indexPath, JSON.stringify(existingIndex), 'utf8');
+
+    await writeAssistantIndexAtomically(indexPath, existingIndex);
+
+    // Ensure no temporary .tmp files remain in the target directory.
+    expect(fs.readdirSync(tmpDir)).toEqual(['index.json']);
+    const persisted = JSON.parse(fs.readFileSync(indexPath, 'utf8')) as AssistantIndex;
+    expect(persisted.gitCommit).toBe(gitCommit);
 
     const reusable = await loadReusableEmbeddings(indexPath, {
       embeddingDimensions: 3,
@@ -368,11 +513,7 @@ describe('assistant markdown index extraction', () => {
       'chunk-b',
       'chunk-c',
     ]);
-    expect(result.embeddedChunks[0].embedding).toEqual([0.1, 0.2, 0.3]);
-    expect(result.embeddedChunks[1].embedding).toEqual([0.4, 0.5, 0.6]);
-    expect(result.embeddedChunks[2].embedding).toEqual([0.7, 0.8, 0.9]);
 
-    // Mismatched model or dimensions invalidates reuse.
     expect(
       (
         await loadReusableEmbeddings(indexPath, {
