@@ -1,5 +1,9 @@
 api.scswiki.com {
   encode zstd gzip
+  request_body {
+    max_size 1MB
+  }
+  # Access logs are disabled to keep signed query strings private.
 
   reverse_proxy 127.0.0.1:8787 {
     flush_interval -1

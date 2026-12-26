@@ -6,9 +6,13 @@ ENV_FILE="${SCS_ASSISTANT_ENV_FILE:-/etc/scswiki-assistant.env}"
 REPO_ROOT="${SCS_ASSISTANT_REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 SKIP_INDEX=0
 SKIP_INSTALL=0
+SKIP_MIGRATE=0
 
 for arg in "$@"; do
   case "$arg" in
+    --skip-migrate)
+      SKIP_MIGRATE=1
+      ;;
     --skip-index)
       SKIP_INDEX=1
       ;;
@@ -17,11 +21,12 @@ for arg in "$@"; do
       ;;
     -h|--help)
       cat <<'EOF'
-Usage: bash deploy/update-assistant.sh [--skip-index] [--skip-install]
+Usage: bash deploy/update-assistant.sh [--skip-index] [--skip-install] [--skip-migrate]
 
 Run this after git pull on the cloud server.
 
 Options:
+  --skip-migrate  Use an already migrated database.
   --skip-index    Do not rebuild the DashScope embedding index.
   --skip-install  Do not run pnpm install --frozen-lockfile.
 
@@ -92,6 +97,11 @@ else
   log "Skipping dependency install"
 fi
 
+if [[ "$SKIP_MIGRATE" -eq 0 ]]; then
+  log "Applying database migrations"
+  pnpm exec tsx assistant-api/src/cli/migrate.ts
+fi
+
 if [[ "$SKIP_INDEX" -eq 0 ]]; then
   log "Rebuilding assistant index with ${SCS_ASSISTANT_EMBEDDING_MODEL:-text-embedding-v4}"
   pnpm assistant:index
@@ -101,6 +111,11 @@ fi
 
 log "Starting or reloading PM2 app: $APP_NAME"
 pm2 startOrReload ecosystem.config.cjs --update-env
+pm2 jlist | node -e '
+  const apps = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+  const workers = apps.filter(app => app.name === "scswiki-worker");
+  if (workers.length !== 1 || workers[0].pm2_env.status !== "online") process.exit(1);
+' || fail "scswiki-worker is not online."
 pm2 save
 
 HOST="${SCS_ASSISTANT_HOST:-127.0.0.1}"
