@@ -34,6 +34,14 @@ const files = computed(() => articleFiles(props.path));
     </ol>
     <div class="article-trail-links">
       <a
+        :href="
+          withBase(
+            '/contribute/fix?path=/' + path.replace(/\.md$/, '').replace(/(^|\/)index$/, '$1'),
+          )
+        "
+        >站内快速纠错<ReaderIcon name="next"
+      /></a>
+      <a
         href="https://github.com/CWNU-Open-Source-Community/SCSWiki/issues/new?template=content-error.yml"
         target="_blank"
         rel="noopener noreferrer"

@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, shallowRef } from 'vue';
 import { useData } from 'vitepress';
 import type MiniSearch from 'minisearch';
+import { resolveQuickCode } from '@scswiki/shared/quick-codes';
 import { searchCatalog, type Entry } from './catalog';
 import { shortcuts } from '../../site-map';
 import MaterialPreview from '../components/MaterialPreview.vue';
@@ -40,6 +41,7 @@ const entries = computed<Entry[]>(() => {
   const term = query.value.trim();
   if (!term) return shortcuts;
   const matches = searchCatalog(term);
+  if (matches[0]?.isQuickCode || resolveQuickCode(term)) return matches;
   const seen = new Set(matches.map((item) => item.href));
   for (const hit of index.value?.search(term) ?? []) {
     // VitePress includes the site base in search IDs. HomeRow applies it for all links.

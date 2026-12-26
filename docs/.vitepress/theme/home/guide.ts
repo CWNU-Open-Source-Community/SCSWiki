@@ -208,6 +208,8 @@ export const guides: Record<string, Guide> = {
     },
     heading: '社区与支持',
     links: [
+      page('/contribute/'),
+      page('/leaderboard/'),
       entry(
         '项目仓库',
         'https://github.com/CWNU-Open-Source-Community/SCSWiki',

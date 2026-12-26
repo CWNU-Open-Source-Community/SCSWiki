@@ -94,7 +94,7 @@ const otherPapers = computed(() =>
     ),
 );
 function fileInfo(file: MaterialFile, status?: string) {
-  const size = formatFileSize(materialSizes?.[file.href]);
+  const size = formatFileSize(file.size ?? materialSizes?.[file.href]);
   const role =
     file.role && file.role !== '文档' && !file.title.includes(file.role) ? file.role : '';
   return [file.format, size, role, status].filter(Boolean).join(' · ');
@@ -144,6 +144,12 @@ async function showPaper(group: MaterialCategory, file: MaterialFile) {
           >
             {{ group.title }}
           </button>
+        </div>
+        <div v-if="props.course" class="library-upload-bar">
+          <a class="library-upload" :href="withBase('/contribute/material?course=' + props.course)">
+            <ReaderIcon name="upload" />
+            <span>上传资料</span>
+          </a>
         </div>
         <label v-if="files.length >= 8" class="library-filter">
           <ReaderIcon name="search" />
@@ -256,7 +262,17 @@ async function showPaper(group: MaterialCategory, file: MaterialFile) {
         </button>
       </nav>
     </div>
-    <p v-else>暂无资料。</p>
+    <div v-else class="material-empty-state">
+      <p>暂无资料。</p>
+      <a
+        v-if="props.course"
+        class="library-upload"
+        :href="withBase('/contribute/material?course=' + props.course)"
+      >
+        <ReaderIcon name="upload" />
+        <span>上传资料</span>
+      </a>
+    </div>
   </section>
 </template>
 <style scoped>
@@ -309,6 +325,52 @@ async function showPaper(group: MaterialCategory, file: MaterialFile) {
 }
 .material-shelf .library-filter {
   margin-bottom: 18px;
+}
+.library-upload-bar {
+  display: flex;
+  justify-content: flex-end;
+  margin: -4px 0 14px;
+}
+.material-shelf > .library-upload-bar:first-child {
+  margin-top: 0;
+}
+.material-empty-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+}
+.material-empty-state p {
+  margin: 0;
+  color: var(--inside-muted);
+}
+.material-library .library-upload {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--inside-line);
+  background: var(--inside-paper);
+  color: var(--inside-accent);
+  font-size: 14px;
+  font-weight: 560;
+  text-decoration: none;
+  transition:
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease;
+}
+.material-library .library-upload:hover {
+  background: var(--inside-soft);
+  border-color: color-mix(in srgb, var(--inside-accent) 36%, var(--inside-line));
+  color: var(--inside-deep);
+}
+.material-library .library-upload svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
 }
 .material-shelf .resource-empty {
   color: var(--inside-muted);

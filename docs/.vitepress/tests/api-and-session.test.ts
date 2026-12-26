@@ -1,0 +1,399 @@
+// @vitest-environment happy-dom
+import { flushPromises, mount } from '@vue/test-utils';
+import { nextTick } from 'vue';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+
+vi.mock('vitepress', () => ({
+  useData: () => ({
+    site: { value: { base: '/' } },
+    frontmatter: { value: {} },
+    page: { value: { relativePath: 'index.md' } },
+    isDark: { value: false },
+    localeIndex: { value: 'root' },
+    hash: { value: '' },
+  }),
+  useRouter: () => ({
+    go: vi.fn(),
+  }),
+  withBase: (path: string) => path,
+}));
+
+vi.mock('../theme/api/base', () => ({
+  apiBase: 'https://api.scswiki.local',
+  apiEnabled: true,
+  apiMock: false,
+  apiAvailable: true,
+  withSiteBase: (path: string) => path,
+}));
+
+import {
+  ApiError,
+  createApiClient,
+  parseRetryAfter,
+  type ApiClientSessionAdapter,
+} from '../theme/api/client';
+import {
+  getApiSessionAdapter,
+  resetSessionStateForTest,
+  sanitizeReturnTo,
+  SESSION_HINT_KEY,
+  setAuthenticatedSession,
+  useSession,
+} from '../theme/app/composables/useSession';
+import AsyncButton from '../theme/app/ui/AsyncButton.vue';
+import AccountMenu from '../theme/components/AccountMenu.vue';
+import {
+  mockAnonymousSession,
+  mockStudentSession,
+  mockStudentUser,
+} from '../theme/mock/fixtures/auth';
+
+function jsonResponse(body: unknown, status = 200, headers?: Record<string, string>): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'content-type': 'application/json',
+      ...headers,
+    },
+  });
+}
+
+describe('api client, session state, AsyncButton countdown & AccountMenu', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    resetSessionStateForTest();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  describe('sanitizeReturnTo', () => {
+    it('preserves valid internal paths including query and hash', () => {
+      expect(sanitizeReturnTo('/start/faq?x=1#top')).toBe('/start/faq?x=1#top');
+      expect(sanitizeReturnTo('/contribute/material?course=computer-os')).toBe(
+        '/contribute/material?course=computer-os',
+      );
+      expect(sanitizeReturnTo('/')).toBe('/');
+      const exact500 = `/${'a'.repeat(499)}`;
+      expect(sanitizeReturnTo(exact500)).toBe(exact500);
+    });
+
+    it('falls back to /account/ for protocol-relative, external, backslash, control/whitespace, empty, or >500 char inputs', () => {
+      const unsafeInputs: Array<string | null | undefined> = [
+        '//evil.com',
+        '/\\evil.com',
+        'https://evil.com',
+        '/\t/evil.com',
+        '/\n/evil.com',
+        '/\r/evil.com',
+        '/ /evil.com',
+        '/\u0000/evil.com',
+        '/\u007f/evil.com',
+        'javascript:alert(1)',
+        'account/identities',
+        '',
+        `/${'a'.repeat(500)}`,
+        null,
+        undefined,
+      ];
+
+      for (const candidate of unsafeInputs) {
+        expect(sanitizeReturnTo(candidate), String(candidate)).toBe('/account/');
+      }
+    });
+  });
+
+  describe('createApiClient CSRF single retry', () => {
+    it('refreshes CSRF token once on 403 csrf_failed and succeeds with the refreshed X-CSRF-Token', async () => {
+      let currentToken = 'csrf-stale-token';
+      const refresh = vi.fn(async () => {
+        currentToken = 'csrf-fresh-token';
+      });
+      const sessionAdapter: ApiClientSessionAdapter = {
+        getStatus: () => 'authenticated',
+        getCsrfToken: () => currentToken,
+        ensure: vi.fn(async () => {}),
+        refresh,
+        markAnonymous: vi.fn(),
+      };
+
+      const seenHeaders: Array<Record<string, string>> = [];
+      const fetchImpl = vi.fn<typeof fetch>(async (_input, init) => {
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        seenHeaders.push({ ...headers });
+        if (seenHeaders.length === 1) {
+          return jsonResponse(
+            { error: { code: 'csrf_failed', message: 'CSRF token invalid' } },
+            403,
+          );
+        }
+        return jsonResponse({ ok: true }, 200);
+      });
+
+      const client = createApiClient({
+        base: 'https://api.scswiki.local',
+        enabled: true,
+        mock: false,
+        fetchImpl,
+        session: sessionAdapter,
+      });
+
+      const result = await client.request('/api/v1/submissions', {
+        method: 'POST',
+        body: { creditMode: 'public', payload: { type: 'quick_fix' } },
+        schema: z.object({ ok: z.literal(true) }),
+      });
+
+      expect(result).toEqual({ ok: true });
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+      expect(seenHeaders[0]?.['x-csrf-token']).toBe('csrf-stale-token');
+      expect(seenHeaders[1]?.['x-csrf-token']).toBe('csrf-fresh-token');
+      expect(seenHeaders[0]?.['idempotency-key']).toBeTruthy();
+      expect(seenHeaders[1]?.['idempotency-key']).toBe(seenHeaders[0]?.['idempotency-key']);
+    });
+
+    it('throws ApiError (kind: csrf) immediately if the second attempt also returns 403 csrf_failed without looping', async () => {
+      let currentToken = 'csrf-token-1';
+      const refresh = vi.fn(async () => {
+        currentToken = 'csrf-token-2';
+      });
+      const sessionAdapter: ApiClientSessionAdapter = {
+        getStatus: () => 'authenticated',
+        getCsrfToken: () => currentToken,
+        ensure: vi.fn(async () => {}),
+        refresh,
+        markAnonymous: vi.fn(),
+      };
+
+      const fetchImpl = vi.fn<typeof fetch>(async () =>
+        jsonResponse(
+          {
+            error: {
+              code: 'csrf_failed',
+              message: 'CSRF token still invalid',
+              requestId: 'req-csrf-2',
+            },
+          },
+          403,
+        ),
+      );
+
+      const client = createApiClient({
+        base: 'https://api.scswiki.local',
+        enabled: true,
+        mock: false,
+        fetchImpl,
+        session: sessionAdapter,
+      });
+
+      let caught: unknown;
+      try {
+        await client.request('/api/v1/submissions', {
+          method: 'POST',
+          body: { test: true },
+          schema: z.object({ ok: z.boolean() }),
+        });
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+      expect(caught).toBeInstanceOf(ApiError);
+      expect(caught).toMatchObject({
+        kind: 'csrf',
+        status: 403,
+        code: 'csrf_failed',
+        requestId: 'req-csrf-2',
+      });
+    });
+  });
+
+  describe('401 unauthenticated expiration behavior', () => {
+    it('calls markAnonymous(), clears scs:session-hint, throws unauthenticated, and triggers zero redirect', async () => {
+      window.history.replaceState({}, '', '/contribute/material?course=computer-os');
+      const initialHref = window.location.href;
+
+      setAuthenticatedSession({
+        csrfToken: mockStudentSession.csrfToken,
+        user: mockStudentUser,
+      });
+      const session = useSession();
+      expect(session.status.value).toBe('authenticated');
+      expect(window.localStorage.getItem(SESSION_HINT_KEY)).toBe('1');
+
+      const fetchImpl = vi.fn<typeof fetch>(async () =>
+        jsonResponse({ error: { code: 'unauthenticated', message: 'Session expired' } }, 401),
+      );
+
+      const client = createApiClient({
+        base: 'https://api.scswiki.local',
+        enabled: true,
+        mock: false,
+        fetchImpl,
+        session: getApiSessionAdapter(),
+      });
+
+      let caught: unknown;
+      try {
+        await client.request('/api/v1/submissions', {
+          method: 'POST',
+          body: { creditMode: 'public', payload: { type: 'quick_fix' } },
+          schema: z.object({ id: z.string() }),
+        });
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(caught).toBeInstanceOf(ApiError);
+      expect(caught).toMatchObject({
+        kind: 'unauthenticated',
+        status: 401,
+        code: 'unauthenticated',
+      });
+      expect(session.status.value).toBe('anonymous');
+      expect(session.user.value).toBeNull();
+      expect(session.csrfToken.value).toBeNull();
+      expect(window.localStorage.getItem(SESSION_HINT_KEY)).toBeNull();
+      expect(window.location.href).toBe(initialHref);
+    });
+  });
+
+  describe('Retry-After parsing & AsyncButton countdown', () => {
+    it('parses integer seconds and HTTP-date Retry-After headers into accurate retryAfterSeconds', async () => {
+      const fixedNow = Date.UTC(2026, 9, 18, 12, 0, 0);
+      const httpDateFuture = new Date(fixedNow + 27_000).toUTCString();
+      const httpDatePast = new Date(fixedNow - 5_000).toUTCString();
+
+      expect(parseRetryAfter('12', fixedNow)).toBe(12);
+      expect(parseRetryAfter('  0 ', fixedNow)).toBe(0);
+      expect(parseRetryAfter(httpDateFuture, fixedNow)).toBe(27);
+      expect(parseRetryAfter(httpDatePast, fixedNow)).toBe(0);
+      expect(parseRetryAfter('invalid-header', fixedNow)).toBeUndefined();
+      expect(parseRetryAfter(null, fixedNow)).toBeUndefined();
+
+      let callIndex = 0;
+      const client = createApiClient({
+        base: 'https://api.scswiki.local',
+        enabled: true,
+        mock: false,
+        now: () => fixedNow,
+        session: {
+          getStatus: () => 'anonymous',
+          getCsrfToken: () => null,
+          ensure: async () => {},
+          refresh: async () => {},
+          markAnonymous: () => {},
+        },
+        fetchImpl: vi.fn<typeof fetch>(async () => {
+          callIndex += 1;
+          const retryHeader = callIndex === 1 ? '12' : httpDateFuture;
+          return jsonResponse(
+            { error: { code: 'rate_limited', message: 'Too many requests' } },
+            429,
+            { 'retry-after': retryHeader },
+          );
+        }),
+      });
+
+      await expect(
+        client.request('/api/v1/auth/email/request', {
+          method: 'POST',
+          body: { purpose: 'login', email: 'linzhixing@stu.cwnu.edu.cn' },
+          schema: z.unknown(),
+        }),
+      ).rejects.toMatchObject({
+        kind: 'rate_limited',
+        status: 429,
+        retryAfterSeconds: 12,
+      });
+
+      await expect(
+        client.request('/api/v1/auth/email/request', {
+          method: 'POST',
+          body: { purpose: 'login', email: 'linzhixing@stu.cwnu.edu.cn' },
+          schema: z.unknown(),
+        }),
+      ).rejects.toMatchObject({
+        kind: 'rate_limited',
+        status: 429,
+        retryAfterSeconds: 27,
+      });
+    });
+
+    it('renders AsyncButton.vue cooldown countdown (3s -> 2s -> 1s -> normal) and lifts disabled', async () => {
+      vi.useFakeTimers();
+
+      const wrapper = mount(AsyncButton, {
+        props: { cooldown: 3 },
+        slots: { default: '提交后台审核' },
+      });
+
+      const button = wrapper.get('button');
+      expect(button.text()).toBe('请 3 秒后再试');
+      expect((button.element as HTMLButtonElement).disabled).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      await nextTick();
+      expect(button.text()).toBe('请 2 秒后再试');
+      expect((button.element as HTMLButtonElement).disabled).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      await nextTick();
+      expect(button.text()).toBe('请 1 秒后再试');
+      expect((button.element as HTMLButtonElement).disabled).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      await nextTick();
+      expect(button.text()).toBe('提交后台审核');
+      expect((button.element as HTMLButtonElement).disabled).toBe(false);
+
+      wrapper.unmount();
+    });
+  });
+
+  describe('AccountMenu.vue zero redundant requests', () => {
+    it('makes zero fetch calls when localStorage scs:session-hint is absent', async () => {
+      const fetchMock = vi.fn<typeof fetch>(async () => jsonResponse(mockAnonymousSession, 200));
+      vi.stubGlobal('fetch', fetchMock);
+
+      expect(window.localStorage.getItem(SESSION_HINT_KEY)).toBeNull();
+
+      const wrapper = mount(AccountMenu);
+      await flushPromises();
+      await nextTick();
+
+      expect(fetchMock).toHaveBeenCalledTimes(0);
+      expect(wrapper.find('.scs-account-login').text()).toBe('登录');
+
+      wrapper.unmount();
+    });
+
+    it('triggers exactly one /api/v1/auth/session request when localStorage scs:session-hint is "1"', async () => {
+      const fetchMock = vi.fn<typeof fetch>(async () => jsonResponse(mockStudentSession, 200));
+      vi.stubGlobal('fetch', fetchMock);
+
+      window.localStorage.setItem(SESSION_HINT_KEY, '1');
+
+      const wrapper = mount(AccountMenu);
+      await vi.waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+      });
+      await flushPromises();
+      await nextTick();
+
+      const [requestedUrl] = fetchMock.mock.calls[0]!;
+      expect(String(requestedUrl)).toBe('https://api.scswiki.local/api/v1/auth/session');
+      expect(wrapper.text()).toContain('林知行');
+      expect(wrapper.text()).toContain('185 贡献值');
+
+      wrapper.unmount();
+    });
+  });
+});

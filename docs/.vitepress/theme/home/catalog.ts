@@ -1,7 +1,8 @@
+import { resolveQuickCode } from '@scswiki/shared/quick-codes';
 import { courseMaterials, type CourseMaterials } from '../../materials';
 import { aboutSection, sectionHref, siteSections, type SiteLink } from '../../site-map';
 
-export type Entry = SiteLink & { note?: string; format?: string };
+export type Entry = SiteLink & { note?: string; format?: string; isQuickCode?: boolean };
 
 const aliases: Record<string, string[]> = {
   'advanced-math': ['高数'],
@@ -100,6 +101,22 @@ function matches(entry: Entry, query: string) {
 
 // Match course abbreviations independently of the file name, e.g. 计网题库.
 export function searchCatalog(input: string): Entry[] {
+  const quick = resolveQuickCode(input);
+  if (quick) {
+    const prefixLabel = quick.code.startsWith('M-')
+      ? '资料口令'
+      : quick.code.startsWith('E-')
+        ? '活动口令'
+        : '站内口令';
+    return [
+      {
+        title: quick.title,
+        href: quick.path,
+        note: `${prefixLabel} #${quick.code}`,
+        isQuickCode: true,
+      },
+    ];
+  }
   const query = normalize(input);
   if (!query) return [];
   const hits: Entry[] = guides.filter((entry) => matches(entry, query));

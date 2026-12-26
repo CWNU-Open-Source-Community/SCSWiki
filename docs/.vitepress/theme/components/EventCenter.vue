@@ -190,7 +190,7 @@ async function loadMore(event: MouseEvent) {
             :key="event.url"
             class="event-card"
           >
-            <a :href="withBase(event.url)" :aria-labelledby="'event-title-' + index">
+            <a :href="withBase(event.url)">
               <EventArtwork :event="event" :eager="index < 4" />
               <div class="event-card-body">
                 <div class="event-card-meta">
@@ -250,12 +250,37 @@ async function loadMore(event: MouseEvent) {
             <GuideIcon :icon="link.icon" />{{ link.title }}<ReaderIcon name="next" />
           </a>
         </nav>
-        <a class="events-button" :href="withBase('/events/contribute')">
-          <ReaderIcon name="plus" />推荐活动或补充经验
+        <a class="events-button" :href="withBase('/contribute/event')">
+          <ReaderIcon name="plus" />提交活动
         </a>
+        <a class="events-contribute-note" :href="withBase('/events/contribute')"
+          >活动收录说明<ReaderIcon name="next"
+        /></a>
       </aside>
     </div>
   </main>
 </template>
 
 <style src="../events.css"></style>
+<style scoped>
+.events-contribute-note {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 4px;
+  color: var(--inside-muted);
+  font-size: 0.84375rem;
+  font-weight: 500;
+}
+.events-contribute-note:hover {
+  color: var(--inside-accent);
+}
+.events-contribute-note :deep(svg) {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+</style>

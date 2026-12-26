@@ -1,7 +1,43 @@
 import type { DefaultTheme } from 'vitepress';
+import communityPagesData from './data/community-pages.json';
 import { eventSidebar } from './event-sidebar';
 
-export const sidebar: DefaultTheme.Sidebar = {
+export type CommunityPageEntry = {
+  submissionId: string;
+  section: string;
+  path: string;
+  title: string;
+};
+
+export type CommunityPagesFile = {
+  version: number;
+  pages: CommunityPageEntry[];
+};
+
+export function mergeCommunityPagesIntoSidebar(
+  base: Record<string, DefaultTheme.SidebarItem[]>,
+  file: CommunityPagesFile,
+): DefaultTheme.Sidebar {
+  const result: Record<string, DefaultTheme.SidebarItem[]> = Object.fromEntries(
+    Object.entries(base).map(([key, groups]) => [key, [...groups]]),
+  );
+  const bySection = new Map<string, DefaultTheme.SidebarItem[]>();
+  for (const entry of file.pages) {
+    const key = `/${entry.section.replace(/^\/+|\/+$/g, '')}/`;
+    if (!Object.hasOwn(result, key)) continue;
+    const list = bySection.get(key) ?? [];
+    list.push({ text: entry.title, link: entry.path });
+    bySection.set(key, list);
+  }
+  for (const [key, items] of bySection) {
+    if (items.length > 0) {
+      result[key].push({ text: '同学投稿', items });
+    }
+  }
+  return result;
+}
+
+const baseSidebar: Record<string, DefaultTheme.SidebarItem[]> = {
   '/events/': eventSidebar(),
   '/start/': [
     {
@@ -196,6 +232,7 @@ export const sidebar: DefaultTheme.Sidebar = {
       text: '常见问题',
       items: [
         { text: '总览', link: '/faq/' },
+        { text: '同学问答', link: '/faq/community' },
         { text: '内容纠错说明', link: '/faq/content-correction' },
       ],
     },
@@ -219,3 +256,8 @@ export const sidebar: DefaultTheme.Sidebar = {
     },
   ],
 };
+
+export const sidebar: DefaultTheme.Sidebar = mergeCommunityPagesIntoSidebar(
+  baseSidebar,
+  communityPagesData,
+);

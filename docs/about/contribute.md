@@ -21,15 +21,26 @@ sources:
 
 # 如何贡献
 
-你可以通过 Issue 提交内容错误、过期反馈或新内容建议，也可以通过 Pull Request（PR）直接完善页面。第一次使用 Git 时，建议先阅读 [Git 入门](/development/git-basics)。
+你现在可以直接通过站内[参与共建](/contribute/)免 Git 提交资料、活动、页面修订、问答指南或快速纠错；也可以继续通过 GitHub Issue 反馈问题，或通过 Pull Request（PR）直接完善仓库源码。第一次使用 Git 时，建议先阅读 [Git 入门](/development/git-basics)。
 
 :::: tip 选择合适的方式
 
-- 只想报告问题、暂时不方便修改：提交 Issue，写清页面地址、问题和可核验来源。
-- 已经准备好修改：Fork 仓库，在独立分支完成改动并创建 PR。
+- **免 Git 站内投稿（推荐首选）**：前往[参与共建](/contribute/)，在浏览器内直接完成[上传课程资料](/contribute/material)、[提交活动](/contribute/event)、[改进页面](/contribute/revise)、[补充问答或指南](/contribute/faq)或[快速纠错](/contribute/fix)，经维护组审核通过后自动同步至公开仓库。
+- 只想在 GitHub 报告问题、暂时不方便修改：提交 Issue，写清页面地址、问题和可核验来源。
+- 已经准备好本地修改代码或批量维护文档：按下方教程 Fork 仓库，在独立分支完成改动并创建 PR。
 - 涉及学校政策、费用、时间或个人信息：先确认公开来源和时效，不确定时宁可标记待核验。
 
 ::::
+
+## 零、通过站内表单直接投稿与修订
+
+如果你不想安装本地开发环境或配置 Git，可以直接打开[参与共建](/contribute/)：
+
+1. 根据内容类型选择对应表单：[快速纠错](/contribute/fix)、[改进页面](/contribute/revise)、[上传课程资料](/contribute/material)、[提交活动](/contribute/event)或[补充问答或指南](/contribute/faq)。
+2. 填写内容并附上可公开核验的来源说明；未提交前草稿会自动保存在本机浏览器。
+3. 选择公开署名或匿名发布，提交后可在[我的贡献](/account/contributions)跟踪审核与同步进度。
+
+若希望直接编辑仓库源码、调整组件或提交跨页面改动，请继续阅读下方的 GitHub Fork 与 Pull Request 完整流程。
 
 ## 一、登录 GitHub 并创建 Fork
 

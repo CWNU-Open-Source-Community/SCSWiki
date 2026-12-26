@@ -1,0 +1,1521 @@
+import {
+  payloadSchemaByType,
+  pagePathOf,
+  targetKeyOf,
+  titleOf,
+  type SubmissionPayload,
+  type SubmissionType,
+} from '@scswiki/shared/contracts/submissions';
+import type { Attachment } from '@scswiki/shared/contracts/attachments';
+import type { AdminSubmissionDetail, GitSyncJob, QueueItem } from '@scswiki/shared/contracts/admin';
+import type {
+  SubmissionDetail,
+  SubmissionListItem,
+} from '@scswiki/shared/contracts/submission-endpoints';
+import type { Identity, SessionResponse, SessionUser } from '@scswiki/shared/contracts/auth';
+import { allowedReasons, pointTiers } from '@scswiki/shared/points';
+import { ROUTES } from '@scswiki/shared/routes';
+import { ApiError, type ApiClient, type RequestOptions } from '../api/client';
+import {
+  mockAdminSession,
+  mockAdminUser,
+  mockAnonymousSession,
+  mockAuthProviders,
+  mockCreateGitClaimResponse,
+  mockEmailRequestResponse,
+  mockGitAuthorsResponse,
+  mockGitClaimsResponse,
+  mockIdentitiesList,
+  mockMergeResponse,
+  mockReviewerSession,
+  mockReviewerUser,
+  mockSessionsResponse,
+  mockStudentSession,
+  mockStudentUser,
+} from './fixtures/auth';
+import {
+  mockAdminSubmissionDetailsById,
+  mockAttachmentDownloadResponse,
+  mockGitSyncDetailResponse,
+  mockGitSyncJobs,
+  mockQueueItems,
+} from './fixtures/admin';
+import {
+  mockAllTimeLeaderboardResponse,
+  mockEmptyLeaderboardResponse,
+  mockSemesterLeaderboardResponse,
+} from './fixtures/leaderboard';
+import {
+  mockBindCodeResponse,
+  mockContributionsResponse,
+  mockNotificationsResponse,
+  mockOwnProfileResponse,
+  mockPageContributorsResponse,
+  mockPublicProfilesByHandle,
+  mockQqBindingsResponse,
+} from './fixtures/profile';
+import { mockSubmissionsDetailList } from './fixtures/submissions';
+
+export const MOCK_MARKER = 'SCS_MOCK_SERVER';
+
+export type MockRole = 'student' | 'reviewer' | 'admin' | 'anonymous';
+export type MockScenario = 'normal' | 'empty' | 'error' | 'offline' | '401' | '429' | 'slow';
+
+const MOCK_ROLE_KEY = 'scs:mock-role';
+const MOCK_AUTH_SESSION_KEY = 'scs:mock-auth';
+const DEFAULT_LATENCY_MS = 120;
+const SLOW_LATENCY_MS = 1_800;
+
+function cloneDeep<T>(input: T): T {
+  return JSON.parse(JSON.stringify(input)) as T;
+}
+
+function makeUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  const hex = () =>
+    Math.floor(Math.random() * 0x10000)
+      .toString(16)
+      .padStart(4, '0');
+  return `${hex()}${hex()}-${hex()}-4${hex().slice(1)}-8${hex().slice(1)}-${hex()}${hex()}${hex()}`;
+}
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+let overrideScenario: MockScenario | null = null;
+
+export function setMockScenarioForTest(scenario: MockScenario | null): void {
+  overrideScenario = scenario;
+}
+
+function readActiveScenario(): MockScenario {
+  if (overrideScenario) return overrideScenario;
+  if (typeof window === 'undefined') return 'normal';
+  const raw = new URLSearchParams(window.location.search).get('mock')?.trim() ?? '';
+  if (
+    raw === 'empty' ||
+    raw === 'error' ||
+    raw === 'offline' ||
+    raw === '401' ||
+    raw === '429' ||
+    raw === 'slow'
+  ) {
+    return raw;
+  }
+  return 'normal';
+}
+
+type MockStore = {
+  fallbackRole: MockRole;
+  lastOtpPurpose: 'login' | 'link_email' | 'step_up';
+  lastOtpEmail: string;
+  usersByRole: Record<'student' | 'reviewer' | 'admin', SessionUser>;
+  ownBio: string | null;
+  isProfilePublic: boolean;
+  isOnLeaderboard: boolean;
+  identities: Identity[];
+  sessions: typeof mockSessionsResponse.items;
+  gitClaims: typeof mockGitClaimsResponse.items;
+  gitCandidates: typeof mockGitClaimsResponse.candidates;
+  qqBindings: typeof mockQqBindingsResponse.items;
+  notifications: typeof mockNotificationsResponse.items;
+  submissions: Map<string, SubmissionDetail>;
+  attachments: Map<string, Attachment>;
+  adminDetails: Map<string, AdminSubmissionDetail>;
+  queue: QueueItem[];
+  gitSyncJobs: GitSyncJob[];
+};
+
+function createInitialStore(): MockStore {
+  const submissions = new Map<string, SubmissionDetail>();
+  const attachments = new Map<string, Attachment>();
+  for (const sub of cloneDeep(mockSubmissionsDetailList)) {
+    submissions.set(sub.id, sub);
+    for (const att of sub.attachments) {
+      attachments.set(att.id, cloneDeep(att));
+    }
+  }
+
+  const adminDetails = new Map<string, AdminSubmissionDetail>();
+  for (const [id, detail] of Object.entries(cloneDeep(mockAdminSubmissionDetailsById))) {
+    adminDetails.set(id, detail);
+  }
+
+  return {
+    fallbackRole: 'student',
+    lastOtpPurpose: 'login',
+    lastOtpEmail: 'linzhixing@stu.cwnu.edu.cn',
+    usersByRole: {
+      student: cloneDeep(mockStudentUser),
+      reviewer: cloneDeep(mockReviewerUser),
+      admin: cloneDeep(mockAdminUser),
+    },
+    ownBio: mockOwnProfileResponse.user.bio,
+    isProfilePublic: mockOwnProfileResponse.user.isProfilePublic,
+    isOnLeaderboard: mockOwnProfileResponse.user.isOnLeaderboard,
+    identities: cloneDeep(mockIdentitiesList),
+    sessions: cloneDeep(mockSessionsResponse.items),
+    gitClaims: cloneDeep(mockGitClaimsResponse.items),
+    gitCandidates: cloneDeep(mockGitClaimsResponse.candidates),
+    qqBindings: cloneDeep(mockQqBindingsResponse.items),
+    notifications: cloneDeep(mockNotificationsResponse.items),
+    submissions,
+    attachments,
+    adminDetails,
+    queue: cloneDeep(mockQueueItems),
+    gitSyncJobs: cloneDeep(mockGitSyncJobs),
+  };
+}
+
+let store: MockStore = createInitialStore();
+
+export function resetMockServerState(): void {
+  store = createInitialStore();
+  overrideScenario = null;
+}
+
+function isValidRole(val: string | null): val is MockRole {
+  return val === 'student' || val === 'reviewer' || val === 'admin' || val === 'anonymous';
+}
+
+function readCurrentRole(): MockRole {
+  if (typeof window !== 'undefined') {
+    try {
+      const explicitRole = window.localStorage.getItem(MOCK_ROLE_KEY);
+      if (isValidRole(explicitRole)) {
+        return explicitRole;
+      }
+    } catch {
+      // Ignore blocked localStorage.
+    }
+    try {
+      const sessionRole = window.sessionStorage.getItem(MOCK_AUTH_SESSION_KEY);
+      if (isValidRole(sessionRole)) {
+        return sessionRole;
+      }
+    } catch {
+      // Ignore blocked sessionStorage.
+    }
+  }
+  return store.fallbackRole;
+}
+
+function persistAuthRole(role: MockRole): void {
+  store.fallbackRole = role;
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(MOCK_AUTH_SESSION_KEY, role);
+  } catch {
+    // Ignore blocked sessionStorage.
+  }
+  try {
+    const existingLocal = window.localStorage.getItem(MOCK_ROLE_KEY);
+    if (existingLocal !== null) {
+      window.localStorage.setItem(MOCK_ROLE_KEY, role);
+    }
+  } catch {
+    // Ignore blocked localStorage.
+  }
+}
+
+function inferRoleFromEmail(email: string): 'student' | 'reviewer' | 'admin' {
+  const lower = email.toLowerCase();
+  if (lower.includes('admin') || lower.includes('chensiyuan')) return 'admin';
+  if (
+    lower.includes('reviewer') ||
+    lower.includes('zhoumingyuan') ||
+    lower.includes('maintainer')
+  ) {
+    return 'reviewer';
+  }
+  return 'student';
+}
+
+function currentSessionResponse(): SessionResponse {
+  const role = readCurrentRole();
+  if (role === 'anonymous') {
+    return cloneDeep(mockAnonymousSession);
+  }
+  if (role === 'admin') {
+    return {
+      ...cloneDeep(mockAdminSession),
+      user: cloneDeep(store.usersByRole.admin),
+    };
+  }
+  if (role === 'reviewer') {
+    return {
+      ...cloneDeep(mockReviewerSession),
+      user: cloneDeep(store.usersByRole.reviewer),
+    };
+  }
+  return {
+    ...cloneDeep(mockStudentSession),
+    user: cloneDeep(store.usersByRole.student),
+  };
+}
+
+function requireAuthenticatedUser(): SessionUser {
+  const session = currentSessionResponse();
+  if (!session.authenticated) {
+    throw new ApiError({
+      kind: 'unauthenticated',
+      status: 401,
+      code: 'unauthenticated',
+    });
+  }
+  return session.user;
+}
+
+function requireReviewerUser(): SessionUser {
+  const user = requireAuthenticatedUser();
+  if (user.role !== 'reviewer' && user.role !== 'admin') {
+    throw new ApiError({
+      kind: 'forbidden',
+      status: 403,
+      code: 'forbidden',
+    });
+  }
+  return user;
+}
+
+function toSubmissionListItem(detail: SubmissionDetail): SubmissionListItem {
+  const { payload: _payload, ...rest } = detail;
+  return cloneDeep(rest);
+}
+
+function deriveDraftMeta(payload: Record<string, unknown>): {
+  title: string;
+  targetKey: string | null;
+  pagePath: string | null;
+} {
+  const rawType = payload.type as SubmissionType | undefined;
+  if (rawType && Object.hasOwn(payloadSchemaByType, rawType)) {
+    const parsed = payloadSchemaByType[rawType].safeParse(payload);
+    if (parsed.success) {
+      const validPayload = parsed.data as SubmissionPayload;
+      return {
+        title: titleOf(validPayload),
+        targetKey: targetKeyOf(validPayload),
+        pagePath: pagePathOf(validPayload),
+      };
+    }
+  }
+
+  const candidateTitle =
+    (typeof payload.title === 'string' && payload.title.trim()) ||
+    (typeof payload.summary === 'string' && payload.summary.trim()) ||
+    (typeof payload.question === 'string' && payload.question.trim()) ||
+    (typeof payload.comment === 'string' &&
+      payload.comment.trim() &&
+      `快速纠错：${payload.comment.trim().slice(0, 40)}`) ||
+    '未命名草稿';
+
+  const candidatePath =
+    (typeof payload.pagePath === 'string' && payload.pagePath.trim()) ||
+    (typeof payload.courseKey === 'string' &&
+      payload.courseKey.trim() &&
+      `/materials/${payload.courseKey.trim()}`) ||
+    (typeof payload.slug === 'string' && payload.slug.trim() && `/events/${payload.slug.trim()}`) ||
+    null;
+
+  return {
+    title: candidateTitle.slice(0, 80),
+    targetKey:
+      (typeof payload.courseKey === 'string' && payload.courseKey.trim()) ||
+      (typeof payload.slug === 'string' && payload.slug.trim()) ||
+      candidatePath,
+    pagePath: candidatePath,
+  };
+}
+
+function syncAdminDetailFromSubmission(sub: SubmissionDetail, author: SessionUser): void {
+  const existing = store.adminDetails.get(sub.id);
+  const parsedPayload = payloadSchemaByType[sub.type].safeParse(sub.payload);
+  const reasons = parsedPayload.success
+    ? allowedReasons(parsedPayload.data as SubmissionPayload)
+    : [sub.type];
+
+  const points = reasons.map((reason) => ({
+    reason,
+    min: pointTiers[reason].min,
+    max: pointTiers[reason].max,
+    default: pointTiers[reason].default,
+    mergedIntoLedgerId: null,
+  }));
+
+  const adminAttachments = sub.attachments.map((att) => ({
+    ...cloneDeep(att),
+    scan: {
+      detectedMime: att.fileName.toLowerCase().endsWith('.zip')
+        ? 'application/zip'
+        : 'application/pdf',
+      sha256Verified: true,
+      av: 'clean' as const,
+      entries: att.fileName.toLowerCase().endsWith('.zip') ? 8 : null,
+      inflatedBytes: att.fileName.toLowerCase().endsWith('.zip') ? att.sizeBytes * 2 : null,
+    },
+  }));
+
+  const publicNames: Record<string, string> = { ...(existing?.publicNames ?? {}) };
+  adminAttachments.forEach((att, index) => {
+    if (!publicNames[att.id]) {
+      const courseKey =
+        typeof sub.payload.courseKey === 'string' ? sub.payload.courseKey : 'material';
+      publicNames[att.id] = `${courseKey}-material-${index + 1}`;
+    }
+  });
+
+  const diff: AdminSubmissionDetail['diff'] = existing?.diff
+    ? existing.diff
+    : sub.type === 'page_revision'
+      ? {
+          kind: 'markdown',
+          before: '## 原始章节内容\n\n此处为页面修订前的线上基准段落。',
+          after:
+            typeof sub.payload.proposedBody === 'string'
+              ? sub.payload.proposedBody
+              : '## 修订后章节内容',
+          current: '## 原始章节内容\n\n此处为页面修订前的线上基准段落。',
+          currentSha256:
+            typeof sub.payload.baseSha256 === 'string' &&
+            /^[0-9a-f]{64}$/.test(sub.payload.baseSha256)
+              ? sub.payload.baseSha256
+              : '8f3c21a4b9d0e1f2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8091a',
+        }
+      : sub.type === 'quick_fix'
+        ? {
+            kind: 'quote',
+            before: typeof sub.payload.quote === 'string' ? sub.payload.quote : '原文片段',
+            after:
+              typeof sub.payload.replacement === 'string' ? sub.payload.replacement : '修正后片段',
+            matchCount: 1,
+          }
+        : { kind: 'none' };
+
+  store.adminDetails.set(sub.id, {
+    submission: {
+      ...cloneDeep(sub),
+      attachments: adminAttachments,
+    },
+    author: existing?.author ?? {
+      handle: author.handle,
+      displayName: author.displayName,
+      totalPoints: author.totalPoints,
+      approvedCount: 7,
+    },
+    warnings: existing?.warnings ?? [],
+    resolution: existing?.resolution ?? null,
+    claim: existing?.claim ?? null,
+    diff,
+    previousRevision: existing?.previousRevision ?? null,
+    points,
+    publicNames,
+    history: existing?.history ?? [],
+  });
+}
+
+function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason ?? new DOMException('The operation was aborted.', 'AbortError'));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    function onAbort() {
+      clearTimeout(timer);
+      reject(signal?.reason ?? new DOMException('The operation was aborted.', 'AbortError'));
+    }
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function isLoginBypassEndpoint(path: string): boolean {
+  return (
+    path === ROUTES.authSession ||
+    path === ROUTES.authProviders ||
+    path === ROUTES.authEmailRequest ||
+    path === ROUTES.authEmailVerify ||
+    path === ROUTES.authPasswordLogin ||
+    path === ROUTES.authLinkDecline ||
+    /^\/api\/v1\/auth\/oauth\/[^/]+\/start$/.test(path)
+  );
+}
+
+function isProtectedReadEndpoint(path: string): boolean {
+  return (
+    path.startsWith('/api/v1/me') ||
+    path.startsWith('/api/v1/submissions') ||
+    path.startsWith('/api/v1/attachments') ||
+    path.startsWith('/api/v1/admin') ||
+    path === ROUTES.authIdentities ||
+    path === ROUTES.authSessions ||
+    path === ROUTES.authGitClaims ||
+    path === ROUTES.authGitAuthors
+  );
+}
+
+async function markClientSessionAnonymous(): Promise<void> {
+  try {
+    const mod = await import('../app/composables/useSession');
+    mod.markAnonymous();
+  } catch {
+    // Ignore if session module has not been loaded.
+  }
+}
+
+async function dispatchMockRequest(
+  method: string,
+  path: string,
+  query: Record<string, string | number | undefined>,
+  body: Record<string, unknown>,
+  scenario: MockScenario,
+): Promise<unknown> {
+  const isEmpty = scenario === 'empty';
+
+  // ----- Auth -----
+  if (method === 'GET' && path === ROUTES.authSession) {
+    return currentSessionResponse();
+  }
+
+  if (method === 'GET' && path === ROUTES.authProviders) {
+    return cloneDeep(mockAuthProviders);
+  }
+
+  if (method === 'POST' && path === ROUTES.authEmailRequest) {
+    const purpose =
+      body.purpose === 'link_email' || body.purpose === 'step_up' ? body.purpose : 'login';
+    if (purpose === 'step_up') {
+      requireAuthenticatedUser();
+      const hasEmail = store.identities.some((item) => item.provider === 'email');
+      if (!hasEmail) {
+        throw new ApiError({
+          kind: 'conflict',
+          status: 409,
+          code: 'no_email_identity',
+        });
+      }
+    }
+    store.lastOtpPurpose = purpose;
+    if (typeof body.email === 'string' && body.email.trim()) {
+      store.lastOtpEmail = body.email.trim();
+    }
+    return cloneDeep(mockEmailRequestResponse);
+  }
+
+  if (method === 'POST' && path === ROUTES.authEmailVerify) {
+    const code = typeof body.code === 'string' ? body.code : '';
+    if (!/^\d{6}$/.test(code) || code === '000000') {
+      throw new ApiError({
+        kind: 'validation',
+        status: 400,
+        code: 'otp_invalid',
+      });
+    }
+
+    if (store.lastOtpPurpose === 'step_up') {
+      requireAuthenticatedUser();
+      return { authenticatedAt: nowIso() };
+    }
+
+    if (store.lastOtpPurpose === 'link_email') {
+      requireAuthenticatedUser();
+      const newIdentity: Identity = {
+        id: makeUuid(),
+        provider: 'email',
+        label: store.lastOtpEmail,
+        linkedAt: nowIso(),
+        lastUsedAt: nowIso(),
+        canUnlink: true,
+      };
+      store.identities.push(newIdentity);
+      return { identity: newIdentity };
+    }
+
+    if (store.lastOtpEmail.toLowerCase().includes('link-required')) {
+      throw new ApiError({
+        kind: 'conflict',
+        status: 409,
+        code: 'link_required',
+        details: { providers: ['github'] },
+      });
+    }
+
+    const nextRole = inferRoleFromEmail(store.lastOtpEmail);
+    persistAuthRole(nextRole);
+    const activeSession = currentSessionResponse();
+    if (!activeSession.authenticated) {
+      throw new ApiError({ kind: 'unauthenticated', status: 401, code: 'unauthenticated' });
+    }
+    return {
+      ...activeSession,
+      isNewUser: false,
+      linkedProvider: 'github',
+    };
+  }
+
+  if (method === 'POST' && path === ROUTES.authPasswordLogin) {
+    const email = typeof body.email === 'string' ? body.email : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!email || password === 'wrong-password') {
+      throw new ApiError({
+        kind: 'unauthenticated',
+        status: 401,
+        code: 'invalid_credentials',
+      });
+    }
+    const nextRole = inferRoleFromEmail(email);
+    persistAuthRole(nextRole);
+    return currentSessionResponse();
+  }
+
+  if (method === 'PUT' && path === ROUTES.authPassword) {
+    const user = requireAuthenticatedUser();
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+    if (newPassword.length < 10) {
+      throw new ApiError({
+        kind: 'validation',
+        status: 400,
+        code: 'weak_password',
+      });
+    }
+    user.hasPassword = true;
+    return { hasPassword: true, revokedSessions: Math.max(0, store.sessions.length - 1) };
+  }
+
+  if (method === 'DELETE' && path === ROUTES.authPassword) {
+    const user = requireAuthenticatedUser();
+    user.hasPassword = false;
+    return { hasPassword: false };
+  }
+
+  const oauthStartMatch = /^\/api\/v1\/auth\/oauth\/(github|google)\/start$/.exec(path);
+  if (method === 'POST' && oauthStartMatch) {
+    const returnTo = typeof body.returnTo === 'string' ? body.returnTo : '/account/';
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://scswiki.com';
+    const intent = body.intent === 'link' ? 'link' : 'login';
+    if (intent === 'login' && readCurrentRole() === 'anonymous') {
+      persistAuthRole('student');
+    }
+    return {
+      authorizeUrl: `${origin}/account/return?status=ok&linked=1&returnTo=${encodeURIComponent(returnTo)}`,
+    };
+  }
+
+  if (method === 'POST' && path === ROUTES.authLinkConfirm) {
+    requireAuthenticatedUser();
+    const linked: Identity = {
+      id: makeUuid(),
+      provider: 'github',
+      label: 'linzhixing-cwnu',
+      linkedAt: nowIso(),
+      lastUsedAt: nowIso(),
+      canUnlink: true,
+    };
+    store.identities.push(linked);
+    return { identity: linked };
+  }
+
+  if (method === 'POST' && path === ROUTES.authLinkDecline) {
+    persistAuthRole('student');
+    return currentSessionResponse();
+  }
+
+  if (method === 'GET' && path === ROUTES.authIdentities) {
+    requireAuthenticatedUser();
+    return {
+      items: isEmpty ? [] : cloneDeep(store.identities),
+      nextCursor: null,
+    };
+  }
+
+  const deleteIdentityMatch = /^\/api\/v1\/auth\/identities\/([^/]+)$/.exec(path);
+  if (method === 'DELETE' && deleteIdentityMatch) {
+    requireAuthenticatedUser();
+    const id = decodeURIComponent(deleteIdentityMatch[1]!);
+    if (store.identities.length <= 1) {
+      throw new ApiError({
+        kind: 'conflict',
+        status: 409,
+        code: 'last_identity',
+      });
+    }
+    store.identities = store.identities.filter((item) => item.id !== id);
+    return { ok: true };
+  }
+
+  if (method === 'POST' && path === ROUTES.authMerge) {
+    const user = requireAuthenticatedUser();
+    user.totalPoints += 40;
+    return {
+      ...cloneDeep(mockMergeResponse),
+      survivorUserId: user.id,
+      totalPoints: user.totalPoints,
+    };
+  }
+
+  if (method === 'POST' && path === ROUTES.authLogout) {
+    persistAuthRole('anonymous');
+    return { ok: true };
+  }
+
+  if (method === 'GET' && path === ROUTES.authSessions) {
+    requireAuthenticatedUser();
+    return {
+      items: isEmpty ? [] : cloneDeep(store.sessions),
+      nextCursor: null,
+    };
+  }
+
+  if (method === 'POST' && path === ROUTES.authSessionsRevokeOthers) {
+    requireAuthenticatedUser();
+    const before = store.sessions.length;
+    store.sessions = store.sessions.filter((s) => s.current);
+    return { revoked: Math.max(0, before - store.sessions.length) };
+  }
+
+  const deleteSessionMatch = /^\/api\/v1\/auth\/sessions\/([^/]+)$/.exec(path);
+  if (method === 'DELETE' && deleteSessionMatch) {
+    requireAuthenticatedUser();
+    const id = decodeURIComponent(deleteSessionMatch[1]!);
+    const before = store.sessions.length;
+    store.sessions = store.sessions.filter((s) => s.id !== id);
+    return { revoked: before - store.sessions.length };
+  }
+
+  if (method === 'GET' && path === ROUTES.authGitClaims) {
+    requireAuthenticatedUser();
+    return {
+      items: isEmpty ? [] : cloneDeep(store.gitClaims),
+      nextCursor: null,
+      candidates: isEmpty ? [] : cloneDeep(store.gitCandidates),
+    };
+  }
+
+  if (method === 'GET' && path === ROUTES.authGitAuthors) {
+    requireAuthenticatedUser();
+    const q = String(query.q ?? '')
+      .trim()
+      .toLowerCase();
+    const filtered = mockGitAuthorsResponse.items.filter(
+      (item) =>
+        !q ||
+        item.authorName.toLowerCase().includes(q) ||
+        item.emailMasked.toLowerCase().includes(q),
+    );
+    return {
+      items: isEmpty ? [] : cloneDeep(filtered),
+      nextCursor: null,
+    };
+  }
+
+  if (method === 'POST' && path === ROUTES.authGitClaims) {
+    requireAuthenticatedUser();
+    const created = {
+      ...cloneDeep(mockCreateGitClaimResponse),
+      id: makeUuid(),
+      createdAt: nowIso(),
+    };
+    const { awardedPoints: _pts, ...claimRecord } = created;
+    store.gitClaims.unshift(claimRecord);
+    return created;
+  }
+
+  // ----- Profile, notifications & QQ binding -----
+  if (method === 'PATCH' && path === ROUTES.meProfile) {
+    const user = requireAuthenticatedUser();
+    if (typeof body.displayName === 'string' && body.displayName.trim()) {
+      user.displayName = body.displayName.trim();
+    }
+    if (typeof body.handle === 'string' && body.handle.trim()) {
+      user.handle = body.handle.trim();
+    }
+    if (body.bio === null || typeof body.bio === 'string') {
+      store.ownBio = body.bio === null ? null : body.bio.trim();
+    }
+    if (typeof body.isProfilePublic === 'boolean') {
+      store.isProfilePublic = body.isProfilePublic;
+    }
+    if (typeof body.isOnLeaderboard === 'boolean') {
+      store.isOnLeaderboard = body.isOnLeaderboard;
+    }
+    if (body.gitAttribution === 'alias' || body.gitAttribution === 'github') {
+      user.gitAttribution = body.gitAttribution;
+    }
+    return {
+      user: {
+        ...cloneDeep(user),
+        bio: store.ownBio,
+        isProfilePublic: store.isProfilePublic,
+        isOnLeaderboard: store.isOnLeaderboard,
+      },
+    };
+  }
+
+  if (method === 'DELETE' && path === ROUTES.me) {
+    requireAuthenticatedUser();
+    persistAuthRole('anonymous');
+    return { ok: true };
+  }
+
+  if (method === 'GET' && path === ROUTES.meContributions) {
+    const user = requireAuthenticatedUser();
+    if (isEmpty) {
+      return {
+        items: [],
+        nextCursor: null,
+        totalPoints: 0,
+        bySemester: [],
+      };
+    }
+    return {
+      ...cloneDeep(mockContributionsResponse),
+      totalPoints: user.totalPoints,
+    };
+  }
+
+  if (method === 'GET' && path === ROUTES.meNotifications) {
+    requireAuthenticatedUser();
+    if (isEmpty) {
+      return { items: [], nextCursor: null, unreadCount: 0 };
+    }
+    const onlyUnread = query.unread === 'true';
+    const items = onlyUnread
+      ? store.notifications.filter((n) => n.readAt === null)
+      : store.notifications;
+    const unreadCount = store.notifications.filter((n) => n.readAt === null).length;
+    return {
+      items: cloneDeep(items),
+      nextCursor: null,
+      unreadCount,
+    };
+  }
+
+  if (method === 'POST' && path === ROUTES.meNotificationsRead) {
+    requireAuthenticatedUser();
+    const stamp = nowIso();
+    let updated = 0;
+    if (body.all === true) {
+      for (const item of store.notifications) {
+        if (!item.readAt) {
+          item.readAt = stamp;
+          updated += 1;
+        }
+      }
+    } else if (Array.isArray(body.ids)) {
+      const idSet = new Set(body.ids.map(String));
+      for (const item of store.notifications) {
+        if (idSet.has(item.id) && !item.readAt) {
+          item.readAt = stamp;
+          updated += 1;
+        }
+      }
+    }
+    return { updated };
+  }
+
+  if (method === 'POST' && path === ROUTES.meQqBindCode) {
+    requireAuthenticatedUser();
+    return {
+      ...cloneDeep(mockBindCodeResponse),
+      expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+    };
+  }
+
+  if (method === 'GET' && path === ROUTES.meQqBindings) {
+    requireAuthenticatedUser();
+    return {
+      items: isEmpty ? [] : cloneDeep(store.qqBindings),
+      nextCursor: null,
+    };
+  }
+
+  const deleteQqBindingMatch = /^\/api\/v1\/me\/qq\/bindings\/([^/]+)$/.exec(path);
+  if (method === 'DELETE' && deleteQqBindingMatch) {
+    requireAuthenticatedUser();
+    const id = decodeURIComponent(deleteQqBindingMatch[1]!);
+    store.qqBindings = store.qqBindings.filter((b) => b.id !== id);
+    return { ok: true };
+  }
+
+  // ----- Public leaderboard, profiles & page contributors -----
+  if (method === 'GET' && path === ROUTES.leaderboard) {
+    const scope = query.scope === 'all' ? 'all' : 'semester';
+    const semester =
+      typeof query.semester === 'string' && query.semester ? query.semester : '2026-Fall';
+    if (isEmpty || (scope === 'semester' && semester === '2025-Spring')) {
+      return {
+        ...cloneDeep(mockEmptyLeaderboardResponse),
+        scope,
+        semester: scope === 'all' ? null : semester,
+      };
+    }
+    if (scope === 'all') {
+      return cloneDeep(mockAllTimeLeaderboardResponse);
+    }
+    return {
+      ...cloneDeep(mockSemesterLeaderboardResponse),
+      semester,
+    };
+  }
+
+  const userProfileMatch = /^\/api\/v1\/users\/([^/]+)$/.exec(path);
+  if (method === 'GET' && userProfileMatch) {
+    const handle = decodeURIComponent(userProfileMatch[1]!);
+    const profile = mockPublicProfilesByHandle[handle];
+    if (!profile) {
+      throw new ApiError({
+        kind: 'not_found',
+        status: 404,
+        code: 'user_not_found',
+      });
+    }
+    return cloneDeep(profile);
+  }
+
+  if (method === 'GET' && path === ROUTES.pageContributors) {
+    const requestedPath = typeof query.path === 'string' ? query.path : '/start/faq';
+    return {
+      path: requestedPath,
+      items: isEmpty ? [] : cloneDeep(mockPageContributorsResponse.items),
+    };
+  }
+
+  // ----- Submissions -----
+  if (method === 'GET' && path === ROUTES.submissions) {
+    requireAuthenticatedUser();
+    if (isEmpty) {
+      return { items: [], nextCursor: null };
+    }
+    let list = [...store.submissions.values()];
+    if (typeof query.status === 'string' && query.status) {
+      list = list.filter((item) => item.status === query.status);
+    }
+    if (typeof query.type === 'string' && query.type) {
+      list = list.filter((item) => item.type === query.type);
+    }
+    list.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
+    return {
+      items: list.map(toSubmissionListItem),
+      nextCursor: null,
+    };
+  }
+
+  if (method === 'POST' && path === ROUTES.submissions) {
+    const user = requireAuthenticatedUser();
+    const rawPayload =
+      body.payload && typeof body.payload === 'object'
+        ? (body.payload as Record<string, unknown>)
+        : { type: 'quick_fix' };
+    const subType = (rawPayload.type as SubmissionType) ?? 'quick_fix';
+    const creditMode = body.creditMode === 'anonymous' ? 'anonymous' : 'public';
+    const stamp = nowIso();
+    const meta = deriveDraftMeta(rawPayload);
+
+    const created: SubmissionDetail = {
+      id: makeUuid(),
+      type: subType,
+      status: 'draft',
+      title: meta.title,
+      creditMode,
+      targetKey: meta.targetKey,
+      pagePath: meta.pagePath,
+      payload: cloneDeep(rawPayload) as SubmissionDetail['payload'],
+      currentRevisionNo: 0,
+      lockVersion: 1,
+      attachments: [],
+      awardedPoints: null,
+      gitSyncStatus: 'not_required',
+      baseState: null,
+      latestReview: null,
+      submittedAt: null,
+      decidedAt: null,
+      createdAt: stamp,
+      updatedAt: stamp,
+    };
+    store.submissions.set(created.id, created);
+    syncAdminDetailFromSubmission(created, user);
+    return cloneDeep(created);
+  }
+
+  const subDetailMatch = /^\/api\/v1\/submissions\/([^/]+)$/.exec(path);
+  if (method === 'GET' && subDetailMatch) {
+    requireAuthenticatedUser();
+    const id = decodeURIComponent(subDetailMatch[1]!);
+    const sub = store.submissions.get(id);
+    if (!sub) {
+      throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
+    }
+    return cloneDeep(sub);
+  }
+
+  if (method === 'PATCH' && subDetailMatch) {
+    const user = requireAuthenticatedUser();
+    const id = decodeURIComponent(subDetailMatch[1]!);
+    const sub = store.submissions.get(id);
+    if (!sub) {
+      throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
+    }
+    if (sub.status !== 'draft' && sub.status !== 'changes_requested') {
+      throw new ApiError({ kind: 'conflict', status: 409, code: 'invalid_state' });
+    }
+    if (typeof body.lockVersion === 'number' && body.lockVersion !== sub.lockVersion) {
+      throw new ApiError({ kind: 'conflict', status: 409, code: 'version_conflict' });
+    }
+    if (body.creditMode === 'public' || body.creditMode === 'anonymous') {
+      sub.creditMode = body.creditMode;
+    }
+    if (body.payload && typeof body.payload === 'object') {
+      const nextPayload = cloneDeep(body.payload as Record<string, unknown>);
+      sub.payload = nextPayload as SubmissionDetail['payload'];
+      const meta = deriveDraftMeta(nextPayload);
+      sub.title = meta.title;
+      sub.targetKey = meta.targetKey;
+      sub.pagePath = meta.pagePath;
+    }
+    sub.lockVersion += 1;
+    sub.updatedAt = nowIso();
+    syncAdminDetailFromSubmission(sub, user);
+    return cloneDeep(sub);
+  }
+
+  const subSubmitMatch = /^\/api\/v1\/submissions\/([^/]+)\/submit$/.exec(path);
+  if (method === 'POST' && subSubmitMatch) {
+    const user = requireAuthenticatedUser();
+    const id = decodeURIComponent(subSubmitMatch[1]!);
+    const sub = store.submissions.get(id);
+    if (!sub) {
+      throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
+    }
+    if (typeof body.lockVersion === 'number' && body.lockVersion !== sub.lockVersion) {
+      throw new ApiError({ kind: 'conflict', status: 409, code: 'version_conflict' });
+    }
+
+    const schema = payloadSchemaByType[sub.type];
+    const parsed = schema.safeParse(sub.payload);
+    if (!parsed.success) {
+      throw new ApiError({
+        kind: 'validation',
+        status: 400,
+        code: 'validation_failed',
+        serverMessage: parsed.error.issues[0]?.message ?? '表单字段未通过校验。',
+        details: {
+          issues: parsed.error.issues.map((issue) => ({
+            path: `payload.${issue.path.map(String).join('.')}`,
+            message: issue.message,
+          })),
+        },
+      });
+    }
+
+    const validPayload = parsed.data as SubmissionPayload;
+    const stamp = nowIso();
+    sub.title = titleOf(validPayload);
+    sub.targetKey = targetKeyOf(validPayload);
+    sub.pagePath = pagePathOf(validPayload);
+    sub.status = 'submitted';
+    sub.currentRevisionNo += 1;
+    sub.lockVersion += 1;
+    sub.submittedAt = stamp;
+    sub.updatedAt = stamp;
+    sub.baseState =
+      sub.type === 'page_revision' || sub.type === 'quick_fix'
+        ? (sub.baseState ?? 'current')
+        : null;
+
+    syncAdminDetailFromSubmission(sub, user);
+
+    const existingQueueIdx = store.queue.findIndex((q) => q.id === sub.id);
+    const queueEntry: QueueItem = {
+      id: sub.id,
+      type: sub.type,
+      title: sub.title,
+      status: 'submitted',
+      author: { handle: user.handle, displayName: user.displayName },
+      submittedAt: stamp,
+      claim: null,
+      canClaim: true,
+      attachmentCount: sub.attachments.length,
+    };
+    if (existingQueueIdx >= 0) {
+      store.queue[existingQueueIdx] = queueEntry;
+    } else {
+      store.queue.unshift(queueEntry);
+    }
+
+    return cloneDeep(sub);
+  }
+
+  const subWithdrawMatch = /^\/api\/v1\/submissions\/([^/]+)\/withdraw$/.exec(path);
+  if (method === 'POST' && subWithdrawMatch) {
+    requireAuthenticatedUser();
+    const id = decodeURIComponent(subWithdrawMatch[1]!);
+    const sub = store.submissions.get(id);
+    if (!sub) {
+      throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
+    }
+    sub.status = 'withdrawn';
+    sub.lockVersion += 1;
+    sub.updatedAt = nowIso();
+    store.queue = store.queue.filter((q) => q.id !== id);
+    return cloneDeep(sub);
+  }
+
+  // ----- Attachments -----
+  if (method === 'POST' && path === ROUTES.attachments) {
+    const user = requireAuthenticatedUser();
+    const submissionId = typeof body.submissionId === 'string' ? body.submissionId : '';
+    const sub = store.submissions.get(submissionId);
+    if (!sub) {
+      throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
+    }
+
+    const fileName = typeof body.fileName === 'string' ? body.fileName : 'upload.pdf';
+    const sizeBytes = typeof body.sizeBytes === 'number' ? body.sizeBytes : 1024;
+    const mime = typeof body.mime === 'string' ? body.mime : 'application/pdf';
+    const id = makeUuid();
+
+    const attachment: Attachment = {
+      id,
+      status: 'pending_upload',
+      fileName,
+      sizeBytes,
+      rejectCode: null,
+      url: null,
+    };
+    store.attachments.set(id, attachment);
+    sub.attachments.push(attachment);
+    syncAdminDetailFromSubmission(sub, user);
+
+    return {
+      attachment: cloneDeep(attachment),
+      upload: {
+        method: 'PUT',
+        url: `https://files.scswiki.com/quarantine/2026/10/${id}/${encodeURIComponent(fileName)}`,
+        headers: { 'content-type': mime },
+        expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+      },
+    };
+  }
+
+  const attCompleteMatch = /^\/api\/v1\/attachments\/([^/]+)\/complete$/.exec(path);
+  if (method === 'POST' && attCompleteMatch) {
+    requireAuthenticatedUser();
+    const id = decodeURIComponent(attCompleteMatch[1]!);
+    const att = store.attachments.get(id);
+    if (!att) {
+      throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
+    }
+    att.status = 'scanning';
+    return { attachment: cloneDeep(att) };
+  }
+
+  const attItemMatch = /^\/api\/v1\/attachments\/([^/]+)$/.exec(path);
+  if (method === 'GET' && attItemMatch) {
+    requireAuthenticatedUser();
+    const id = decodeURIComponent(attItemMatch[1]!);
+    const att = store.attachments.get(id);
+    if (!att) {
+      throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
+    }
+    if (att.status === 'scanning' || att.status === 'uploaded') {
+      if (/malware|reject/i.test(att.fileName)) {
+        att.status = 'rejected';
+        att.rejectCode = 'type_mismatch';
+      } else {
+        att.status = 'quarantined';
+        att.rejectCode = null;
+      }
+    }
+    return { attachment: cloneDeep(att) };
+  }
+
+  if (method === 'DELETE' && attItemMatch) {
+    requireAuthenticatedUser();
+    const id = decodeURIComponent(attItemMatch[1]!);
+    const att = store.attachments.get(id);
+    if (att) {
+      att.status = 'deleted';
+    }
+    for (const sub of store.submissions.values()) {
+      sub.attachments = sub.attachments.filter((a) => a.id !== id);
+    }
+    return { ok: true };
+  }
+
+  // ----- Admin Review & Git Sync -----
+  if (method === 'GET' && path === ROUTES.adminQueue) {
+    requireReviewerUser();
+    if (isEmpty) {
+      return { items: [], nextCursor: null };
+    }
+    const state = typeof query.state === 'string' ? query.state : 'all';
+    let list = [...store.queue];
+    if (state === 'available') {
+      list = list.filter((item) => item.status === 'submitted' && item.claim === null);
+    } else if (state === 'mine') {
+      list = list.filter((item) => item.claim?.isMine === true);
+    }
+    if (typeof query.type === 'string' && query.type) {
+      list = list.filter((item) => item.type === query.type);
+    }
+    return {
+      items: cloneDeep(list),
+      nextCursor: null,
+    };
+  }
+
+  const adminSubMatch = /^\/api\/v1\/admin\/submissions\/([^/]+)$/.exec(path);
+  if (method === 'GET' && adminSubMatch) {
+    const reviewer = requireReviewerUser();
+    const id = decodeURIComponent(adminSubMatch[1]!);
+    let detail = store.adminDetails.get(id);
+    if (!detail) {
+      const sub = store.submissions.get(id);
+      if (sub) {
+        syncAdminDetailFromSubmission(sub, reviewer);
+        detail = store.adminDetails.get(id);
+      }
+    }
+    if (!detail) {
+      throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
+    }
+    return cloneDeep(detail);
+  }
+
+  const adminClaimMatch = /^\/api\/v1\/admin\/submissions\/([^/]+)\/claim$/.exec(path);
+  if (method === 'POST' && adminClaimMatch) {
+    const reviewer = requireReviewerUser();
+    const id = decodeURIComponent(adminClaimMatch[1]!);
+    const detail = store.adminDetails.get(id);
+    if (!detail) {
+      throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
+    }
+    const claim = {
+      reviewer: reviewer.displayName,
+      expiresAt: new Date(Date.now() + 40 * 60 * 1000).toISOString(),
+      isMine: true,
+    };
+    detail.claim = claim;
+    detail.submission.status = 'in_review';
+    const sub = store.submissions.get(id);
+    if (sub) sub.status = 'in_review';
+    const qItem = store.queue.find((q) => q.id === id);
+    if (qItem) {
+      qItem.status = 'in_review';
+      qItem.claim = claim;
+      qItem.canClaim = false;
+    }
+    return { claim: cloneDeep(claim) };
+  }
+
+  const adminReleaseMatch = /^\/api\/v1\/admin\/submissions\/([^/]+)\/release$/.exec(path);
+  if (method === 'POST' && adminReleaseMatch) {
+    requireReviewerUser();
+    const id = decodeURIComponent(adminReleaseMatch[1]!);
+    const detail = store.adminDetails.get(id);
+    if (!detail) {
+      throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
+    }
+    detail.claim = null;
+    detail.submission.status = 'submitted';
+    const sub = store.submissions.get(id);
+    if (sub) sub.status = 'submitted';
+    const qItem = store.queue.find((q) => q.id === id);
+    if (qItem) {
+      qItem.status = 'submitted';
+      qItem.claim = null;
+      qItem.canClaim = true;
+    }
+    return { ok: true };
+  }
+
+  const adminApproveMatch = /^\/api\/v1\/admin\/submissions\/([^/]+)\/approve$/.exec(path);
+  if (method === 'POST' && adminApproveMatch) {
+    const reviewer = requireReviewerUser();
+    const id = decodeURIComponent(adminApproveMatch[1]!);
+    const detail = store.adminDetails.get(id);
+    if (!detail) {
+      throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
+    }
+    const points = typeof body.points === 'number' ? body.points : 30;
+    const noteToAuthor = typeof body.noteToAuthor === 'string' ? body.noteToAuthor : null;
+    const gitSync = body.gitSync !== false;
+    const gitSyncStatus = gitSync ? ('pending' as const) : ('not_required' as const);
+    const stamp = nowIso();
+
+    detail.submission.status = 'approved';
+    detail.submission.awardedPoints = points;
+    detail.submission.gitSyncStatus = gitSyncStatus;
+    detail.submission.decidedAt = stamp;
+    detail.claim = null;
+    detail.history.push({
+      action: 'approve',
+      revisionNo: detail.submission.currentRevisionNo || 1,
+      reviewer: reviewer.displayName,
+      noteToAuthor,
+      createdAt: stamp,
+    });
+
+    const sub = store.submissions.get(id);
+    if (sub) {
+      sub.status = 'approved';
+      sub.awardedPoints = points;
+      sub.gitSyncStatus = gitSyncStatus;
+      sub.decidedAt = stamp;
+      sub.latestReview = { action: 'approve', noteToAuthor, createdAt: stamp };
+    }
+    store.queue = store.queue.filter((q) => q.id !== id);
+
+    if (gitSync) {
+      store.gitSyncJobs.unshift({
+        id: makeUuid(),
+        submissionId: id,
+        title: detail.submission.title,
+        status: 'pending',
+        batchId: null,
+        branch: null,
+        prNumber: null,
+        prUrl: null,
+        attempts: 0,
+        nextAttemptAt: stamp,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        updatedAt: stamp,
+      });
+    }
+
+    return {
+      submission: {
+        id,
+        status: 'approved',
+        awardedPoints: points,
+        gitSyncStatus,
+      },
+      ledgerEntryId: makeUuid(),
+      mergedIntoLedgerId: null,
+      semester: '2026-Fall',
+      knowledge: {
+        patchId: gitSync ? makeUuid() : null,
+        live: gitSync,
+      },
+    };
+  }
+
+  const adminDecisionMatch =
+    /^\/api\/v1\/admin\/submissions\/([^/]+)\/(reject|request-changes)$/.exec(path);
+  if (method === 'POST' && adminDecisionMatch) {
+    const reviewer = requireReviewerUser();
+    const id = decodeURIComponent(adminDecisionMatch[1]!);
+    const decision = adminDecisionMatch[2]!;
+    const detail = store.adminDetails.get(id);
+    if (!detail) {
+      throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
+    }
+    const nextStatus =
+      decision === 'reject' ? ('rejected' as const) : ('changes_requested' as const);
+    const action = decision === 'reject' ? ('reject' as const) : ('request_changes' as const);
+    const noteToAuthor =
+      typeof body.noteToAuthor === 'string'
+        ? body.noteToAuthor
+        : '请根据审核意见补充修改后重新提交。';
+    const stamp = nowIso();
+
+    detail.submission.status = nextStatus;
+    detail.submission.awardedPoints = null;
+    detail.submission.gitSyncStatus = 'not_required';
+    detail.claim = null;
+    detail.history.push({
+      action,
+      revisionNo: detail.submission.currentRevisionNo || 1,
+      reviewer: reviewer.displayName,
+      noteToAuthor,
+      createdAt: stamp,
+    });
+
+    const sub = store.submissions.get(id);
+    if (sub) {
+      sub.status = nextStatus;
+      sub.latestReview = { action, noteToAuthor, createdAt: stamp };
+      sub.updatedAt = stamp;
+      if (nextStatus === 'rejected') {
+        sub.decidedAt = stamp;
+      }
+    }
+    store.queue = store.queue.filter((q) => q.id !== id);
+
+    return {
+      submission: {
+        id,
+        status: nextStatus,
+        awardedPoints: null,
+        gitSyncStatus: 'not_required',
+      },
+    };
+  }
+
+  const adminCommentMatch = /^\/api\/v1\/admin\/submissions\/([^/]+)\/comments$/.exec(path);
+  if (method === 'POST' && adminCommentMatch) {
+    const reviewer = requireReviewerUser();
+    const id = decodeURIComponent(adminCommentMatch[1]!);
+    const detail = store.adminDetails.get(id);
+    if (!detail) {
+      throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
+    }
+    const internalNote = typeof body.internalNote === 'string' ? body.internalNote : '';
+    const stamp = nowIso();
+    const entry = {
+      action: 'comment' as const,
+      revisionNo: detail.submission.currentRevisionNo || 1,
+      reviewer: reviewer.displayName,
+      noteToAuthor: null,
+      createdAt: stamp,
+    };
+    detail.history.push(entry);
+    return {
+      review: {
+        ...entry,
+        internalNote,
+      },
+    };
+  }
+
+  const adminDownloadMatch = /^\/api\/v1\/admin\/attachments\/([^/]+)\/download$/.exec(path);
+  if (method === 'GET' && adminDownloadMatch) {
+    requireReviewerUser();
+    return {
+      ...cloneDeep(mockAttachmentDownloadResponse),
+      expiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+    };
+  }
+
+  if (method === 'GET' && path === ROUTES.adminGitSync) {
+    requireReviewerUser();
+    if (isEmpty) {
+      return { items: [], nextCursor: null };
+    }
+    let list = [...store.gitSyncJobs];
+    if (typeof query.status === 'string' && query.status) {
+      list = list.filter((j) => j.status === query.status);
+    }
+    return {
+      items: cloneDeep(list),
+      nextCursor: null,
+    };
+  }
+
+  if (method === 'POST' && path === ROUTES.adminGitSyncRun) {
+    requireReviewerUser();
+    return { ok: true };
+  }
+
+  const gitSyncItemMatch = /^\/api\/v1\/admin\/git-sync\/([^/]+)$/.exec(path);
+  if (method === 'GET' && gitSyncItemMatch) {
+    requireReviewerUser();
+    const id = decodeURIComponent(gitSyncItemMatch[1]!);
+    const job = store.gitSyncJobs.find((j) => j.id === id);
+    if (!job) {
+      throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
+    }
+    return {
+      job: cloneDeep(job),
+      conflict:
+        job.lastErrorCode === 'base_conflict'
+          ? cloneDeep(mockGitSyncDetailResponse.conflict)
+          : null,
+    };
+  }
+
+  const gitSyncActionMatch = /^\/api\/v1\/admin\/git-sync\/([^/]+)\/(retry|resolve)$/.exec(path);
+  if (method === 'POST' && gitSyncActionMatch) {
+    requireReviewerUser();
+    const id = decodeURIComponent(gitSyncActionMatch[1]!);
+    const job = store.gitSyncJobs.find((j) => j.id === id);
+    if (!job) {
+      throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
+    }
+    job.status = 'pending';
+    job.lastErrorCode = null;
+    job.lastErrorMessage = null;
+    job.updatedAt = nowIso();
+    return { job: cloneDeep(job) };
+  }
+
+  throw new ApiError({
+    kind: 'not_found',
+    status: 404,
+    code: 'not_found',
+  });
+}
+
+export const mockClient: ApiClient = {
+  async request<T>(path: string, options: RequestOptions<T>): Promise<T> {
+    const scenario = readActiveScenario();
+    const latency = scenario === 'slow' ? SLOW_LATENCY_MS : DEFAULT_LATENCY_MS;
+    await sleepWithAbort(latency, options.signal);
+
+    if (scenario === 'offline') {
+      throw new ApiError({
+        kind: 'offline',
+        status: 0,
+        code: 'offline',
+      });
+    }
+
+    if (scenario === 'error') {
+      throw new ApiError({
+        kind: 'server',
+        status: 500,
+        code: 'internal_error',
+        requestId: 'mock-req-500',
+      });
+    }
+
+    const method = options.method ?? 'GET';
+    const isMutation = method !== 'GET';
+
+    if (
+      scenario === '401' &&
+      !isLoginBypassEndpoint(path) &&
+      (isMutation || isProtectedReadEndpoint(path))
+    ) {
+      persistAuthRole('anonymous');
+      await markClientSessionAnonymous();
+      throw new ApiError({
+        kind: 'unauthenticated',
+        status: 401,
+        code: 'unauthenticated',
+      });
+    }
+
+    if (
+      scenario === '429' &&
+      path !== ROUTES.authSession &&
+      path !== ROUTES.authProviders &&
+      (isMutation || isProtectedReadEndpoint(path))
+    ) {
+      throw new ApiError({
+        kind: 'rate_limited',
+        status: 429,
+        code: 'rate_limited',
+        retryAfterSeconds: 5,
+      });
+    }
+
+    const query = options.query ?? {};
+    const body =
+      options.body && typeof options.body === 'object'
+        ? (options.body as Record<string, unknown>)
+        : {};
+
+    const rawResult = await dispatchMockRequest(method, path, query, body, scenario);
+    // Strict self-check against @scswiki/shared contract schema on every mock response!
+    return options.schema.parse(rawResult);
+  },
+};

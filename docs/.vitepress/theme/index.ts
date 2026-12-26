@@ -15,6 +15,7 @@ import './custom.css';
 import './home/glass.css';
 import './article.css';
 import './reader.css';
+import './app/app.css';
 
 export default {
   extends: DefaultTheme,
@@ -38,6 +39,10 @@ export default {
     app.component(
       'XingshuCampusMap',
       defineAsyncComponent(() => import('./components/XingshuCampusMap.vue')),
+    );
+    app.component(
+      'ScsApp',
+      defineAsyncComponent(() => import('./app/ScsApp.vue')),
     );
   },
 } satisfies Theme;

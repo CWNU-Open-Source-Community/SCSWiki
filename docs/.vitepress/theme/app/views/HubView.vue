@@ -1,0 +1,745 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue';
+import type { SubmissionType } from '@scswiki/shared/contracts/submissions';
+import {
+  submissionsResponseSchema,
+  type SubmissionListItem,
+} from '@scswiki/shared/contracts/submission-endpoints';
+import { pointTiers } from '@scswiki/shared/points';
+import { ROUTES } from '@scswiki/shared/routes';
+import { apiAvailable, withSiteBase } from '../../api/base';
+import { ApiError, useApi } from '../../api/client';
+import ReaderIcon from '../../components/ReaderIcon.vue';
+import { useSession } from '../composables/useSession';
+import { DRAFT_STORAGE_PREFIX, readLocalDraft } from '../composables/useSubmissionDraft';
+import StateBlock from '../ui/StateBlock.vue';
+
+type HubTypeCard = {
+  type: SubmissionType;
+  title: string;
+  reward: string;
+  path: string;
+  cta: string;
+  icon: 'upload' | 'clock' | 'edit' | 'book' | 'check';
+  scene: string;
+};
+
+type LocalDraftItem = {
+  storageKey: string;
+  type: SubmissionType;
+  contextKey: string;
+  savedAt: number;
+  submissionId: string | null;
+  href: string;
+  label: string;
+};
+
+const session = useSession();
+
+const typeCards: ReadonlyArray<HubTypeCard> = [
+  {
+    type: 'course_material',
+    title: '补充课程资料',
+    reward: `+${pointTiers.course_material.min} ~ +${pointTiers.course_material.max} 贡献值`,
+    path: '/contribute/material',
+    cta: '去上传资料',
+    icon: 'upload',
+    scene: '上传原创复习笔记、实验指导报告或已获授权的历年试题，支持 PDF / ZIP / Office 直传云端。',
+  },
+  {
+    type: 'event_entry',
+    title: '竞赛与活动',
+    reward: `+${pointTiers.event_entry.min} ~ +${pointTiers.event_entry.max} 贡献值`,
+    path: '/contribute/event',
+    cta: '去提交活动',
+    icon: 'clock',
+    scene: '推荐面向本科生的学科竞赛、开源编程夏令营或社区共建活动，完善报名时间与准备路线。',
+  },
+  {
+    type: 'page_revision',
+    title: '修订现有词条',
+    reward: `+${pointTiers.page_revision.min} ~ +${pointTiers.page_revision.max} 贡献值`,
+    path: '/contribute/revise',
+    cta: '去改进页面',
+    icon: 'edit',
+    scene: '基于站内任意页面的最新 Markdown 源码直接修改完善章节内容，支持实时对比审阅。',
+  },
+  {
+    type: 'faq_guide',
+    title: '新建导学 / FAQ',
+    reward: `+${pointTiers.faq_guide.min} ~ +${pointTiers.major_guide.max} 贡献值`,
+    path: '/contribute/faq',
+    cta: '去撰写问答或指南',
+    icon: 'book',
+    scene: '补充一条常见问答（+15~+30），或撰写一篇结构完整的专业学习与校园专题指南（最高 +100）。',
+  },
+  {
+    type: 'quick_fix',
+    title: '快速纠错',
+    reward: `+${pointTiers.quick_fix.min} ~ +${pointTiers.quick_fix.max} 贡献值`,
+    path: '/contribute/fix',
+    cta: '去快速纠错',
+    icon: 'check',
+    scene: '无需通篇编辑 Markdown，直接划选页面中的错别字、过期时间、失效链接或事实错误提交勘误。',
+  },
+];
+
+const formRouteByType: Record<SubmissionType, string> = {
+  course_material: '/contribute/material',
+  event_entry: '/contribute/event',
+  page_revision: '/contribute/revise',
+  faq_guide: '/contribute/faq',
+  quick_fix: '/contribute/fix',
+};
+
+const typeLabelMap: Record<SubmissionType, string> = {
+  course_material: '课程资料',
+  event_entry: '竞赛与活动',
+  page_revision: '词条修订',
+  faq_guide: '导学 / FAQ',
+  quick_fix: '快速纠错',
+};
+
+const statusLabelMap: Record<SubmissionListItem['status'], string> = {
+  draft: '草稿',
+  submitted: '待审核',
+  in_review: '审核中',
+  changes_requested: '待修改',
+  approved: '已通过',
+  rejected: '未通过',
+  withdrawn: '已撤回',
+};
+
+const recentSubmissions = ref<SubmissionListItem[]>([]);
+const localDrafts = ref<LocalDraftItem[]>([]);
+const loadingSubmissions = ref(false);
+const loadError = ref<string | null>(null);
+
+function scanLocalDrafts(): void {
+  if (typeof window === 'undefined') return;
+  const found: LocalDraftItem[] = [];
+  try {
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const key = window.localStorage.key(i);
+      if (!key || !key.startsWith(DRAFT_STORAGE_PREFIX)) continue;
+
+      const rest = key.slice(DRAFT_STORAGE_PREFIX.length);
+      const colonIdx = rest.indexOf(':');
+      if (colonIdx <= 0) continue;
+
+      const rawType = rest.slice(0, colonIdx) as SubmissionType;
+      const contextKey = rest.slice(colonIdx + 1);
+      if (!Object.hasOwn(formRouteByType, rawType)) continue;
+
+      const record = readLocalDraft<Record<string, unknown>>(key);
+      if (!record) continue;
+
+      const baseRoute = formRouteByType[rawType];
+      let query = '';
+      if (record.submissionId) {
+        query = `?draft=${encodeURIComponent(record.submissionId)}`;
+      } else if (rawType === 'course_material' && contextKey && contextKey !== 'new') {
+        query = `?course=${encodeURIComponent(contextKey)}`;
+      } else if (
+        (rawType === 'page_revision' || rawType === 'quick_fix') &&
+        contextKey &&
+        contextKey !== 'new'
+      ) {
+        query = `?path=${encodeURIComponent(contextKey)}`;
+      }
+
+      const rawTitle =
+        typeof record.payload.title === 'string' && record.payload.title.trim()
+          ? record.payload.title.trim()
+          : typeof record.payload.summary === 'string' && record.payload.summary.trim()
+            ? record.payload.summary.trim()
+            : typeof record.payload.question === 'string' && record.payload.question.trim()
+              ? record.payload.question.trim()
+              : contextKey !== 'new'
+                ? `${typeLabelMap[rawType]}（${contextKey}）`
+                : `未命名${typeLabelMap[rawType]}草稿`;
+
+      found.push({
+        storageKey: key,
+        type: rawType,
+        contextKey,
+        savedAt: record.savedAt,
+        submissionId: record.submissionId,
+        href: withSiteBase(`${baseRoute}${query}`),
+        label: rawTitle,
+      });
+    }
+  } catch {
+    // Ignore restricted storage environments.
+  }
+
+  found.sort((a, b) => b.savedAt - a.savedAt);
+  localDrafts.value = found.slice(0, 5);
+}
+
+async function fetchMyRecentSubmissions(): Promise<void> {
+  if (!apiAvailable || session.status.value !== 'authenticated') {
+    recentSubmissions.value = [];
+    return;
+  }
+
+  loadingSubmissions.value = true;
+  loadError.value = null;
+  try {
+    const res = await useApi().request(ROUTES.submissions, {
+      method: 'GET',
+      query: { limit: 5 },
+      schema: submissionsResponseSchema,
+    });
+    recentSubmissions.value = res.items;
+  } catch (err) {
+    loadError.value = err instanceof ApiError ? err.message : '暂时无法加载最近投稿记录。';
+  } finally {
+    loadingSubmissions.value = false;
+  }
+}
+
+const unsyncedLocalDrafts = computed(() => {
+  const remoteIds = new Set(recentSubmissions.value.map((item) => item.id));
+  return localDrafts.value.filter(
+    (draft) => !draft.submissionId || !remoteIds.has(draft.submissionId),
+  );
+});
+
+function submissionHref(item: SubmissionListItem): string {
+  if (item.status === 'draft' || item.status === 'changes_requested') {
+    return withSiteBase(`${formRouteByType[item.type]}?draft=${encodeURIComponent(item.id)}`);
+  }
+  return withSiteBase(`/account/contribution?id=${encodeURIComponent(item.id)}`);
+}
+
+function statusTagClass(status: SubmissionListItem['status']): string {
+  if (status === 'approved') return 'scs-tag--success';
+  if (status === 'rejected') return 'scs-tag--danger';
+  if (status === 'changes_requested' || status === 'submitted' || status === 'in_review') {
+    return 'scs-tag--warning';
+  }
+  return 'scs-tag--brand';
+}
+
+function formatShortTime(isoOrMs: string | number): string {
+  const ms = typeof isoOrMs === 'number' ? isoOrMs : Date.parse(isoOrMs);
+  if (!Number.isFinite(ms)) return '';
+  return new Date(ms).toLocaleDateString('zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+  });
+}
+
+onMounted(async () => {
+  scanLocalDrafts();
+  if (apiAvailable) {
+    await session.ensure();
+    if (session.status.value === 'authenticated') {
+      await fetchMyRecentSubmissions();
+    }
+  }
+});
+
+watch(
+  () => session.status.value,
+  (nextStatus) => {
+    scanLocalDrafts();
+    if (nextStatus === 'authenticated') {
+      void fetchMyRecentSubmissions();
+    } else {
+      recentSubmissions.value = [];
+    }
+  },
+);
+</script>
+
+<template>
+  <div class="scs-hub">
+    <section class="scs-hub__cards" aria-label="五类预设共建入口">
+      <article v-for="card in typeCards" :key="card.type" class="scs-card scs-hub-card">
+        <div class="scs-hub-card__top">
+          <div class="scs-hub-card__head">
+            <span class="scs-hub-card__icon" aria-hidden="true">
+              <ReaderIcon :name="card.icon" />
+            </span>
+            <span class="scs-tag scs-tag--brand scs-tabular">{{ card.reward }}</span>
+          </div>
+          <h2 class="scs-hub-card__title">{{ card.title }}</h2>
+          <p class="scs-hub-card__desc">{{ card.scene }}</p>
+        </div>
+
+        <div class="scs-hub-card__footer">
+          <a :href="withSiteBase(card.path)" class="scs-btn scs-btn--secondary scs-hub-card__cta">
+            <span>{{ card.cta }}</span>
+            <span aria-hidden="true">→</span>
+          </a>
+        </div>
+      </article>
+    </section>
+
+    <section class="scs-hub__summary" aria-label="我的共建状态与反馈渠道">
+      <template v-if="!apiAvailable">
+        <StateBlock
+          state="disabled"
+          title="在线投稿服务尚未开启"
+          text="当前站点处于静态阅读环境，你仍可通过 GitHub Issues 表单、QQ 交流群或 Pull Request 参与知识库共建。"
+        >
+          <template #actions>
+            <a :href="withSiteBase('/faq/content-correction')" class="scs-btn scs-btn--primary">
+              查看反馈与纠错说明
+            </a>
+            <a
+              href="https://github.com/CWNU-Open-Source-Community/SCSWiki/issues/new/choose"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="scs-btn scs-btn--secondary"
+            >
+              前往 GitHub 提交反馈
+            </a>
+            <a
+              href="https://qm.qq.com/q/GKen4KYYaC"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="scs-btn scs-btn--secondary"
+            >
+              加入 QQ 交流群反馈
+            </a>
+          </template>
+        </StateBlock>
+      </template>
+
+      <template
+        v-else-if="session.status.value === 'loading' || session.status.value === 'unknown'"
+      >
+        <StateBlock state="loading" title="正在载入你的共建概览…" />
+      </template>
+
+      <template v-else-if="session.status.value === 'authenticated' && session.user.value">
+        <div class="scs-card scs-my-summary">
+          <div class="scs-my-summary__header">
+            <div class="scs-my-summary__identity">
+              <span class="scs-avatar" aria-hidden="true">
+                <img
+                  v-if="session.user.value.avatarUrl"
+                  :src="session.user.value.avatarUrl"
+                  alt=""
+                />
+                <span v-else>{{ session.user.value.displayName.slice(0, 1) }}</span>
+              </span>
+              <div>
+                <div class="scs-my-summary__name-row">
+                  <strong class="scs-my-summary__name">{{ session.user.value.displayName }}</strong>
+                  <span class="scs-tag scs-tag--brand scs-tabular">
+                    {{ session.user.value.totalPoints }} 贡献值
+                  </span>
+                </div>
+                <p class="scs-my-summary__handle scs-mono">@{{ session.user.value.handle }}</p>
+              </div>
+            </div>
+
+            <div class="scs-my-summary__links">
+              <a :href="withSiteBase('/account/contributions')" class="scs-btn scs-btn--secondary">
+                我的全部贡献
+              </a>
+              <a :href="withSiteBase('/leaderboard/')" class="scs-btn scs-btn--secondary">
+                贡献值排行榜
+              </a>
+              <a :href="withSiteBase('/account/qq')" class="scs-btn scs-btn--secondary">
+                QQ 机器人绑定
+              </a>
+              <a
+                v-if="session.isReviewer.value"
+                :href="withSiteBase('/review/')"
+                class="scs-btn scs-btn--primary"
+              >
+                进入内容审核台
+              </a>
+            </div>
+          </div>
+
+          <div class="scs-my-summary__body">
+            <h3 class="scs-my-summary__subhead">最近草稿与待处理投稿</h3>
+
+            <p v-if="loadingSubmissions" class="scs-my-summary__muted" role="status">
+              正在加载最近投稿记录…
+            </p>
+            <div v-else-if="loadError" class="scs-my-summary__error" role="alert">
+              <span>{{ loadError }}</span>
+              <button
+                type="button"
+                class="scs-btn scs-btn--secondary"
+                @click="fetchMyRecentSubmissions"
+              >
+                重试
+              </button>
+            </div>
+            <ul
+              v-else-if="recentSubmissions.length > 0 || unsyncedLocalDrafts.length > 0"
+              class="scs-my-summary__list"
+              role="list"
+            >
+              <li
+                v-for="local in unsyncedLocalDrafts"
+                :key="local.storageKey"
+                class="scs-my-summary__row"
+              >
+                <div class="scs-my-summary__row-main">
+                  <span class="scs-tag">本机草稿</span>
+                  <span class="scs-tag scs-tag--indigo">{{ typeLabelMap[local.type] }}</span>
+                  <a :href="local.href" class="scs-my-summary__item-link">{{ local.label }}</a>
+                </div>
+                <div class="scs-my-summary__row-meta">
+                  <span class="scs-tabular">{{ formatShortTime(local.savedAt) }}</span>
+                  <a :href="local.href" class="scs-my-summary__action">继续填写 →</a>
+                </div>
+              </li>
+
+              <li v-for="item in recentSubmissions" :key="item.id" class="scs-my-summary__row">
+                <div class="scs-my-summary__row-main">
+                  <span class="scs-tag" :class="statusTagClass(item.status)">
+                    {{ statusLabelMap[item.status] }}
+                  </span>
+                  <span class="scs-tag">{{ typeLabelMap[item.type] }}</span>
+                  <a :href="submissionHref(item)" class="scs-my-summary__item-link">
+                    {{ item.title }}
+                  </a>
+                </div>
+                <div class="scs-my-summary__row-meta">
+                  <span
+                    v-if="item.awardedPoints !== null"
+                    class="scs-tag scs-tag--success scs-tabular"
+                  >
+                    +{{ item.awardedPoints }}
+                  </span>
+                  <span class="scs-tabular">{{ formatShortTime(item.updatedAt) }}</span>
+                  <a :href="submissionHref(item)" class="scs-my-summary__action">
+                    {{
+                      item.status === 'draft' || item.status === 'changes_requested'
+                        ? '继续编辑 →'
+                        : '查看进度 →'
+                    }}
+                  </a>
+                </div>
+              </li>
+            </ul>
+            <p v-else class="scs-my-summary__muted">
+              还没有投稿记录。可以从上方任意一类表单或一处快速纠错开始参与共建。
+            </p>
+          </div>
+        </div>
+      </template>
+
+      <template v-else>
+        <div class="scs-card scs-my-summary">
+          <div class="scs-my-summary__anon">
+            <div class="scs-my-summary__anon-copy">
+              <h2 class="scs-my-summary__anon-title">登录即可累计贡献值并跟踪审核进度</h2>
+              <p class="scs-my-summary__anon-desc">
+                支持校园网直连邮箱 6 位验证码免密登录，以及 GitHub / Google
+                账号一键合并；你也可以直接进入上方表单试填（内容自动暂存在本机），或使用免登录渠道反馈。
+              </p>
+            </div>
+            <div class="scs-my-summary__links">
+              <button
+                type="button"
+                class="scs-btn scs-btn--primary"
+                @click="session.openAuthModal('/contribute/')"
+              >
+                登录 / 注册账号
+              </button>
+              <a :href="session.loginHref('/contribute/')" class="scs-btn scs-btn--secondary">
+                独立登录页
+              </a>
+              <a
+                href="https://github.com/CWNU-Open-Source-Community/SCSWiki/issues/new/choose"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="scs-btn scs-btn--secondary"
+              >
+                免登录 GitHub 反馈
+              </a>
+              <a
+                href="https://qm.qq.com/q/GKen4KYYaC"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="scs-btn scs-btn--secondary"
+              >
+                QQ 交流群反馈
+              </a>
+            </div>
+          </div>
+
+          <div v-if="localDrafts.length > 0" class="scs-my-summary__body">
+            <h3 class="scs-my-summary__subhead">本机暂存的未提交草稿</h3>
+            <ul class="scs-my-summary__list" role="list">
+              <li v-for="local in localDrafts" :key="local.storageKey" class="scs-my-summary__row">
+                <div class="scs-my-summary__row-main">
+                  <span class="scs-tag">本机草稿</span>
+                  <span class="scs-tag scs-tag--indigo">{{ typeLabelMap[local.type] }}</span>
+                  <a :href="local.href" class="scs-my-summary__item-link">{{ local.label }}</a>
+                </div>
+                <div class="scs-my-summary__row-meta">
+                  <a :href="local.href" class="scs-my-summary__action">继续填写 →</a>
+                </div>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </template>
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.scs-hub {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  margin-block: 18px 36px;
+  min-width: 0;
+}
+
+.scs-hub__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+
+.scs-hub-card {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  border-radius: var(--scs-radius-panel);
+  transition:
+    border-color 150ms ease,
+    transform 150ms ease;
+}
+
+.scs-hub-card:hover {
+  border-color: var(--scs-brand-border);
+}
+
+.scs-hub-card__top {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.scs-hub-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.scs-hub-card__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--scs-radius-control);
+  background: var(--scs-brand-soft);
+  border: 1px solid var(--scs-brand-border);
+  color: var(--scs-brand);
+}
+
+.scs-hub-card__title {
+  margin: 2px 0 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  color: var(--scs-text-primary) !important;
+  font-size: 17px !important;
+  font-weight: 640 !important;
+  line-height: 1.35 !important;
+}
+
+.scs-hub-card__desc {
+  margin: 0 !important;
+  color: var(--scs-text-secondary) !important;
+  font-size: 13.5px !important;
+  line-height: 1.6 !important;
+}
+
+.scs-hub-card__cta {
+  width: 100%;
+  justify-content: space-between;
+}
+
+.scs-my-summary {
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.scs-my-summary__header,
+.scs-my-summary__anon {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px 20px;
+}
+
+.scs-my-summary__identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.scs-my-summary__name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.scs-my-summary__name {
+  font-size: 16px;
+  font-weight: 640;
+  color: var(--scs-text-primary);
+}
+
+.scs-my-summary__handle {
+  margin: 2px 0 0 !important;
+  color: var(--scs-text-subtle) !important;
+  font-size: 12.5px !important;
+}
+
+.scs-my-summary__anon-copy {
+  max-width: 62ch;
+}
+
+.scs-my-summary__anon-title {
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  color: var(--scs-text-primary) !important;
+  font-size: 17px !important;
+  font-weight: 640 !important;
+  line-height: 1.35 !important;
+}
+
+.scs-my-summary__anon-desc {
+  margin: 6px 0 0 !important;
+  color: var(--scs-text-secondary) !important;
+  font-size: 13.5px !important;
+  line-height: 1.6 !important;
+}
+
+.scs-my-summary__links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.scs-my-summary__body {
+  padding-top: 16px;
+  border-top: 1px solid var(--scs-line);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.scs-my-summary__subhead {
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  color: var(--scs-text-primary) !important;
+  font-size: 14.5px !important;
+  font-weight: 620 !important;
+}
+
+.scs-my-summary__muted {
+  margin: 0 !important;
+  color: var(--scs-text-subtle) !important;
+  font-size: 13.5px !important;
+}
+
+.scs-my-summary__error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--scs-danger-border);
+  border-radius: var(--scs-radius-control);
+  background: var(--scs-danger-bg);
+  color: var(--scs-danger-text);
+  font-size: 13.5px;
+}
+
+.scs-my-summary__list {
+  list-style: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.scs-my-summary__row {
+  margin: 0 !important;
+  padding: 10px 12px;
+  border: 1px solid var(--scs-line);
+  border-radius: var(--scs-radius-control);
+  background: var(--scs-bg-alt);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+
+.scs-my-summary__row-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.scs-my-summary__item-link {
+  color: var(--scs-text-primary) !important;
+  font-size: 13.5px;
+  font-weight: 560;
+  text-decoration: none !important;
+  overflow-wrap: anywhere;
+}
+
+.scs-my-summary__item-link:hover {
+  color: var(--scs-brand) !important;
+  text-decoration: underline !important;
+}
+
+.scs-my-summary__row-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--scs-text-subtle);
+}
+
+.scs-my-summary__action {
+  color: var(--scs-brand) !important;
+  font-weight: 560;
+  text-decoration: none !important;
+}
+
+.scs-my-summary__action:hover {
+  text-decoration: underline !important;
+}
+
+@media (max-width: 760px) {
+  .scs-my-summary {
+    padding: 18px 16px;
+  }
+}
+</style>
