@@ -7,7 +7,7 @@ import { Readable } from 'node:stream';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Context } from '../../../src/context';
 import { deliver } from '../../../src/jobs/fanout';
-import { claimJobs, releaseLeases, runJob } from '../../../src/jobs/runner';
+import { claimJobs, holdLeases, releaseLeases, runJob } from '../../../src/jobs/runner';
 import { sweep } from '../../../src/jobs/sweep';
 import { seal } from '../../../src/lib/crypto-box';
 import { sendWebhook } from '../../../src/lib/ssrf-guard';
@@ -256,6 +256,23 @@ describe('background worker against the database', () => {
         [notification],
       ),
     ).toEqual([{ bot_client_id: bot }]);
+  });
+
+  it.each([true, false])('finishes a job that outlives its lease: renewed %s', async (renewed) => {
+    const { id } = await upload(Buffer.from('%PDF-1.4\n%%EOF\n'));
+    await enqueue('attachment.scan', { attachmentId: id });
+    const [job] = await claimJobs(ctx.db, ctx.env.workerId);
+    await ctx.db.query("UPDATE outbox_jobs SET locked_until=now()+interval '300 milliseconds'");
+    const get = vi.spyOn(storage, 'get').mockImplementationOnce(async (key) => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      return { stream: Readable.from([objects.get(key)!]), etag: '"etag"' };
+    });
+    const letGo = renewed ? holdLeases(ctx, [job], 50) : () => {};
+    await runJob(ctx, job).finally(letGo);
+    get.mockRestore();
+    expect(await jobs('attachment.scan')).toMatchObject([
+      { status: renewed ? 'done' : 'processing' },
+    ]);
   });
 
   it('releases held leases on shutdown', async () => {

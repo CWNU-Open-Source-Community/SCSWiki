@@ -70,6 +70,22 @@ export async function runJob(ctx: Context, job: Job) {
   });
 }
 
+// A re-index may take 30 minutes and claimed jobs wait for their turn, so a 5 minute lease must be renewed.
+export function holdLeases(ctx: Context, jobs: Pick<Job, 'id'>[], intervalMs = 60_000) {
+  const ids = jobs.map((job) => job.id);
+  const timer = setInterval(() => {
+    void ctx.db
+      .query(
+        `UPDATE outbox_jobs SET locked_until=now()+interval '5 minutes'
+ WHERE id=ANY($1::uuid[]) AND status='processing' AND locked_by=$2`,
+        [ids, ctx.env.workerId],
+      )
+      .catch(() => {});
+  }, intervalMs);
+  timer.unref();
+  return () => clearInterval(timer);
+}
+
 export async function releaseLeases(ctx: Context) {
   await ctx.db.tx(async (tx) => {
     for (const table of ['outbox_jobs', 'git_sync_jobs']) {

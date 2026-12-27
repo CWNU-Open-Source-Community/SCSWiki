@@ -4,7 +4,7 @@ import { closeContext, createContext, type AppDeps, type Context } from './conte
 import { planNextBatch, type GitSyncDeps } from './git-sync/planner';
 import { reconcileOpenBatch } from './git-sync/reconcile';
 import { deliver } from './jobs/fanout';
-import { claimJobs, releaseLeases, runJob } from './jobs/runner';
+import { claimJobs, holdLeases, releaseLeases, runJob } from './jobs/runner';
 import { sweep } from './jobs/sweep';
 import { logEvent } from './lib/logger';
 
@@ -96,9 +96,14 @@ export async function startWorker(options: WorkerOptions = {}): Promise<WorkerHa
     if (stopping || !ctx.env.configured) return;
     while (!stopping) {
       const jobs = await claimJobs(ctx.db, ctx.env.workerId);
-      for (const job of jobs) {
-        if (stopping) break;
-        await runJob(ctx, job);
+      const letGo = holdLeases(ctx, jobs);
+      try {
+        for (const job of jobs) {
+          if (stopping) break;
+          await runJob(ctx, job);
+        }
+      } finally {
+        letGo();
       }
       if (!stopping) {
         await deliver(ctx);
