@@ -106,12 +106,27 @@ describe('device code sessionStorage security, channelBadge, McpSetupPanel & Acc
     expect(channelBadge(null)).toBeNull();
   });
 
-  it('renders McpSetupPanel tabs starting with npx -y scswiki login and zero token strings', async () => {
-    const wrapper = mount(McpSetupPanel);
-    const tabs = wrapper.findAll('[role="tab"]');
-    expect(tabs).toHaveLength(4);
+  it('renders McpSetupPanel v02 two-step structure: 4 setup tabs (-s user, login-first, zero token leak, compact SKILL.md bar) and 5 copyable prompt scenarios', async () => {
+    const clipboardSpy = vi.fn<(text: string) => Promise<void>>(async () => undefined);
+    Object.defineProperty(window.navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: clipboardSpy },
+    });
 
-    for (const tab of tabs) {
+    const wrapper = mount(McpSetupPanel);
+    expect(wrapper.text()).toContain('1. 安装与登录（只需一次）');
+    expect(wrapper.text()).toContain('2. 提示词示例（直接复制发给 AI）');
+
+    // Section 1: 4 client setup tabs
+    const setupTabs = wrapper.findAll('.scs-mcp-tablist [role="tab"]');
+    expect(setupTabs).toHaveLength(4);
+
+    // Claude Code tab must include -s user global scope
+    expect(wrapper.text()).toContain(
+      'claude mcp add -s user --transport stdio scswiki -- npx -y scswiki mcp',
+    );
+
+    for (const tab of setupTabs) {
       await tab.trigger('click');
       await nextTick();
       const visibleText = wrapper.text();
@@ -119,18 +134,75 @@ describe('device code sessionStorage security, channelBadge, McpSetupPanel & Acc
       expect(visibleText).not.toContain('scs_pat_');
     }
 
-    // Check Windows cmd /c toggle in JSON tab
-    await tabs[2]!.trigger('click');
+    // Check Windows cmd /c toggle & Cherry Studio helper note in JSON tab
+    await setupTabs[2]!.trigger('click');
     await nextTick();
+    expect(wrapper.text()).toContain('Cherry Studio');
     const winToggle = wrapper.get('.scs-mcp-win-toggle');
     await winToggle.trigger('click');
     await nextTick();
     expect(wrapper.text()).toContain('"command": "cmd"');
     expect(wrapper.text()).toContain('"/c"');
 
+    // Compact single-row SKILL.md link + copy button
     const skillLink = wrapper.get('.scs-mcp-skill__link');
-    expect(skillLink.text()).toContain('给 AI 助手的投稿说明');
+    expect(skillLink.text()).toContain('给 AI 助手的投稿说明（SKILL.md）');
     expect(skillLink.attributes('href')).toBe('/skills/scswiki-contribute/SKILL.md');
+
+    const skillCopyBtn = wrapper.get('.scs-mcp-skill__btn');
+    expect(skillCopyBtn.text()).toBe('复制 Skill 安装命令');
+    await skillCopyBtn.trigger('click');
+    await flushPromises();
+    expect(skillCopyBtn.text()).toBe('已复制');
+    expect(clipboardSpy).toHaveBeenLastCalledWith(
+      'mkdir -p ~/.claude/skills/scswiki-contribute && curl -fsSL https://scswiki.com/skills/scswiki-contribute/SKILL.md -o ~/.claude/skills/scswiki-contribute/SKILL.md',
+    );
+
+    // Section 2: 5 scenario prompt pills/tabs + keyboard arrow navigation + copy button + guide link
+    const promptTabs = wrapper.findAll('.scs-mcp-prompt-tablist [role="tab"]');
+    expect(promptTabs.map((t) => t.text())).toEqual([
+      '传课程资料',
+      '页面纠错',
+      '写办事指南',
+      '添竞赛活动',
+      '按意见重交',
+    ]);
+
+    const expectedSnippets = [
+      '~/Desktop/操作系统期末考点.pdf',
+      '搜索「新生作息生活」页面并读取最新原文',
+      '计算机学院缓考申请流程',
+      'https://compiler.educg.net/',
+      'changes_requested',
+    ];
+
+    for (let i = 0; i < promptTabs.length; i += 1) {
+      await promptTabs[i]!.trigger('click');
+      await nextTick();
+      const visiblePromptCard = wrapper
+        .findAll('.scs-mcp-prompt-card')
+        .find((card) => !(card.element.parentElement as HTMLElement | null)?.hidden);
+      expect(visiblePromptCard).toBeDefined();
+      expect(visiblePromptCard!.text()).toContain(expectedSnippets[i]!);
+      expect(visiblePromptCard!.text()).not.toContain('scs_pat_');
+
+      const promptCopyBtn = visiblePromptCard!.get('.scs-mcp-copy-btn--brand');
+      expect(promptCopyBtn.text()).toBe('复制提示词');
+      await promptCopyBtn.trigger('click');
+      await flushPromises();
+      expect(promptCopyBtn.text()).toBe('已复制');
+      expect(clipboardSpy).toHaveBeenLastCalledWith(expect.stringContaining(expectedSnippets[i]!));
+    }
+
+    // Keyboard ArrowRight wraps from last (index 4) back to first (index 0)
+    await promptTabs[4]!.trigger('keydown', { key: 'ArrowRight' });
+    await nextTick();
+    expect(promptTabs[0]!.attributes('aria-selected')).toBe('true');
+
+    expect(wrapper.text()).toContain('AI 会先查重校验并展示预览，经你确认无隐私后才正式送审');
+    const guideLink = wrapper.get('.scs-mcp-prompt-foot__link');
+    expect(guideLink.text()).toContain('查看完整图文教程');
+    expect(guideLink.attributes('href')).toBe('/about/contribute#使用-ai-助手或命令行快速投稿');
 
     wrapper.unmount();
   });

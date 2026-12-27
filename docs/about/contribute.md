@@ -1,6 +1,6 @@
 ---
 title: 如何贡献
-description: 通过 Issue 或 Pull Request 参与 SCSWiki
+description: 通过站内投稿中心或 AI 助手向 SCSWiki 投稿与修订
 category: about
 audience:
   - 贡献者
@@ -8,287 +8,221 @@ content_type: verified
 status: active
 maintainers:
   - SCSWiki 维护组
-sources:
-  - name: GitHub Docs：使用 Fork
-    url: https://docs.github.com/en/pull-requests/how-tos/work-with-forks
-  - name: GitHub Docs：连接到 GitHub
-    url: https://docs.github.com/en/get-started/git-basics/set-up-git
-  - name: GitHub Docs：创建 Pull Request
-    url: https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/creating-a-pull-request
+sources: []
 ---
 
 <ContentMeta />
 
 # 如何贡献
 
-你现在可以直接通过站内[参与共建](/contribute/)免 Git 提交资料、活动、页面修订、问答指南或快速纠错；也可以继续通过 GitHub Issue 反馈问题，或通过 Pull Request（PR）直接完善仓库源码。第一次使用 Git 时，建议先阅读 [Git 入门](/development/git-basics)。
+SCSWiki 采用免代码仓库门槛的站内共建机制。无论你是想分享一份复习笔记、修正一处过期通知，还是整理一篇办事经验指南，都可以通过**网页投稿中心**或**你常用的 AI 助手 / 命令行**直接提交，无需安装版本控制工具或手动维护网站源码。
 
-:::: tip 选择合适的方式
+:::: tip 快速选择适合你的方式
 
-- **免 Git 站内投稿（推荐首选）**：前往[参与共建](/contribute/)，在浏览器内直接完成[上传课程资料](/contribute/material)、[提交活动](/contribute/event)、[改进页面](/contribute/revise)、[补充问答或指南](/contribute/faq)或[快速纠错](/contribute/fix)，经维护组审核通过后自动同步至公开仓库。
-- 只想在 GitHub 报告问题、暂时不方便修改：提交 Issue，写清页面地址、问题和可核验来源。
-- 已经准备好本地修改代码或批量维护文档：按下方教程 Fork 仓库，在独立分支完成改动并创建 PR。
-- 涉及学校政策、费用、时间或个人信息：先确认公开来源和时效，不确定时宁可标记待核验。
+- **零安装直接投稿**：打开[参与共建](/contribute/)，在浏览器内按表单提示填写或拖入附件即可送审，未提交内容会自动保存在本机草稿箱。
+- **经常使用 AI 编程工具或终端**：按下方[使用 AI 助手或命令行快速投稿](#使用-ai-助手或命令行快速投稿)运行一次登录命令，直接对 AI 说一句自然语言即可完成查重、读取原文、上传 PDF / ZIP 与提交草稿。
+- **暂不注册站内账号**：可通过[内容纠错说明](/faq/content-correction)中的免登录反馈渠道或社区交流群告知维护组。
 
 ::::
 
-## 零、通过站内表单直接投稿与修订
+## 两种投稿方式速览
 
-如果你不想安装本地开发环境或配置 Git，可以直接打开[参与共建](/contribute/)：
+| 维度           | 方式一：网页投稿中心表单直投                       | 方式二：AI 助手或命令行快速投稿                                                                |
+| -------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| **入口与工具** | 浏览器直接打开[参与共建](/contribute/)             | Claude Code、Codex、Cursor、Trae、Windsurf、Antigravity、Cherry Studio 或终端 `npx -y scswiki` |
+| **前置准备**   | 零软件安装，校园网直连邮箱验证码即可登录           | 本机安装 Node.js `>= 20`，终端运行一次 `npx -y scswiki login`                                  |
+| **核心体验**   | 5 类结构化表单引导、实时差异预览、本机草稿自动保存 | 一句自然语言自动查重、读取最新源文防冲突、流式直传 PDF / ZIP 大附件并自动生成规范稿件          |
+| **适用人群**   | 绝大多数日常资料分享、随手纠错与指南撰写           | 习惯在本地整理笔记或高频使用 AI 助手协助排版的同学                                             |
 
-1. 根据内容类型选择对应表单：[快速纠错](/contribute/fix)、[改进页面](/contribute/revise)、[上传课程资料](/contribute/material)、[提交活动](/contribute/event)或[补充问答或指南](/contribute/faq)。
-2. 填写内容并附上可公开核验的来源说明；未提交前草稿会自动保存在本机浏览器。
-3. 选择公开署名或匿名发布，提交后可在[我的贡献](/account/contributions)跟踪审核与同步进度。
+所有通过上述两种方式提交的稿件均支持自由选择**公开署名**或**匿名发布**。稿件经学院维护者人工审核通过后，**秒级在全站检索与智能助手中生效**，并按稿件类型与内容质量自动计入[贡献值排行榜](/leaderboard/)。
 
-若希望直接编辑仓库源码、调整组件或提交跨页面改动，请继续阅读下方的 GitHub Fork 与 Pull Request 完整流程。
+## 在网页投稿中心直接提交
 
-## 一、登录 GitHub 并创建 Fork
+### 五类预设投稿入口
 
-登录 [GitHub](https://github.com/)，然后进入 [SCSWiki 官方仓库](https://github.com/CWNU-Open-Source-Community/SCSWiki)。
+打开[参与共建](/contribute/)（或点击任意知识库文章底部的「改进本页 / 快速纠错」），根据你的内容选择对应表单：
 
-点击页面右上角的 **Fork**，再选择 **Create fork**，在自己的 GitHub 账号下创建一份仓库副本。创建完成后请检查：
+1. **[上传课程资料](/contribute/material)**：上传课堂复习笔记、考点提纲、实验指导总结或已获合法授权的课程资料。支持 PDF / Office 文档（单文件 `<= 50 MB`）与 ZIP 压缩包（单文件 `<= 100 MB`）云端隔离直传，系统会自动完成文件头校验、压缩包结构检查与安全扫描。
+2. **[提交竞赛与活动](/contribute/event)**：补充面向本科生的学科竞赛、开源之夏 / 编程夏令营或校园技术活动，填写官方网站、报名时间窗口与备赛路线，过审后自动加入活动目录。
+3. **[改进现有页面](/contribute/revise)**：自动载入站内任意页面的最新 Markdown 原文，适合补充新章节、更新跨学年政策通知或完善操作步骤，支持修改前后左右对比预览。
+4. **[补充问答或办事指南](/contribute/faq)**：新增一条高频常见问答（FAQ），或撰写一篇结构完整的校园办事流程、专业学习路线与新生生活专题指南。
+5. **[快速纠错](/contribute/fix)**：无需通篇编辑正文，直接从页面原文中选取错别字、过期日期、失效链接或单句事实错误并填写修正建议。
 
-- 页面顶部的仓库所有者是你的 GitHub 用户名；
-- 页面显示它 Fork 自 `CWNU-Open-Source-Community/SCSWiki`。
+### 网页提交流程
 
-## 二、安装工具并运行项目
+1. **选择投稿类型**：进入上方任一表单页面，未登录时也可先试填（内容实时自动保存在本机浏览器）。
+2. **填写内容与来源授权说明**：按字段提示补充正文、公开来源链接（`https://`）或资料原创授权说明，上传所需附件。
+3. **选择署名方式并确认许可**：选择「公开署名」或「匿名发布」，勾选确认内容不含个人隐私信息，并同意按 CC BY-SA 4.0 协议共享。
+4. **提交维护者审核**：点击提交后，稿件立即进入维护者内容审核台队列。
+5. **跟踪进度与在线重交**：前往[我的贡献](/account/contributions)查看实时审核状态与得分记录；若维护者退回并附上修改建议（`待修改`），可直接在线打开原稿补充修改后重新提交。
 
-### 1. 准备 Git、Node.js 和编辑器
+## 使用 AI 助手或命令行快速投稿
 
-本项目需要：
+如果你平时使用 Claude Code、Codex、Cursor、Windsurf、Trae、Antigravity、Cherry Studio 等 AI 客户端，只需 1 分钟完成授权接入，即可让 AI 帮你完成检索查重、读取页面原文、上传本地资料与格式校验。
 
-- Git，安装和首次设置见 [Git 入门](/development/git-basics)；
-- Node.js `>=24.0.0`，可从 [Node.js 官方下载页](https://nodejs.org/en/download) 安装；
-- 一个文本编辑器，下面以 [VS Code](https://code.visualstudio.com/Download) 为例，也可以使用其他编辑器。
+### 第 1 步：首次登录授权（只需一次）
 
-安装 Node.js 后请重新打开终端；如果使用 VS Code，也请重启 VS Code，再检查版本：
-
-```bash
-git --version
-node --version
-```
-
-### 2. 克隆自己的 Fork
-
-先选择一个不属于其他 Git 仓库的目录，用来保存项目。
-
-下面命令中的 `YOUR-USERNAME` 必须替换为你的 GitHub 用户名，不能原样复制：
+确保本机已安装 Node.js（版本 `>= 20`），在终端运行：
 
 ```bash
-git clone https://github.com/YOUR-USERNAME/SCSWiki.git
-cd SCSWiki
+npx -y scswiki login
 ```
 
-克隆完成后，使用 VS Code 打开 `SCSWiki` 目录。
+终端会显示一组 8 位设备验证码（例如 `WDJB-MJHT`）并自动在浏览器打开[设备授权页](/account/device)。登录你的 SCSWiki 账号后，核对网页与终端显示的设备码完全一致，勾选确认并点击「允许」，本机即完成授权（默认有效期 90 天）。
 
-### 3. 安装依赖
+:::: info 无浏览器服务器环境与令牌安全边界
 
-仓库在 `package.json` 中指定 pnpm `9.15.4`。优先通过 Corepack 启用该版本，再安装依赖：
+- **无图形界面 / 远程服务器**：如果当前终端无法打开浏览器，请先在任意带浏览器的设备上进入[我的账号](/account/)页面，在「命令行与 AI 工具」面板点击「创建令牌」手动生成专用访问令牌，再通过标准输入安全导入（避免明文令牌留在终端历史记录中）：
+
+  ```bash
+  printf '%s\n' '你的专用访问令牌' | npx -y scswiki login --token-stdin
+  ```
+
+- **最小权限物理隔离**：专用令牌仅具备投稿读写权限（读取公开页面原文、上传课程附件、创建与修改你本人的投稿草稿），**无法访问内容审核台，也无法修改密码、换绑邮箱或注销账号**。
+- **随时一键撤销**：你可随时在[我的账号](/account/)的「命令行与 AI 工具」面板一键撤销任意设备或令牌，也可在本机运行 `npx -y scswiki logout` 立即注销并清除本地凭据。
+
+::::
+
+### 第 2 步：接入你的 AI 客户端
+
+完成第 1 步登录后，所有 AI 客户端均会自动复用本机安全凭据，**以下配置命令与 JSON 中均不包含任何密钥或令牌**，可放心复制执行。
+
+#### Claude Code
+
+添加用户级（`-s user`）全局 MCP 服务，并安装官方投稿规范技能 `SKILL.md`（内置查重步骤、事实核验边界与提交前确认规则）：
 
 ```bash
-corepack enable
-corepack prepare pnpm@9.15.4 --activate
-pnpm --version
-pnpm install
+claude mcp add -s user --transport stdio scswiki -- npx -y scswiki mcp
+mkdir -p ~/.claude/skills/scswiki-contribute && curl -fsSL https://scswiki.com/skills/scswiki-contribute/SKILL.md -o ~/.claude/skills/scswiki-contribute/SKILL.md
 ```
 
-如果终端提示找不到 `corepack`，可以改用下面的固定版本安装方式，然后再运行 `pnpm install`：
+#### Codex
+
+在终端一键注册 `scswiki` MCP 服务：
 
 ```bash
-npm install --global pnpm@9.15.4
+codex mcp add scswiki -- npx -y scswiki mcp
 ```
 
-两种 pnpm 安装方式选择一种即可。若全局安装提示权限不足，请优先使用 Corepack 或参考 pnpm 官方安装说明，不要切换到 `root` 用户运行项目命令。
+#### Cursor / Windsurf / Trae / Antigravity / Cherry Studio
 
-### 4. 启动本地预览
+将以下 JSON 写入客户端的 MCP 配置文件（Cursor 路径为 `~/.cursor/mcp.json`，Windsurf 路径为 `~/.codeium/windsurf/mcp_config.json`；Trae、Antigravity、Cherry Studio 请在客户端设置页的 MCP 配置区直接粘贴）：
 
-```bash
-pnpm dev
+- **macOS / Linux 标准配置**：
+
+```json
+{
+  "mcpServers": {
+    "scswiki": {
+      "command": "npx",
+      "args": ["-y", "scswiki", "mcp"]
+    }
+  }
+}
 ```
 
-打开终端实际显示的本地地址，通常是 `http://localhost:5173`；如果端口被占用，开发服务器会使用其他端口。
+- **Windows 配置**（若客户端无法直接定位 `npx`，请改用 `cmd /c` 方式启动）：
 
-开发服务器会持续占用当前终端。预览期间请保持它运行，并在 VS Code 中新建第二个终端执行后续命令；不再需要预览时，可回到该终端按 `Ctrl+C` 停止。
-
-## 三、配置远程仓库并同步主分支
-
-查看当前远程仓库：
-
-```bash
-git remote -v
+```json
+{
+  "mcpServers": {
+    "scswiki": {
+      "command": "cmd",
+      "args": ["/c", "npx", "-y", "scswiki", "mcp"]
+    }
+  }
+}
 ```
 
-刚克隆自己的 Fork 时，输出通常类似：
+如果你使用其他支持技能说明文件的 Agent 工具，也可以直接让它读取公开技能文档：[给 AI 助手的投稿说明（SKILL.md）](https://scswiki.com/skills/scswiki-contribute/SKILL.md)。
+
+### 第 3 步：给 AI 下提示词的三要素与五大场景示例
+
+向 AI 交代投稿任务时，只需在自然语言中包含**三要素**：
+
+1. **目标课程或页面名称**（例如“计算机操作系统”或“新生作息生活”）；
+2. **事实来源或本地文件路径**（学校 / 主办方公开通知 `https://` 链接、亲身办理的学期时间，或本机 PDF / ZIP 文件路径与原创授权说明）；
+3. **先发预览确认再送审**（让 AI 先建草稿或展示对比摘要）。
+
+**安全确认机制**：按照 `scswiki` 工具规范，AI 会先自动检索查重、校验稿件格式并向你展示标题、正文预览与附件扫描状态，**明确询问你确认不含个人隐私且同意按 CC BY-SA 4.0 公开发布后，才会正式提交审核，绝不会未经同意擅自送审**。
+
+你可以直接复制以下 5 类高频场景提示词（将括号或书名号内信息替换为你的实际内容）发给 AI：
+
+#### 1. 上传本地 PDF / ZIP 课程资料
 
 ```text
-origin  https://github.com/YOUR-USERNAME/SCSWiki.git (fetch)
-origin  https://github.com/YOUR-USERNAME/SCSWiki.git (push)
+帮我用 scswiki 向「计算机操作系统」投一份复习资料，文件是 ~/Desktop/操作系统期末考点.pdf（2026-Fall，本人原创整理）。先建草稿并把标题简介和扫描状态发我确认，确认后再提交审核。
 ```
 
-`origin` 指向你自己的 Fork。再添加官方仓库为 `upstream`，这一步只需执行一次：
-
-```bash
-git remote add upstream https://github.com/CWNU-Open-Source-Community/SCSWiki.git
-git remote -v
-```
-
-如果出现 `remote upstream already exists`，不要重复添加，先检查现有地址是否正确。
-
-### GitHub 认证方式
-
-同步公开仓库不需要先配置 SSH。向自己的 Fork 推送时，可以使用 HTTPS，也可以自行选择 SSH：
-
-- 使用 HTTPS 时，GitHub 不接受账户密码进行 Git 操作。首次推送通常会通过浏览器、Git Credential Manager 或令牌完成认证。
-- 使用 SSH 时，请按照 [GitHub 官方说明](https://docs.github.com/en/authentication/connecting-to-github-with-ssh) 生成并添加密钥，不要用 `sudo` 或切换到 `root` 用户操作。
-- 不要把密码、访问令牌或私钥写进远程地址、源码、截图或聊天记录；共用电脑上不要长期保存凭据。
-
-每次开始新任务前，同步官方 `main`：
-
-```bash
-git switch main
-git fetch upstream
-git merge --ff-only upstream/main
-git push origin main
-```
-
-`git fetch` 只获取远程状态；`--ff-only` 可以避免同步时意外产生合并提交。若合并失败，先运行 `git status` 查看原因，不要直接强制推送。
-
-## 四、创建任务分支并完成修改
-
-先确认要处理的 Issue、页面错误或内容任务，不要直接把教程中的演示文字提交到仓库。下面假设任务是更新已有的校园网络说明。
-
-创建并检查任务分支：
-
-```bash
-git switch -c docs/update-campus-network
-git branch --show-current
-```
-
-分支名应简短描述本次任务，例如：
+#### 2. 给现有页面纠错或更新过时通知
 
 ```text
-docs/update-campus-network   文档修改
-fix/broken-campus-link       修复错误
-feat/new-search-filter       新功能
-refactor/sidebar-data        重构
-chore/update-tooling         工程配置
+帮我在 SCSWiki 搜索「新生作息生活」页面并读取最新原文，按学校公开通知（https://...）修正其中的过时信息；先把改前改后的对比发我确认，确认后再提交审核。
 ```
 
-然后在编辑器中打开本次任务对应的真实文件，按照 Issue 或核验结果修改并保存。本例对应 `docs/campus/network.md`。
-
-如果要新增页面，还应：
-
-1. 先确认目标目录中没有同名文件或相同 URL；
-2. 参考同目录页面或站内维护者模板页（如[校园网络连接指南模板](/campus/network-template)、[科研与实验室信息模板](/research/lab-template)）补全 Front Matter、`<ContentMeta />`、来源和核验状态；
-3. 按项目现有结构更新 `docs/.vitepress/sidebar.ts`；
-4. 不编造学校政策，不写入账号、联系方式等个人敏感信息；
-5. 参考仓库根目录的 [内容贡献规范](https://github.com/CWNU-Open-Source-Community/SCSWiki/blob/main/CONTENT_GUIDE.md)。
-
-回到本地预览地址检查页面内容、链接和侧边栏。若示例中约定更新校园网络页，则访问 `/campus/network`。
-
-## 五、检查、提交并推送
-
-下面仍以“已经修改并保存 `docs/campus/network.md`”为例。其他任务必须把路径和分支名替换为自己的实际内容。
-
-```bash
-git status
-git diff -- docs/campus/network.md
-pnpm check
-git add docs/campus/network.md
-git diff --staged
-git commit -m "docs: 更新校园网络说明"
-git status
-git push -u origin docs/update-campus-network
-```
-
-注意：
-
-- `pnpm check` 包含类型检查、Markdown 检查、格式检查、内容校验、链接检查、测试和生产构建。
-- `git add` 后应写出本次实际修改的一个或多个文件路径；新增页面时通常还要暂存相应的侧边栏文件。
-- 不把 `git add .` 当作默认操作，避免夹带 `.env`、临时文件、密码或无关改动。
-- `git diff --staged` 展示真正会进入提交的内容，务必逐项检查；若进入分页界面，按 `q` 退出。
-- 一组改动只需执行一次 `git commit`。提交信息可使用中文或英文，重点是简短说明“做了什么”。
-
-常见提交类型：
-
-- `docs:` 文档修改；
-- `fix:` 修复问题；
-- `feat:` 添加功能；
-- `refactor:` 重构；
-- `test:` 测试；
-- `chore:` 工程配置；
-- `style:` 格式调整。
-
-第一次推送使用 `git push -u origin 分支名`；同一个 PR 后续有新提交时，执行普通的 `git push` 即可。
-
-## 六、创建 Pull Request
-
-打开自己的 GitHub Fork。推送成功后，页面通常会显示 **Compare & pull request**，点击后确认：
+#### 3. 补充办事经验指南或新生 FAQ
 
 ```text
-base repository: CWNU-Open-Source-Community/SCSWiki
-base branch: main
-head repository: 你的 Fork
-compare branch: 本次任务分支
+先帮我在 SCSWiki 查重有没有「计算机学院缓考申请流程」；如果没有，按我 2026 秋季学期的亲身办理经验整理一篇指南草稿（记不准的具体天数请标“待核验”），先发我过目。
 ```
 
-PR 标题应直接说明改动，例如 `docs: 更新校园网络说明`。描述可以参考：
+#### 4. 新增学科竞赛或开源活动
 
-```markdown
-## 修改内容
-
-- 更新校园网络说明
-- 修正过期内容并补充来源
-
-## 修改原因
-
-说明原页面存在的问题，以及本次修改如何解决。
-
-## 信息来源
-
-- 学校公开通知：
-- 学院公开通知：
-- 其他核验方式：
-
-## 本地检查
-
-- [x] `pnpm check`
-- [x] 检查桌面端和移动端页面
-- [x] 未包含个人隐私或凭据信息
-- [x] 对时效性内容标明来源和核验状态
-
-## 截图
-
-如涉及页面样式，请附上修改前后截图。
+```text
+先在 SCSWiki 搜一下有没有「编译系统设计赛（毕昇杯）」；如果没有，参考大赛官网 https://compiler.educg.net/ 拟一份竞赛词条草稿并完成格式校验，先把摘要发我确认。
 ```
 
-只勾选自己实际完成的检查，然后点击 **Create pull request**。PR 创建后可在 SCSWiki 交流群通知维护者审核。
+#### 5. 查看投稿状态并按审核员意见一键修改重交
 
-收到评审意见后，继续在同一分支修改、检查、提交并推送，原 PR 会自动更新，不需要重新创建。
+```text
+帮我用 scswiki 查看我最近的投稿状态；如果有被审核员退回要求修改（changes_requested）的稿件，读出审核意见并按意见帮我改好草稿发我确认。
+```
 
-## 七、PR 合并后同步与清理
+### 附：常用命令行速查
 
-确认 PR 已合并后，回到本地仓库同步主分支：
+除了在 AI 客户端中对话调用外，你也可以直接在终端使用 `npx -y scswiki` 完成检索、阅读、校验与投稿管理：
+
+| 常用命令                                                                        | 功能说明                                                                |
+| ------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `npx -y scswiki whoami`                                                         | 查看当前登录身份、令牌前缀与权限范围                                    |
+| `npx -y scswiki search 操作系统`                                                | 搜索知识库页面、课程资料或竞赛活动                                      |
+| `npx -y scswiki courses`                                                        | 查看全部课程键（`courseKey`）与现有资料分类                             |
+| `npx -y scswiki read /start/faq -o faq.md`                                      | 读取页面最新 Markdown 原文到本地（自动生成 `.scswiki.json` 基线防冲突） |
+| `npx -y scswiki validate page_revision --file revision.json --body-file faq.md` | 校验投稿 JSON 与 Markdown 正文格式规范                                  |
+| `npx -y scswiki submit course_material --file material.json --attach 考点.pdf`  | 提交投稿或直传资料附件（加 `--draft` 可仅保存云端草稿）                 |
+| `npx -y scswiki submissions --id <投稿编号>`                                    | 查看我的投稿列表，或按编号读取完整详情与审核意见                        |
+| `npx -y scswiki revise <投稿编号> --file material.json`                         | 按审核员意见修订并重新提交已有稿件                                      |
+| `npx -y scswiki withdraw <投稿编号>`                                            | 撤回尚未过审的稿件                                                      |
+| `npx -y scswiki logout`                                                         | 撤销当前设备令牌并清除本机凭据                                          |
+
+终端连续操作示例：
 
 ```bash
-git switch main
-git fetch upstream
-git merge --ff-only upstream/main
-git push origin main
+npx -y scswiki whoami
+npx -y scswiki search 操作系统
+npx -y scswiki courses
+npx -y scswiki read /start/faq -o faq.md
+npx -y scswiki validate page_revision --file revision.json --body-file faq.md
+npx -y scswiki submit page_revision --file revision.json --body-file faq.md
+npx -y scswiki submissions
 ```
 
-先尝试删除已经完成的本地任务分支：
+## 事实核验与版权隐私规范
 
-```bash
-git branch -d docs/update-campus-network
-```
+SCSWiki 的内容会被学弟学妹用于选课、报名竞赛和办理学籍事务。为保障内容可靠、合规且长期可维护，提交前请核对以下三项准则（详见[内容可信度说明](/about/trust)与[隐私与内容边界](/about/privacy-boundary)）：
 
-如果 PR 使用 Squash Merge 合并，`git branch -d` 可能因无法确认合并关系而安全拒绝。先在 GitHub 确认 PR 已合并，并核对分支没有需要保留的提交；不确定时先保留分支。
+- **区分「已核验事实」与「待核验经验」**：
+  - **已核验**：涉及学校与学院政策、收费标准、报名截止时间、学分与成绩认定、具体办事窗口与规则时，请务必附上学校、学院或主办方公开发布的 `https://` 通知链接。
+  - **待核验**：若属于个人亲身办理经验，或暂未查到当届正式通知，请注明经验发生的学年学期（如“2026 秋季学期个人办理经验”），对记不准的天数、金额或变动项直接在正文标注“待核验”，并在审核备注中说明待补充项，切勿编造链接或将个人记忆写成正式规定。
+- **严禁写入个人隐私与内部敏感信息**：
+  - 正文、备注与附件中**严禁包含手机号、学号、身份证号、个人邮箱、QQ 号、未公开群号以及需要校内账号登录的内部系统链接**。
+  - 上传 PDF、Office 文档或 ZIP 压缩包前，请检查并清除封面、页眉页脚、批注与文档属性中的姓名和学号。
+- **遵守课程资料版权与授权边界**：
+  - 上传的课程资料须为**本人原创整理**（课堂笔记、考点梳理、实验报告模板）、**已获小组成员共同授权**的学习成果，或明确允许公开传播的开放资料。
+  - **严禁上传未获授权的试卷原件、受版权保护的教材 / 课件完整扫描件或商业教辅材料**。
 
-确认 PR 已合并且分支内容无需保留后，再删除 Fork 上的远程任务分支：
+## 审核流程与贡献值及群机器人联动
 
-```bash
-git push origin --delete docs/update-campus-network
-```
-
-以后每次贡献都重复“同步 `main` → 创建任务分支 → 修改和预览 → 检查 → 精确暂存 → 提交并推送 → 创建 PR”这个闭环。
+1. **人工审核与秒级生效**：每份投稿提交后均由学院维护者在内容审核台核对事实来源、排版质量与附件安全状态。审核通过后，内容秒级更新至全站页面检索与右下角智能助手知识库，并自动归档至公开知识库记录。
+2. **贡献值激励与荣誉排行**：稿件过审后系统将按投稿类型与质量档位自动发放贡献值，公开署名的贡献者将实时登上[贡献值排行榜](/leaderboard/)及对应页面的「本页共建者」名单。
+3. **QQ 群机器人联动查询**：前往[绑定 QQ](/account/qq)生成 6 位验证码完成群机器人账号关联后，不仅可以在收到审核结果时获得提醒，还能在 SCSWiki 社区交流群内直接发送 `@SCSWiki知识库助手 /me` 查看个人积分与共建头衔，或发送 `@SCSWiki知识库助手 /rank` 查看学期榜与总榜排名。

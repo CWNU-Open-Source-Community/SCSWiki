@@ -33,7 +33,7 @@ sources: []
 - [提交过期内容反馈（outdated-content.yml）](https://github.com/CWNU-Open-Source-Community/SCSWiki/issues/new?template=outdated-content.yml)：用于提示政策、时间窗口、名额或培养方案已有新学年通知。
 - [提交新内容建议（new-content.yml）](https://github.com/CWNU-Open-Source-Community/SCSWiki/issues/new?template=new-content.yml)：用于建议补充缺失的课程资料、学习指南或办事说明。
 
-熟悉 Git 协作的同学也可以阅读[如何贡献](/about/contribute)，直接发起 Pull Request 修改对应页面。
+习惯使用终端或 AI 编程工具的同学，也可以参考[如何贡献](/about/contribute#使用-ai-助手或命令行快速投稿)，在 Claude Code、Cursor、Codex 等客户端中直接读取页面最新原文并提交修订。
 
 ## 方式三：免账号的社区交流群反馈
 

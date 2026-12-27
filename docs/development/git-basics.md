@@ -221,7 +221,7 @@ git branch --show-current
 
 ## 为 SCSWiki 创建 Pull Request
 
-下面是一条从 Fork 到 PR 的最小路径。完整的项目运行和贡献说明见 [参与贡献](/about/contribute)。
+下面是一条从 Fork 到 PR 的最小路径。若你只是想向 SCSWiki 投稿课程资料、补充指南或纠错，无需使用 Git，可直接前往[参与共建](/contribute/)或阅读[如何贡献](/about/contribute)。
 
 请打开一个新终端，或者先离开前面的 `git-practice` 练习仓库并回到普通工作目录。不要把 SCSWiki 克隆到另一个 Git 仓库内部。
 
@@ -259,7 +259,7 @@ git switch -c docs/improve-git-guide
 
 创建任务分支后，先按照实际任务修改并保存文件。下面假设本次任务就是完善 `docs/development/git-basics.md`；处理其他任务时，必须换成自己的实际文件路径。
 
-以下以已经按照 [参与贡献](/about/contribute) 安装 Node.js、pnpm 和项目依赖为前提。完成修改后，先运行 SCSWiki 的项目检查：
+完成修改后，如果本地已按仓库根目录 `CONTRIBUTING.md` 安装 Node.js、pnpm 和项目依赖，可先运行 SCSWiki 的项目检查：
 
 ```bash
 pnpm check

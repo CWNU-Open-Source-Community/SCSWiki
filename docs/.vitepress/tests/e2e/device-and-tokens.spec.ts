@@ -197,12 +197,60 @@ test.describe('Track F G8: Device auth, scoped tokens, MCP setup, SKILL.md, revi
     expect(storageDump.href).not.toContain('scs_pat_');
 
     const mcpCard = tokensSection.locator('.scs-mcp-card');
-    for (const tabBtn of await mcpCard.locator('[role="tab"]').all()) {
+    await expect(mcpCard).toContainText('AI 客户端与终端接入');
+    await expect(mcpCard).toContainText(
+      '先在终端运行一次登录接入，再复制下方提示词发给 AI 即可快速投稿。',
+    );
+    await expect(mcpCard).toContainText('1. 安装与登录（只需一次）');
+    await expect(mcpCard).toContainText(
+      'claude mcp add -s user --transport stdio scswiki -- npx -y scswiki mcp',
+    );
+    await expect(mcpCard.locator('.scs-mcp-skill__link')).toContainText(
+      '给 AI 助手的投稿说明（SKILL.md）',
+    );
+    await expect(mcpCard.locator('.scs-mcp-skill__btn')).toHaveText('复制 Skill 安装命令');
+
+    // Verify flush top & bottom outer borders between left & right cards on desktop (>= 960px)
+    const cardAlignment = await tokensSection.evaluate((section) => {
+      const left = section.querySelector('.scs-tokens-card')?.getBoundingClientRect();
+      const right = section.querySelector('.scs-mcp-card')?.getBoundingClientRect();
+      if (!left || !right) return null;
+      return {
+        topDiff: Math.abs(left.top - right.top),
+        bottomDiff: Math.abs(left.bottom - right.bottom),
+      };
+    });
+    expect(cardAlignment).not.toBeNull();
+    expect(cardAlignment!.topDiff).toBeLessThanOrEqual(1);
+    expect(cardAlignment!.bottomDiff).toBeLessThanOrEqual(1);
+
+    for (const tabBtn of await mcpCard.locator('.scs-mcp-tablist [role="tab"]').all()) {
       await tabBtn.click();
       const mcpText = await mcpCard.innerText();
       expect(mcpText).toContain('npx -y scswiki login');
       expect(mcpText).not.toContain('scs_pat_');
     }
+
+    // Section 2: 5 scenario prompt pills/tabs switching cleanly
+    await expect(mcpCard).toContainText('2. 提示词示例（直接复制发给 AI）');
+    const promptTabs = mcpCard.locator('.scs-mcp-prompt-tablist [role="tab"]');
+    await expect(promptTabs).toHaveCount(5);
+    const expectedPromptSnippets = [
+      '~/Desktop/操作系统期末考点.pdf',
+      '新生作息生活',
+      '计算机学院缓考申请流程',
+      'https://compiler.educg.net/',
+      'changes_requested',
+    ];
+    for (let idx = 0; idx < expectedPromptSnippets.length; idx += 1) {
+      await promptTabs.nth(idx).click();
+      await expect(mcpCard).toContainText(expectedPromptSnippets[idx]!);
+      expect(await mcpCard.innerText()).not.toContain('scs_pat_');
+    }
+    await expect(mcpCard.locator('.scs-mcp-prompt-foot__link')).toHaveAttribute(
+      'href',
+      '/about/contribute#使用-ai-助手或命令行快速投稿',
+    );
 
     // Closing the reveal banner permanently removes the plaintext token
     await revealRegion.getByRole('button', { name: '关闭' }).click();
@@ -297,6 +345,7 @@ test.describe('Track F G8: Device auth, scoped tokens, MCP setup, SKILL.md, revi
       ['/account/device?code=NNNN-NNNN', '.scs-device-net-warn'],
       ['/account/#tokens', '#tokens'],
       ['/contribute/', '#cli-mcp'],
+      ['/about/contribute', 'h1'],
     ] as const;
 
     await page.setViewportSize({ width: 320, height: 740 });
@@ -367,17 +416,123 @@ test.describe('Track F G8: Device auth, scoped tokens, MCP setup, SKILL.md, revi
 
     await page.goto('/account/#tokens');
     await expect(page.locator('#tokens')).toContainText('命令行与 AI 工具');
-    // Keyboard ArrowRight navigation on McpSetupPanel tablist
-    const firstMcpTab = page.locator('#tokens [role="tab"]').first();
+    // Keyboard ArrowRight navigation on McpSetupPanel setup & prompt tablists
+    const firstMcpTab = page.locator('#tokens .scs-mcp-tablist [role="tab"]').first();
     await firstMcpTab.focus();
     await page.keyboard.press('ArrowRight');
-    await expect(page.locator('#tokens [role="tab"]').nth(1)).toHaveAttribute(
+    await expect(page.locator('#tokens .scs-mcp-tablist [role="tab"]').nth(1)).toHaveAttribute(
       'aria-selected',
       'true',
     );
 
+    const firstPromptTab = page.locator('#tokens .scs-mcp-prompt-tablist [role="tab"]').first();
+    await firstPromptTab.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(
+      page.locator('#tokens .scs-mcp-prompt-tablist [role="tab"]').nth(1),
+    ).toHaveAttribute('aria-selected', 'true');
+
     const tokensAxe = await new AxeBuilder({ page }).exclude('.scs-floating-actions').analyze();
     expect(tokensAxe.violations).toEqual([]);
+
+    // Navigate via McpSetupPanel "查看完整图文教程 →" anchor link to /about/contribute
+    await page.locator('#tokens .scs-mcp-prompt-foot__link').click();
+    await expect(page).toHaveURL(/\/about\/contribute#/);
+    const aiSectionHeading = page.locator('h2#使用-ai-助手或命令行快速投稿');
+    await expect(aiSectionHeading).toBeVisible();
+
+    const contributeMainText = await page.locator('main').innerText();
+    expect(contributeMainText).toContain('两种投稿方式速览');
+    expect(contributeMainText).toContain('在网页投稿中心直接提交');
+    expect(contributeMainText).toContain('使用 AI 助手或命令行快速投稿');
+    expect(contributeMainText).toContain('npx -y scswiki login');
+    expect(contributeMainText).toContain('claude mcp add -s user');
+    expect(contributeMainText).not.toContain('Create fork');
+    expect(contributeMainText).not.toContain('Pull Request');
+    expect(contributeMainText).not.toContain('git clone');
+    expect(contributeMainText).not.toContain('git push');
+
+    const contributeAxe = await new AxeBuilder({ page }).exclude('.scs-floating-actions').analyze();
+    expect(contributeAxe.violations).toEqual([]);
+  });
+
+  test('captures v02 live visual verification screenshots when SCS_V02_SHOTS_DIR is set', async ({
+    page,
+  }) => {
+    const shotsDir = process.env.SCS_V02_SHOTS_DIR?.trim();
+    test.skip(!shotsDir, 'SCS_V02_SHOTS_DIR is not set');
+    if (!shotsDir) return;
+
+    test.setTimeout(120_000);
+    await mkdir(shotsDir, { recursive: true });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await seedSession(page, { role: 'student', hint: true, theme: 'light' });
+
+    // 1. account-tokens-v02-desktop-light.png (1440x900)
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/account/#tokens');
+    const tokensSection = page.locator('#tokens');
+    await expect(tokensSection).toContainText('AI 客户端与终端接入');
+    await expect(tokensSection.getByTestId('active-token-quota')).toHaveText('有效令牌 3 / 10');
+    await expect(tokensSection.locator('.scs-token-list').first()).toBeVisible();
+    await tokensSection.evaluate((el) => {
+      el.scrollIntoView({ block: 'center', behavior: 'instant' });
+    });
+    await page.screenshot({
+      path: path.join(shotsDir, 'account-tokens-v02-desktop-light.png'),
+    });
+
+    // 2. account-tokens-v02-desktop-dark.png (1440x900)
+    await page.evaluate(() => {
+      window.localStorage.setItem('vitepress-theme-appearance', 'dark');
+    });
+    await page.reload();
+    await expect(page.locator('html')).toHaveClass(/dark/);
+    await expect(tokensSection).toContainText('AI 客户端与终端接入');
+    await expect(tokensSection.getByTestId('active-token-quota')).toHaveText('有效令牌 3 / 10');
+    await expect(tokensSection.locator('.scs-token-list').first()).toBeVisible();
+    await tokensSection.evaluate((el) => {
+      el.scrollIntoView({ block: 'center', behavior: 'instant' });
+    });
+    await page.screenshot({
+      path: path.join(shotsDir, 'account-tokens-v02-desktop-dark.png'),
+    });
+
+    // 3. account-tokens-v02-mobile-light.png (390x844)
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => {
+      window.localStorage.setItem('vitepress-theme-appearance', 'light');
+    });
+    await page.reload();
+    await expect(page.locator('html')).not.toHaveClass(/dark/);
+    await expect(tokensSection.locator('.scs-mcp-card')).toBeVisible();
+    await tokensSection.locator('.scs-mcp-card').evaluate((el) => {
+      el.scrollIntoView({ block: 'start', behavior: 'instant' });
+    });
+    await page.screenshot({
+      path: path.join(shotsDir, 'account-tokens-v02-mobile-light.png'),
+    });
+
+    // 4. contribute-hub-v02-desktop-light.png (1440x900, with #cli-mcp expanded)
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/contribute/');
+    const hubCliCard = page.locator('#cli-mcp');
+    await expect(hubCliCard).toBeVisible();
+    await hubCliCard.locator('details.scs-hub-cli__details summary').click();
+    await expect(hubCliCard.locator('.scs-mcp-setup')).toBeVisible();
+    await hubCliCard.evaluate((el) => {
+      el.scrollIntoView({ block: 'center', behavior: 'instant' });
+    });
+    await page.screenshot({
+      path: path.join(shotsDir, 'contribute-hub-v02-desktop-light.png'),
+    });
+
+    // 5. about-contribute-v02-desktop-light.png (1440x900)
+    await page.goto('/about/contribute');
+    await expect(page.locator('h1')).toContainText('如何贡献');
+    await page.screenshot({
+      path: path.join(shotsDir, 'about-contribute-v02-desktop-light.png'),
+    });
   });
 
   test('captures Track F live visual verification screenshots when SCS_TRACK_F_SHOTS_DIR is set', async ({
