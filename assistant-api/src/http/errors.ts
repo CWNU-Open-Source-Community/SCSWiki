@@ -20,6 +20,7 @@ const messages: Partial<Record<HttpErrorCode, string>> = {
   csrf_failed: '验证已失效，请刷新页面重试。',
   origin_not_allowed: '当前来源未获允许。',
   forbidden: '没有执行此操作的权限。',
+  review_only_account: '该全局超级管理员账号专用于审核治理，不参与内容投稿或贡献认领。',
   account_suspended: '账号已暂停使用。',
   otp_invalid: '验证码错误或已失效。',
   rate_limited: '请求太频繁，请稍后重试。',

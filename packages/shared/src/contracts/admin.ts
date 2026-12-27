@@ -352,21 +352,34 @@ export const adminGitClaimsQuerySchema = z.object({
   status: gitClaimSchema.shape.status.optional(),
   ...pageQuery,
 });
-export const adminGitClaimSchema = gitClaimSchema.extend({
-  user: personSchema,
+export const adminGitClaimItemSchema = gitClaimSchema.extend({
+  user: personSchema.extend({ id: idSchema }),
   statement: z.string().nullable(),
+  decidedAt: timestampSchema.nullable(),
+  decisionNote: z.string().nullable(),
   commitsBySemester: z.record(countSchema),
   awardedPoints: countSchema,
+  estimatedPoints: countSchema, // additional points if verified now, zero after a decision
 });
-export const adminGitClaimsResponseSchema = listOf(adminGitClaimSchema);
+export type AdminGitClaimItem = z.infer<typeof adminGitClaimItemSchema>;
+export const adminGitClaimsListResponseSchema = listOf(adminGitClaimItemSchema);
 /** POST /admin/git-claims/:id/decision */
-export const gitClaimDecisionRequestSchema = z
-  .object({ decision: z.enum(['verified', 'rejected']), note: noteText(1, 500).optional() })
+export const adminGitClaimDecisionRequestSchema = z
+  .object({
+    decision: z.enum(['verified', 'rejected']),
+    note: noteText(1, 500).optional(),
+    expectedPoints: countSchema.max(200).optional(), // on approval, reject a stale preview
+  })
   .strict();
-export const gitClaimDecisionResponseSchema = z.object({
+export const adminGitClaimDecisionResponseSchema = z.object({
   claim: gitClaimSchema,
   awardedPoints: countSchema,
 });
+// Keep the original names for existing clients.
+export const adminGitClaimSchema = adminGitClaimItemSchema;
+export const adminGitClaimsResponseSchema = adminGitClaimsListResponseSchema;
+export const gitClaimDecisionRequestSchema = adminGitClaimDecisionRequestSchema;
+export const gitClaimDecisionResponseSchema = adminGitClaimDecisionResponseSchema;
 
 // ----- Audit and system -----
 /** GET /admin/audit */

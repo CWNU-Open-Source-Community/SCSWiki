@@ -8,10 +8,18 @@ import { checkCsrf } from './csrf';
 import { limit } from './rate-limit';
 export { limit };
 
+export function isReviewOnlyHandle(ctx: Context, handle: string) {
+  return ctx.env.reviewOnlyHandles.has(handle.toLowerCase());
+}
+
+export function assertCanContribute(ctx: Context, user: { handle: string }) {
+  if (isReviewOnlyHandle(ctx, user.handle)) fail('review_only_account');
+}
+
 export async function guard(
   ctx: Context,
   req: FastifyRequest,
-  role: 'user' | 'reviewer' | 'admin' = 'user',
+  role: 'user' | 'contributor' | 'reviewer' | 'admin' = 'user',
   stepUp = false,
 ): Promise<Session> {
   if (req.bearer) fail('token_scope_forbidden');
@@ -19,6 +27,7 @@ export async function guard(
   if (!session) fail('unauthenticated');
   const write = !['GET', 'HEAD'].includes(req.method);
   if (write) checkCsrf(ctx, req, session.sessionId);
+  if (role === 'contributor') assertCanContribute(ctx, session);
   if (
     (role === 'admin' && session.role !== 'admin') ||
     (role === 'reviewer' && session.role === 'student')
@@ -34,6 +43,7 @@ export type SessionPrincipal = Session & { kind: 'session'; via: 'web' };
 export type TokenPrincipal = {
   kind: 'token';
   userId: string;
+  handle: string;
   tokenId: string;
   scopes: readonly TokenScope[];
   via: 'cli' | 'mcp';
@@ -47,12 +57,12 @@ export type Origin = ReturnType<typeof origin>;
 
 async function readToken(ctx: Context, req: FastifyRequest): Promise<TokenPrincipal> {
   const [row] = await ctx.db.query<
-    Pick<TokenPrincipal, 'tokenId' | 'userId' | 'scopes'> & {
+    Pick<TokenPrincipal, 'tokenId' | 'userId' | 'handle' | 'scopes'> & {
       status: string;
       touch: boolean;
     }
   >(
-    `SELECT t.id AS "tokenId", t.user_id AS "userId", t.scopes, u.status,
+    `SELECT t.id AS "tokenId", t.user_id AS "userId", t.scopes, u.status, u.handle,
             (t.last_used_at IS NULL OR t.last_used_at < now() - interval '5 minutes') AS touch
        FROM personal_access_tokens t JOIN users u ON u.id = t.user_id
       WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > now())`,
@@ -79,6 +89,7 @@ async function readToken(ctx: Context, req: FastifyRequest): Promise<TokenPrinci
     kind: 'token',
     tokenId: row.tokenId,
     userId: row.userId,
+    handle: row.handle,
     scopes: row.scopes,
     via: mcp ? 'mcp' : 'cli',
   };
@@ -92,6 +103,13 @@ export async function access(ctx: Context, req: FastifyRequest): Promise<Princip
   const write = req.method !== 'GET';
   await limit(ctx, 'token-' + (write ? 'write' : 'read'), token.userId, write ? 60 : 240, 60);
   return token;
+}
+
+// Existing CLI/MCP tokens must obey the same policy as browser sessions.
+export async function contributionAccess(ctx: Context, req: FastifyRequest) {
+  const who = await access(ctx, req);
+  assertCanContribute(ctx, who);
+  return who;
 }
 
 export async function tokenOnly(ctx: Context, req: FastifyRequest): Promise<TokenPrincipal> {

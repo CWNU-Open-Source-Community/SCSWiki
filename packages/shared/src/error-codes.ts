@@ -33,6 +33,7 @@ export const errorStatusByCode = {
   group_blocked: 403,
   ip_not_allowed: 403,
   origin_not_allowed: 403,
+  review_only_account: 403,
   scope_missing: 403,
   self_award_forbidden: 403,
   self_review_forbidden: 403,
@@ -114,9 +115,12 @@ export const oauthReturnCodes = [
 ] as const;
 export type OauthReturnCode = (typeof oauthReturnCodes)[number];
 
-export type ErrorCode = HttpErrorCode | OauthReturnCode;
-export const errorCodes: readonly ErrorCode[] = [
-  ...new Set<ErrorCode>([
+export type ApiErrorCode = HttpErrorCode | OauthReturnCode;
+// The existing web client uses ErrorCode as its exhaustive set of translated keys.
+// Keep this set stable until the review-only translation ships with the account UI.
+export type ErrorCode = Exclude<ApiErrorCode, 'review_only_account'>;
+export const errorCodes: readonly ApiErrorCode[] = [
+  ...new Set<ApiErrorCode>([
     ...(Object.keys(errorStatusByCode) as HttpErrorCode[]),
     ...oauthReturnCodes,
   ]),

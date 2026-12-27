@@ -1,18 +1,26 @@
 import { updateProfileRequestSchema } from '@scswiki/shared';
 import type { FastifyRequest } from 'fastify';
 import type { z } from 'zod';
+import type { Context } from '../../context';
 import type { Sql } from '../../db/client';
 import { fail } from '../../http/errors';
+import { isReviewOnlyHandle } from '../../http/guards';
 import { audit, lockUser, lockAdmins, userFields } from '../auth/repo';
 import { checkName } from './service';
 
 export async function updateProfile(
   tx: Sql,
+  ctx: Context,
   userId: string,
   body: z.infer<typeof updateProfileRequestSchema>,
 ) {
-  await lockUser(tx, userId);
-  for (const name of [body.displayName, body.handle, body.bio]) if (name) checkName(name);
+  const current = await lockUser(tx, userId);
+  const isReviewOnly = isReviewOnlyHandle(ctx, current.handle);
+  const newHandle = body.handle === current.handle ? undefined : body.handle;
+  if (isReviewOnly && (newHandle || body.isOnLeaderboard || body.isProfilePublic))
+    fail('review_only_account');
+  if (newHandle && isReviewOnlyHandle(ctx, newHandle)) fail('name_not_allowed');
+  for (const name of [body.displayName, newHandle, body.bio]) if (name) checkName(name);
   if (body.gitAttribution === 'github') {
     const github = await tx.query(
       "SELECT id FROM user_identities WHERE user_id=$1 AND provider='github'",
@@ -20,10 +28,10 @@ export async function updateProfile(
     );
     if (!github.length) fail('github_not_linked');
   }
-  if (body.handle) {
+  if (newHandle) {
     const rows = await tx.query(
-      `SELECT id FROM users WHERE id=$1 AND handle<>$2 AND handle_changed_at>now()-interval '30 days'`,
-      [userId, body.handle],
+      `SELECT id FROM users WHERE id=$1 AND handle_changed_at>now()-interval '30 days'`,
+      [userId],
     );
     if (rows.length) fail('handle_change_too_soon');
   }
@@ -36,7 +44,7 @@ export async function updateProfile(
     [
       userId,
       body.displayName ?? null,
-      body.handle ?? null,
+      newHandle ?? null,
       'bio' in body,
       body.bio ?? null,
       body.isProfilePublic ?? null,
@@ -49,7 +57,7 @@ export async function updateProfile(
     u.is_on_leaderboard AS "isOnLeaderboard" FROM users u WHERE id=$1`,
     [userId],
   );
-  return { user };
+  return { user: { ...user, isReviewOnly } };
 }
 
 export async function deleteAccount(tx: Sql, req: FastifyRequest, userId: string) {

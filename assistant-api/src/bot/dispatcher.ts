@@ -238,7 +238,7 @@ async function execute(
       };
     case 'leaderboard': {
       const semester = input.all ? null : (input.arg ?? semesterKey(new Date()));
-      const rows = await leaderboard(ctx.db, semester, 5);
+      const rows = await leaderboard(ctx, semester, 5);
       const items = rows.items.map(({ user, points, rank }) => ({
         rank,
         displayName: user.displayName,

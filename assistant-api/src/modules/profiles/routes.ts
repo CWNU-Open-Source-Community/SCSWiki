@@ -38,7 +38,7 @@ export function registerRoutes(app: FastifyInstance, ctx: Context) {
     }
     const { scope, semester, limit: size, cursor } = query.data;
     const result = await leaderboard(
-      ctx.db,
+      ctx,
       scope === 'all' ? null : (semester ?? semesterKey(new Date())),
       size,
       cursor,
@@ -48,12 +48,12 @@ export function registerRoutes(app: FastifyInstance, ctx: Context) {
   app.get(ROUTES.user(':handle'), async (req) => {
     await limit(ctx, 'profile', req.ip, 60, 60);
     const { handle } = z.object({ handle: z.string() }).parse(req.params);
-    return publicProfile(ctx.db, handle);
+    return publicProfile(ctx, handle);
   });
   app.get(ROUTES.pageContributors, async (req, reply) => {
     await limit(ctx, 'page-contributors', req.ip, 120, 60);
     const { path } = pageContributorsQuerySchema.parse(req.query);
-    const result = await contributors(ctx.db, path);
+    const result = await contributors(ctx, path);
     return reply.header('cache-control', 'public, max-age=300').send(result);
   });
   app.patch(ROUTES.meProfile, async (req) => {
@@ -61,7 +61,7 @@ export function registerRoutes(app: FastifyInstance, ctx: Context) {
     await limit(ctx, 'update-profile', userId, 20, 3600);
     const body = updateProfileRequestSchema.parse(req.body);
     try {
-      return await ctx.db.tx((tx) => updateProfile(tx, userId, body));
+      return await ctx.db.tx((tx) => updateProfile(tx, ctx, userId, body));
     } catch (error) {
       if (sqlState(error) === '23505') fail('handle_taken');
       throw error;

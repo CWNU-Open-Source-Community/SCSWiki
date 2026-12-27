@@ -27,6 +27,10 @@ export function readEnv(input: NodeJS.ProcessEnv = process.env) {
   const otpPepper = scs('OTP_PEPPER') ?? '';
   const piiHmacKey = scs('PII_HMAC_KEY') ?? '';
   const secretKeys = scs('SECRET_KEYS') ?? '';
+  // An explicitly empty list disables the default, including in tests.
+  const reviewOnlyHandles: ReadonlySet<string> = new Set(
+    list.parse((input.SCS_REVIEW_ONLY_HANDLES ?? 'scswiki-admin').toLowerCase()),
+  );
   const keys = secretKeys.split(',');
   const configured = Boolean(
     databaseUrl &&
@@ -67,6 +71,7 @@ export function readEnv(input: NodeJS.ProcessEnv = process.env) {
     storageForcePathStyle: flag.catch(false).parse(scs('STORAGE_FORCE_PATH_STYLE')),
     clamavHost: scs('CLAMAV_HOST'),
     legacyCutoffAt: scs('LEGACY_CUTOFF_AT'),
+    reviewOnlyHandles,
     contentRepoDir: scs('CONTENT_REPO_DIR'),
     gitSyncEnabled: flag.catch(false).parse(scs('GIT_SYNC_ENABLED')),
     gitSyncAutoMerge: flag.catch(false).parse(scs('GIT_SYNC_AUTO_MERGE') ?? 'true'),

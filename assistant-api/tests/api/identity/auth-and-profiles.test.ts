@@ -869,6 +869,7 @@ describe('G5 + G12 identity, auth, OAuth PKCE, linking/merge rules, Git claims, 
     expect(pwSession.authenticated).toBe(true);
     if (!pwSession.authenticated) throw new Error('Expected authenticated');
     expect(pwSession.user.hasPassword).toBe(true);
+    expect(pwSession.user.isReviewOnly).toBe(false);
     expect(pwSession.session.authMethod).toBe('password');
 
     // link_email: link a secondary verified email to the account
@@ -1881,7 +1882,7 @@ describe('G5 + G12 identity, auth, OAuth PKCE, linking/merge rules, Git claims, 
       },
       adminGitClaimsResponseSchema,
     );
-    expect(adminClaims.items.some((c) => c.id === claimedC.id)).toBe(true);
+    expect(adminClaims.items.find((c) => c.id === claimedC.id)?.estimatedPoints).toBe(0);
 
     const { data: decidedC } = await apiSuccess(
       {
@@ -2669,5 +2670,73 @@ describe('G5 + G12 identity, auth, OAuth PKCE, linking/merge rules, Git claims, 
       { method: 'GET', url: ROUTES.adminSystem, headers: admin1.headers },
       systemResponseSchema,
     );
+  });
+
+  it('flags review-only sessions at login and links verified email without claiming its Git history', async () => {
+    const admin = await testUser(ctx, 'admin');
+    const email = 'review@example.test';
+    const linkedEmail = 'review-history@example.test';
+    await db.query("UPDATE users SET handle='scswiki-admin' WHERE id=$1", [admin.id]);
+    await db.query(
+      `INSERT INTO user_identities(user_id,provider,provider_subject,email_normalized,email_verified_at)
+       VALUES ($1,'email',$2,$2,now())`,
+      [admin.id, email],
+    );
+    await db.query(
+      `INSERT INTO git_authors(email_hmac,email_masked,author_name,commit_count,commits_by_semester,first_commit_at,last_commit_at)
+       VALUES ($1,'re***@example.test','review',5,'{"2026-Fall":5}',now(),now())`,
+      [hmac(ctx.env.piiHmacKey, linkedEmail)],
+    );
+    const { jar, session } = await loginViaEmailOtp(email);
+    expect(session.user).toMatchObject({ id: admin.id, isReviewOnly: true });
+    const headers = () => authedHeaders(jar, session.csrfToken);
+    const { data: link } = await apiSuccess(
+      {
+        method: 'POST',
+        url: ROUTES.authEmailRequest,
+        headers: headers(),
+        payload: { purpose: 'link_email', email: linkedEmail },
+      },
+      emailRequestResponseSchema,
+      202,
+      jar,
+    );
+    await apiSuccess(
+      {
+        method: 'POST',
+        url: ROUTES.authEmailVerify,
+        headers: headers(),
+        payload: { challengeId: link.challengeId, code: extractOtpCode(linkedEmail) },
+      },
+      identityResponseSchema,
+    );
+    expect(
+      await db.query('SELECT id FROM git_identity_claims WHERE user_id=$1', [admin.id]),
+    ).toEqual([]);
+    const { data: ownClaims } = await apiSuccess(
+      { method: 'GET', url: ROUTES.authGitClaims, headers: headers() },
+      gitClaimsResponseSchema,
+    );
+    expect(ownClaims).toEqual({ items: [], nextCursor: null, candidates: [] });
+    const password = 'ReviewLogin!2026';
+    await apiSuccess(
+      {
+        method: 'PUT',
+        url: ROUTES.authPassword,
+        headers: headers(),
+        payload: { newPassword: password },
+      },
+      setPasswordResponseSchema,
+    );
+    const { data } = await apiSuccess(
+      {
+        method: 'POST',
+        url: ROUTES.authPasswordLogin,
+        headers: { origin: ctx.env.siteOrigin },
+        payload: { email, password },
+      },
+      sessionResponseSchema,
+    );
+    expect(data.user).toMatchObject({ id: admin.id, isReviewOnly: true, totalPoints: 0 });
   });
 });

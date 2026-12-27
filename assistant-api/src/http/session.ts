@@ -18,6 +18,7 @@ export function clearCookie(reply: FastifyReply, name: string) {
 export type Session = {
   userId: string;
   sessionId: string;
+  handle: string;
   role: SessionUser['role'];
   authenticatedAt: Date;
 };
@@ -27,7 +28,7 @@ export async function readSession(ctx: Context, req: FastifyRequest): Promise<Se
   if (!token || !/^[\w-]{43}$/.test(token)) return null;
   const [row] = await ctx.db.query<Session & { status: string; touch: boolean }>(
     `
-    SELECT s.user_id AS "userId",s.id AS "sessionId",u.role,s.authenticated_at AS "authenticatedAt",u.status,
+    SELECT s.user_id AS "userId",s.id AS "sessionId",u.role,u.handle,s.authenticated_at AS "authenticatedAt",u.status,
            s.last_seen_at<now()-interval '5 minutes' AS touch
     FROM sessions s JOIN users u ON u.id=s.user_id
     WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now() AND s.idle_expires_at>now()`,
@@ -45,6 +46,7 @@ export async function readSession(ctx: Context, req: FastifyRequest): Promise<Se
   return {
     userId: row.userId,
     sessionId: row.sessionId,
+    handle: row.handle,
     role: row.role,
     authenticatedAt: row.authenticatedAt,
   };

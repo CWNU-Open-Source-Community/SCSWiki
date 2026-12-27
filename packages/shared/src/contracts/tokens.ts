@@ -81,7 +81,7 @@ export const deviceInspectResponseSchema = z.object({
   tokenExpiresInDays: countSchema, // 90
 });
 
-/** POST /auth/device/authorize */
+/** POST /auth/device/authorize or /auth/device/approve */
 export const deviceAuthorizeRequestSchema = z
   .object({ userCode: userCodeSchema, scopes: scopeSetSchema })
   .strict();
@@ -114,7 +114,7 @@ export const tokensResponseSchema = listOf(accessTokenSchema).extend({
   activeLimit: countSchema, // 10
 });
 
-/** POST /me/tokens */
+/** POST /me/tokens or /account/tokens */
 export const tokenLifetimes = [7, 30, 90, 365] as const;
 export const createTokenRequestSchema = z
   .object({
@@ -143,6 +143,7 @@ export const whoamiResponseSchema = z.object({
   user: z.object({
     handle: z.string(),
     displayName: z.string(),
+    isReviewOnly: z.boolean().optional(),
     totalPoints: z.number().int(),
     semester: semesterKeySchema,
     semesterPoints: z.number().int(),

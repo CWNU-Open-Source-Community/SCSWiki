@@ -28,7 +28,7 @@ export const validationDetailsSchema = z.object({
   issues: z.array(z.object({ path: z.string(), message: z.string() })),
 });
 // `code` is a string on purpose: an answer with an unknown code must still be readable.
-// The known values are `ErrorCode` in error-codes.ts.
+// The known values are `ApiErrorCode` in error-codes.ts.
 export const errorEnvelopeSchema = z.object({
   error: z.object({
     code: z.string().min(1),
