@@ -34,8 +34,10 @@ const isAuthenticated = computed(
 );
 
 const currentUser = computed(() => (isAuthenticated.value ? session.user.value : null));
+const isReviewOnly = computed(() => session.isReviewOnly.value);
 
 const avatarInitial = computed(() => {
+  if (isReviewOnly.value) return '管';
   const name = currentUser.value?.displayName?.trim() ?? '';
   if (!name) return '学';
   const [first] = [...name];
@@ -221,14 +223,17 @@ onBeforeUnmount(() => {
           <span v-else>{{ avatarInitial }}</span>
         </span>
         <span class="scs-account-trigger__name">{{ currentUser.displayName }}</span>
-        <span class="scs-account-trigger__points">{{ currentUser.totalPoints }} 贡献值</span>
+        <span class="scs-account-trigger__points">
+          {{ isReviewOnly ? '专职审核' : `${currentUser.totalPoints} 贡献值` }}
+        </span>
       </button>
 
       <div :id="panelId" class="scs-account-panel" :hidden="!panelOpen">
         <div class="scs-account-panel__summary">
           <span class="scs-account-panel__user">{{ currentUser.displayName }}</span>
           <span class="scs-account-panel__meta">
-            @{{ currentUser.handle }} · {{ currentUser.totalPoints }} 贡献值
+            @{{ currentUser.handle }} ·
+            {{ isReviewOnly ? '专职审核 · 不参与贡献' : `${currentUser.totalPoints} 贡献值` }}
           </span>
         </div>
 

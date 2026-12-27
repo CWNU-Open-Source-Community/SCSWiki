@@ -12,7 +12,7 @@ import { z } from 'zod';
 import type { Context } from '../../context';
 import { checkOrigin } from '../../http/csrf';
 import { fail } from '../../http/errors';
-import { guard, limit } from '../../http/guards';
+import { assertCanContribute, guard, limit } from '../../http/guards';
 import { idempotent } from '../../http/idempotency';
 import { clearCookie, readSession, setCookie, SESSION, TICKET } from '../../http/session';
 import { registerClaims } from './claims';
@@ -193,7 +193,10 @@ export function registerRoutes(app: FastifyInstance, ctx: Context) {
     });
   });
   app.post(ROUTES.authMerge, async (req, reply) => {
-    const { userId } = await authorize(req, 3, 86400, true);
+    const session = await authorize(req, 3, 86400, true);
+    // Merging imports the other user's submissions, Git claims and points.
+    assertCanContribute(ctx, session);
+    const { userId } = session;
     mergeRequestSchema.parse(req.body);
     const result = await idempotent(ctx, req, 'user:' + userId, 200, (tx) =>
       mergeAccounts(tx, req, userId),

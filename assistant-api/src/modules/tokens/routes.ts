@@ -38,8 +38,8 @@ export function registerRoutes(app: FastifyInstance, ctx: Context) {
     return pollDevice(ctx, req, deviceCode);
   });
 
-  async function deviceSession(req: FastifyRequest, stepUp = false) {
-    const session = await guard(ctx, req, 'user', stepUp);
+  async function deviceSession(req: FastifyRequest, approving = false) {
+    const session = await guard(ctx, req, approving ? 'contributor' : 'user', approving);
     await limit(ctx, 'device-code', session.userId, 20, 600);
     return session;
   }
@@ -50,11 +50,13 @@ export function registerRoutes(app: FastifyInstance, ctx: Context) {
     return inspectDevice(ctx, req.ip, userCode);
   });
 
-  app.post(ROUTES.authDeviceAuthorize, async (req) => {
-    const session = await deviceSession(req, true);
-    const { userCode, scopes } = deviceAuthorizeRequestSchema.parse(req.body);
-    return decideDevice(ctx, req, session, userCode, scopes);
-  });
+  for (const path of [ROUTES.authDeviceAuthorize, ROUTES.authDeviceApprove]) {
+    app.post(path, async (req) => {
+      const session = await deviceSession(req, true);
+      const { userCode, scopes } = deviceAuthorizeRequestSchema.parse(req.body);
+      return decideDevice(ctx, req, session, userCode, scopes);
+    });
+  }
 
   app.post(ROUTES.authDeviceDeny, async (req) => {
     const session = await deviceSession(req);
@@ -75,12 +77,14 @@ export function registerRoutes(app: FastifyInstance, ctx: Context) {
   });
 
   // Both issuance responses must stay out of the idempotency cache.
-  app.post(ROUTES.meTokens, async (req, reply) => {
-    const session = await guard(ctx, req, 'user', true);
-    await limit(ctx, 'token-create', session.userId, 10, 3600);
-    const input = createTokenRequestSchema.parse(req.body);
-    return reply.code(201).send(await createToken(ctx, req, session, input));
-  });
+  for (const path of [ROUTES.meTokens, ROUTES.accountTokens]) {
+    app.post(path, async (req, reply) => {
+      const session = await guard(ctx, req, 'contributor', true);
+      await limit(ctx, 'token-create', session.userId, 10, 3600);
+      const input = createTokenRequestSchema.parse(req.body);
+      return reply.code(201).send(await createToken(ctx, req, session, input));
+    });
+  }
 
   app.delete(ROUTES.meToken(':id'), async (req) => {
     const { userId } = await guard(ctx, req);
@@ -91,6 +95,6 @@ export function registerRoutes(app: FastifyInstance, ctx: Context) {
 
   app.get(ROUTES.meWhoami, async (req) => {
     const { userId, tokenId } = await tokenOnly(ctx, req);
-    return whoami(ctx.db, userId, tokenId);
+    return whoami(ctx, userId, tokenId);
   });
 }

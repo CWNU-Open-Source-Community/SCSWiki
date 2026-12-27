@@ -1,12 +1,13 @@
 import {
+  adminGitClaimDecisionRequestSchema,
   adminGitClaimsQuerySchema,
   createGitClaimRequestSchema,
   gitAuthorsQuerySchema,
-  gitClaimDecisionRequestSchema,
   legacyAwards,
   pageQuery,
   ROUTES,
   uuidSchema,
+  type AdminGitClaimItem,
   type GitClaim,
 } from '@scswiki/shared';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -14,7 +15,7 @@ import { z } from 'zod';
 import type { Context } from '../../context';
 import type { Sql } from '../../db/client';
 import { fail } from '../../http/errors';
-import { guard, limit } from '../../http/guards';
+import { assertCanContribute, guard, isReviewOnlyHandle, limit } from '../../http/guards';
 import { hmac } from '../../lib/hmac';
 import { audit, lockUser, recent } from './repo';
 
@@ -75,27 +76,38 @@ async function authors(
   );
 }
 
+// Use the same effective owner and reversal rules for list previews and locked decisions.
+const earnedSql = (owner: '$1' | 'c.user_id') => `(
+  SELECT coalesce(sum(e.points),0)::int FROM contribution_entries_effective e
+  WHERE e.user_id=${owner} AND e.kind='legacy_award'
+  AND NOT EXISTS(SELECT 1 FROM contribution_ledger r WHERE r.reverses_ledger_id=e.id)
+)`;
+
+function awardPlan(commits: Record<string, number>, earned: number) {
+  const entries = legacyAwards(commits, earned);
+  return { entries, total: entries.reduce((sum, entry) => sum + entry.points, 0) };
+}
+
 async function award(
   tx: Sql,
   userId: string,
   claimId: string,
   commits: Record<string, number>,
   reviewer: string | null,
+  expectedPoints?: number,
 ) {
-  const [{ earned }] = await tx.query<{ earned: number }>(
-    `SELECT coalesce(sum(e.points),0)::int AS earned
-    FROM contribution_entries_effective e WHERE e.user_id=$1 AND e.kind='legacy_award'
-    AND NOT EXISTS(SELECT 1 FROM contribution_ledger r WHERE r.reverses_ledger_id=e.id)`,
-    [userId],
-  );
-  let total = 0;
-  for (const { semester, points } of legacyAwards(commits, earned)) {
+  const [{ earned }] = await tx.query<{ earned: number }>(`SELECT ${earnedSql('$1')} AS earned`, [
+    userId,
+  ]);
+  const { entries, total } = awardPlan(commits, earned);
+  if (expectedPoints !== undefined && total !== expectedPoints)
+    fail('version_conflict', '预计补发的贡献值已变化，请刷新认领列表后重新审核。');
+  for (const { semester, points } of entries) {
     await tx.query(
       `INSERT INTO contribution_ledger(user_id,kind,delta_points,semester_key,git_claim_id,reviewer_id)
       VALUES ($1,'legacy_award',$2,$3,$4,$5)`,
       [userId, points, semester, claimId, reviewer],
     );
-    total += points;
   }
   return total;
 }
@@ -174,6 +186,11 @@ async function recordClaim(
 
 export async function claimMatches(tx: Sql, ctx: Context, userId: string, extraHashes?: string[]) {
   if (!ctx.env.legacyCutoffAt) return;
+  // Linking a login method must still succeed without automatically claiming its history.
+  const [user] = await tx.query<{ handle: string }>('SELECT handle FROM users WHERE id=$1', [
+    userId,
+  ]);
+  if (isReviewOnlyHandle(ctx, user.handle)) return;
   for (const author of await authors(tx, ctx, userId, true, undefined, extraHashes)) {
     await recordClaim(tx, userId, author, true);
   }
@@ -181,10 +198,11 @@ export async function claimMatches(tx: Sql, ctx: Context, userId: string, extraH
 
 async function decide(
   tx: Sql,
+  ctx: Context,
   req: FastifyRequest,
   id: string,
   adminId: string,
-  input: z.infer<typeof gitClaimDecisionRequestSchema>,
+  input: z.infer<typeof adminGitClaimDecisionRequestSchema>,
 ) {
   const [owner] = await tx.query<{ user_id: string; git_author_id: string }>(
     'SELECT user_id,git_author_id FROM git_identity_claims WHERE id=$1',
@@ -192,10 +210,10 @@ async function decide(
   );
   if (!owner) fail('not_found');
   if (owner.user_id === adminId) fail('self_award_forbidden');
-  await tx.query('SELECT id FROM users WHERE id IN ($1,$2) ORDER BY id FOR UPDATE', [
-    owner.user_id,
-    adminId,
-  ]);
+  const users = await tx.query<{ id: string; handle: string }>(
+    'SELECT id,handle FROM users WHERE id IN ($1,$2) ORDER BY id FOR UPDATE',
+    [owner.user_id, adminId],
+  );
   const [author] = await tx.query<{ commits_by_semester: Record<string, number> }>(
     'SELECT commits_by_semester FROM git_authors WHERE id=$1 FOR UPDATE',
     [owner.git_author_id],
@@ -207,6 +225,8 @@ async function decide(
   if (!claim || claim.status !== 'pending' || claim.user_id !== owner.user_id)
     fail('invalid_state');
   if (input.decision === 'verified') {
+    // The claimant may have become review-only since filing this request.
+    assertCanContribute(ctx, users.find((user) => user.id === owner.user_id)!);
     const verified = await tx.query(
       "SELECT id FROM git_identity_claims WHERE git_author_id=$1 AND status='verified'",
       [owner.git_author_id],
@@ -219,7 +239,14 @@ async function decide(
   );
   const awardedPoints =
     input.decision === 'verified'
-      ? await award(tx, owner.user_id, id, author.commits_by_semester, adminId)
+      ? await award(
+          tx,
+          owner.user_id,
+          id,
+          author.commits_by_semester,
+          adminId,
+          input.expectedPoints,
+        )
       : 0;
   await notify(tx, owner.user_id, id, input.decision, awardedPoints);
   await audit(tx, adminId, req, 'git_claim.decide', 'git_identity_claim', id, {
@@ -230,14 +257,19 @@ async function decide(
 }
 
 export function registerClaims(app: FastifyInstance, ctx: Context) {
-  async function authorize(req: FastifyRequest, role: 'user' | 'admin', max: number, seconds = 60) {
-    const { userId } = await guard(ctx, req, role);
-    await limit(ctx, req.method + req.routeOptions.url, userId, max, seconds);
+  async function authorize(
+    req: FastifyRequest,
+    role: 'user' | 'contributor' | 'admin',
+    max: number,
+    seconds = 60,
+  ) {
+    const session = await guard(ctx, req, role);
+    await limit(ctx, req.method + req.routeOptions.url, session.userId, max, seconds);
     if (!ctx.env.legacyCutoffAt) fail('not_configured');
-    return userId;
+    return session;
   }
   app.get(ROUTES.authGitClaims, async (req) => {
-    const userId = await authorize(req, 'user', 30);
+    const { userId, handle } = await authorize(req, 'user', 30);
     const page = z.object(pageQuery).parse(req.query);
     const claims = await recent<GitClaim>(
       ctx.db,
@@ -247,9 +279,9 @@ export function registerClaims(app: FastifyInstance, ctx: Context) {
       'c.created_at',
       'c.id',
     );
-    const candidates = (await authors(ctx.db, ctx, userId, false)).map(
-      ({ commits_by_semester, ...item }) => item,
-    );
+    const candidates = isReviewOnlyHandle(ctx, handle)
+      ? []
+      : (await authors(ctx.db, ctx, userId, false)).map(({ commits_by_semester, ...item }) => item);
     return { ...claims, candidates };
   });
   app.get(ROUTES.authGitAuthors, async (req) => {
@@ -266,7 +298,7 @@ export function registerClaims(app: FastifyInstance, ctx: Context) {
     );
   });
   app.post(ROUTES.authGitClaims, async (req, reply) => {
-    const userId = await authorize(req, 'user', 5, 86400);
+    const { userId } = await authorize(req, 'contributor', 5, 86400);
     const input = createGitClaimRequestSchema.safeParse(req.body);
     if (!input.success) {
       if (input.error.issues.some((issue) => issue.path[0] === 'statement'))
@@ -275,7 +307,7 @@ export function registerClaims(app: FastifyInstance, ctx: Context) {
     }
     const { gitAuthorId, statement } = input.data;
     const result = await ctx.db.tx(async (tx) => {
-      await lockUser(tx, userId);
+      assertCanContribute(ctx, await lockUser(tx, userId));
       const [author] = await authors(tx, ctx, userId, true, gitAuthorId);
       if (!author) fail('not_found');
       const { claimId, awardedPoints } = (await recordClaim(tx, userId, author, false, statement))!;
@@ -286,10 +318,13 @@ export function registerClaims(app: FastifyInstance, ctx: Context) {
   app.get(ROUTES.adminGitClaims, async (req) => {
     await authorize(req, 'admin', 120);
     const page = adminGitClaimsQuerySchema.parse(req.query);
-    return recent(
+    type Row = Omit<AdminGitClaimItem, 'estimatedPoints'> & { earned: number };
+    const { items, nextCursor } = await recent<Row>(
       ctx.db,
-      `SELECT ${claimFields},c.statement,a.commits_by_semester AS "commitsBySemester",
-      json_build_object('handle',u.handle,'displayName',u.display_name) AS "user",
+      `SELECT ${claimFields},c.statement,c.decided_at AS "decidedAt",c.decision_note AS "decisionNote",
+      a.commits_by_semester AS "commitsBySemester",
+      json_build_object('id',u.id,'handle',u.handle,'displayName',u.display_name) AS "user",
+      CASE WHEN c.status='pending' THEN ${earnedSql('c.user_id')} ELSE 0 END AS earned,
       (SELECT coalesce(sum(l.delta_points),0)::int FROM contribution_ledger l WHERE l.git_claim_id=c.id) AS "awardedPoints"
       ${claimFrom} JOIN users u ON u.id=c.user_id WHERE ($1::claim_status IS NULL OR c.status=$1)`,
       [page.status ?? null],
@@ -297,11 +332,19 @@ export function registerClaims(app: FastifyInstance, ctx: Context) {
       'c.created_at',
       'c.id',
     );
+    return {
+      nextCursor,
+      items: items.map(({ earned, ...item }) => ({
+        ...item,
+        estimatedPoints:
+          item.status === 'pending' ? awardPlan(item.commitsBySemester, earned).total : 0,
+      })),
+    };
   });
   app.post(ROUTES.adminGitClaimDecision(':id'), async (req) => {
-    const adminId = await authorize(req, 'admin', 60);
+    const { userId: adminId } = await authorize(req, 'admin', 60);
     const { id } = z.object({ id: uuidSchema }).parse(req.params);
-    const input = gitClaimDecisionRequestSchema.parse(req.body);
-    return ctx.db.tx((tx) => decide(tx, req, id, adminId, input));
+    const input = adminGitClaimDecisionRequestSchema.parse(req.body);
+    return ctx.db.tx((tx) => decide(tx, ctx, req, id, adminId, input));
   });
 }

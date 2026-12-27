@@ -32,10 +32,12 @@ export const ROUTES = {
   authDevicePoll: at('/auth/device/poll'),
   authDeviceInspect: at('/auth/device/inspect'),
   authDeviceAuthorize: at('/auth/device/authorize'),
+  authDeviceApprove: at('/auth/device/approve'),
   authDeviceDeny: at('/auth/device/deny'),
   authTokenRevoke: at('/auth/token/revoke'),
   meWhoami: at('/me/whoami'),
   meTokens: at('/me/tokens'),
+  accountTokens: at('/account/tokens'),
   meToken: (id: string) => at(`/me/tokens/${part(id)}`),
 
   // Catalog and page source

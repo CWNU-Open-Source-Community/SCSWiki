@@ -69,6 +69,7 @@ const switchingAccount = ref(false);
 let inspectSeq = 0;
 
 const user = computed(() => session.user.value);
+const isReviewOnly = computed(() => session.isReviewOnly.value);
 const deciding = computed(() => decidingAction.value !== null);
 
 const formattedActiveCode = computed(() =>
@@ -518,6 +519,14 @@ onMounted(() => {
           <p class="scs-device-meta__note">以上信息由客户端自行报告</p>
         </div>
 
+        <div v-if="isReviewOnly" class="scs-device-net-warn" role="status">
+          <span class="scs-device-net-warn__icon" aria-hidden="true">!</span>
+          <span>
+            当前全局超级管理员账号专用于审核治理（专职审核 · 不参与贡献），不支持授权 CLI / MCP
+            投稿令牌，请点击上方「切换账号」使用个人共建账号授权。
+          </span>
+        </div>
+
         <div v-if="!inspected.sameNetwork" class="scs-device-net-warn" role="alert">
           <span class="scs-device-net-warn__icon" aria-hidden="true">!</span>
           <span>这个请求来自另一个网络。如果不是你刚刚在终端发起的，请拒绝。</span>
@@ -603,7 +612,7 @@ onMounted(() => {
             kind="primary"
             class="scs-device-actions__btn"
             :pending="decidingAction === 'authorize'"
-            :disabled="!codeConfirmed || deciding"
+            :disabled="!codeConfirmed || deciding || isReviewOnly"
             @click="handleAuthorize"
           >
             允许

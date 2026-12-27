@@ -1,7 +1,7 @@
 import { ROUTES, createAttachmentRequestSchema, emptyRequestSchema } from '@scswiki/shared';
 import type { FastifyInstance } from 'fastify';
 import type { Context } from '../../context';
-import { access, guard, limit, origin, readsAll } from '../../http/guards';
+import { access, contributionAccess, guard, limit, origin, readsAll } from '../../http/guards';
 import { fail } from '../../http/errors';
 import { paramId, audit, prepared } from '../../content/actions';
 import { attachment, discard, file } from './repo';
@@ -9,7 +9,7 @@ import { editable, prepareUpload, complete, storage } from './service';
 
 export function registerRoutes(app: FastifyInstance, ctx: Context) {
   app.post(ROUTES.attachments, async (req, reply) => {
-    const who = await access(ctx, req);
+    const who = await contributionAccess(ctx, req);
     const { userId } = who;
     const body = createAttachmentRequestSchema.parse(req.body);
     const result = await prepared(ctx, req, userId, 201, () =>
@@ -18,7 +18,7 @@ export function registerRoutes(app: FastifyInstance, ctx: Context) {
     return reply.code(201).send(result);
   });
   app.post(ROUTES.attachmentComplete(':id'), async (req, reply) => {
-    const who = await access(ctx, req);
+    const who = await contributionAccess(ctx, req);
     const { userId } = who;
     await limit(ctx, 'attachment.complete', userId, 60, 3600);
     emptyRequestSchema.parse(req.body);

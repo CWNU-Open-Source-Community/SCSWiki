@@ -10,6 +10,9 @@ import matter from 'gray-matter';
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import {
+  adminGitClaimDecisionResponseSchema,
+  adminGitClaimItemSchema,
+  adminGitClaimsListResponseSchema,
   adminSubmissionResponseSchema,
   approveResponseSchema,
   claimResponseSchema,
@@ -446,6 +449,9 @@ describe('build hooks, privatePages parity, page-source hashes, zero-email contr
       for (const [idx, identity] of authFixtures.mockIdentitiesList.entries()) {
         assertValidSchema(`mockIdentitiesList[${idx}]`, identitySchema, identity);
       }
+      for (const [idx, identity] of authFixtures.mockAdminIdentitiesList.entries()) {
+        assertValidSchema(`mockAdminIdentitiesList[${idx}]`, identitySchema, identity);
+      }
       assertValidSchema(
         'mockIdentitiesResponse',
         identitiesResponseSchema,
@@ -637,6 +643,19 @@ describe('build hooks, privatePages parity, page-source hashes, zero-email contr
         'mockGitSyncJobResponse',
         gitSyncJobResponseSchema,
         adminFixtures.mockGitSyncJobResponse,
+      );
+      for (const claim of adminFixtures.mockAdminGitClaims) {
+        assertValidSchema(`adminGitClaim:${claim.id}`, adminGitClaimItemSchema, claim);
+      }
+      assertValidSchema(
+        'mockAdminGitClaimsListResponse',
+        adminGitClaimsListResponseSchema,
+        adminFixtures.mockAdminGitClaimsListResponse,
+      );
+      assertValidSchema(
+        'mockAdminGitClaimDecisionResponse',
+        adminGitClaimDecisionResponseSchema,
+        adminFixtures.mockAdminGitClaimDecisionResponse,
       );
 
       // 4. Leaderboard fixtures

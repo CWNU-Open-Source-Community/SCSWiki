@@ -1,5 +1,8 @@
 import type { z } from 'zod';
 import type {
+  adminGitClaimDecisionResponseSchema,
+  AdminGitClaimItem,
+  adminGitClaimsListResponseSchema,
   AdminSubmissionDetail,
   approveResponseSchema,
   claimResponseSchema,
@@ -509,4 +512,160 @@ export const mockGitSyncJobResponse: z.infer<typeof gitSyncJobResponseSchema> = 
     lastErrorCode: null,
     lastErrorMessage: null,
   },
+};
+
+export const mockAdminGitClaims: AdminGitClaimItem[] = [
+  {
+    id: 'ddfca041-9b30-4e21-8f55-112233445501',
+    authorName: 'Gaoming',
+    emailMasked: 'a***@gaomingmac-mini.local',
+    evidence: 'admin_review',
+    status: 'pending',
+    commitCount: 5,
+    createdAt: '2026-12-27T08:20:00.000Z',
+    user: {
+      id: '7e4b9c12-3a55-4d88-9c01-998877665544',
+      handle: 'pppwolf',
+      displayName: '高明',
+    },
+    statement: '这是我在 Mac 上使用的本地 Git 提交署名，申请关联至本人账号。',
+    decidedAt: null,
+    decisionNote: null,
+    commitsBySemester: {
+      '2026-Fall': 5,
+    },
+    awardedPoints: 0,
+    estimatedPoints: 25,
+  },
+  {
+    id: 'b81e4202-6c41-4a92-9d12-112233445502',
+    authorName: 'gaoming',
+    emailMasked: 'g***@qq.com',
+    evidence: 'admin_review',
+    status: 'pending',
+    commitCount: 2,
+    createdAt: '2026-12-27T08:19:00.000Z',
+    user: {
+      id: '7e4b9c12-3a55-4d88-9c01-998877665544',
+      handle: 'pppwolf',
+      displayName: '高明',
+    },
+    statement: '曾用个人 QQ 邮箱在早期仓库提交过 2 次文档修订，申请合并至同一账号。',
+    decidedAt: null,
+    decisionNote: null,
+    commitsBySemester: {
+      '2026-Spring': 2,
+    },
+    awardedPoints: 0,
+    estimatedPoints: 10,
+  },
+  {
+    id: '8b6e1a54-3a1f-4d5f-9c9c-7a4a1d2c3b01',
+    authorName: 'linzhixing-cwnu',
+    emailMasked: 'lin***@stu.cwnu.edu.cn',
+    evidence: 'verified_email',
+    status: 'verified',
+    commitCount: 6,
+    createdAt: '2026-09-05T08:21:00.000Z',
+    user: {
+      id: '0b8f3f5e-6a53-4c0f-9d0b-0d7c0a7b9a11',
+      handle: 'linzhixing',
+      displayName: '林知行',
+    },
+    statement: null,
+    decidedAt: '2026-09-05T08:21:00.000Z',
+    decisionNote: null,
+    commitsBySemester: {
+      '2026-Fall': 4,
+      '2026-Spring': 2,
+    },
+    awardedPoints: 30,
+    estimatedPoints: 0,
+  },
+  {
+    id: 'c12f3a88-4d50-4e61-9a10-223344556603',
+    authorName: 'chensiyuan',
+    emailMasked: 'c***@users.noreply.github.com',
+    evidence: 'github_noreply_id',
+    status: 'verified',
+    commitCount: 8,
+    createdAt: '2026-09-02T04:10:00.000Z',
+    user: {
+      id: '3a112233-4455-4666-8777-8899aabbcc01',
+      handle: 'chensiyuan',
+      displayName: '陈思源',
+    },
+    statement: null,
+    decidedAt: '2026-09-02T04:10:00.000Z',
+    decisionNote: null,
+    commitsBySemester: {
+      '2026-Fall': 8,
+    },
+    awardedPoints: 40,
+    estimatedPoints: 0,
+  },
+  {
+    id: 'd23a4b99-5e61-4f72-8b21-334455667704',
+    authorName: 'zhoumingyuan',
+    emailMasked: 'z***@users.noreply.github.com',
+    evidence: 'github_noreply_id',
+    status: 'verified',
+    commitCount: 7,
+    createdAt: '2026-09-01T11:30:00.000Z',
+    user: {
+      id: '1c9a4e6f-7b64-4d1a-8e1c-1e8d1b8ca222',
+      handle: 'zhoumingyuan',
+      displayName: '周明远',
+    },
+    statement: null,
+    decidedAt: '2026-09-01T11:30:00.000Z',
+    decisionNote: null,
+    commitsBySemester: {
+      '2026-Spring': 7,
+    },
+    awardedPoints: 35,
+    estimatedPoints: 0,
+  },
+  {
+    id: 'e34b5caa-6f72-4a83-9c32-445566778805',
+    authorName: 'wuyutong-dev',
+    emailMasked: 'wu***@outlook.com',
+    evidence: 'admin_review',
+    status: 'verified',
+    commitCount: 4,
+    createdAt: '2026-10-12T07:50:00.000Z',
+    user: {
+      id: '4b223344-5566-4777-8888-99aabbccdd02',
+      handle: 'wuyutong',
+      displayName: '吴雨桐',
+    },
+    statement: '大二上学期使用实验室电脑提交的计算机网络实验笔记 PR。',
+    decidedAt: '2026-10-12T09:15:00.000Z',
+    decisionNote: '已核对 PR #38 提交记录一致',
+    commitsBySemester: {
+      '2025-Fall': 4,
+    },
+    awardedPoints: 20,
+    estimatedPoints: 0,
+  },
+];
+
+export const mockAdminGitClaimsListResponse: z.infer<typeof adminGitClaimsListResponseSchema> = {
+  items: mockAdminGitClaims.filter((item) => item.status === 'pending'),
+  nextCursor: null,
+};
+
+export const mockAdminGitClaimDecisionResponse: z.infer<
+  typeof adminGitClaimDecisionResponseSchema
+> = {
+  claim: {
+    id: mockAdminGitClaims[0]!.id,
+    authorName: mockAdminGitClaims[0]!.authorName,
+    emailMasked: mockAdminGitClaims[0]!.emailMasked,
+    evidence: mockAdminGitClaims[0]!.evidence,
+    status: 'verified',
+    commitCount: mockAdminGitClaims[0]!.commitCount,
+    createdAt: mockAdminGitClaims[0]!.createdAt,
+  },
+  awardedPoints: 25,
 };

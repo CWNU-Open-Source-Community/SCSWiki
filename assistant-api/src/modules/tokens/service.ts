@@ -15,6 +15,7 @@ import type { z } from 'zod';
 import type { Context } from '../../context';
 import type { Sql } from '../../db/client';
 import { fail } from '../../http/errors';
+import { assertCanContribute, isReviewOnlyHandle } from '../../http/guards';
 import type { Session } from '../../http/session';
 import { hmac, sha256 } from '../../lib/hmac';
 import { audit, lockUser, randomToken, recent } from '../auth/repo';
@@ -81,8 +82,8 @@ export async function inspectDevice(ctx: Context, ip: string, userCode: string) 
 const activeTokens = `FROM personal_access_tokens
   WHERE user_id=$1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now())`;
 
-async function lockTokenSlot(tx: Sql, { userId, sessionId }: Session) {
-  await lockUser(tx, userId);
+async function lockTokenSlot(tx: Sql, ctx: Context, { userId, sessionId }: Session) {
+  assertCanContribute(ctx, await lockUser(tx, userId));
   // A password or role change may have revoked this session while we waited for the user lock.
   const [session] = await tx.query(
     `SELECT 1 FROM sessions WHERE user_id=$1 AND id=$2 AND revoked_at IS NULL
@@ -108,7 +109,7 @@ export async function decideDevice(
 ) {
   const { userId } = session;
   return ctx.db.tx(async (tx) => {
-    if (scopes) await lockTokenSlot(tx, session);
+    if (scopes) await lockTokenSlot(tx, ctx, session);
     else await lockUser(tx, userId);
     const [request] = await tx.query<{ id: string; requested_scopes: string[] }>(
       `SELECT id,requested_scopes ${pendingRequest} FOR UPDATE`,
@@ -187,7 +188,7 @@ export async function createToken(
   input: z.infer<typeof createTokenRequestSchema>,
 ) {
   return ctx.db.tx(async (tx) => {
-    await lockTokenSlot(tx, session);
+    await lockTokenSlot(tx, ctx, session);
     return issueToken(tx, req, session.userId, input);
   });
 }
@@ -221,11 +222,11 @@ export async function pollDevice(ctx: Context, req: FastifyRequest, deviceCode: 
   const { id, userId } = poll;
   if (!userId) fail('internal_error');
   return ctx.db.tx(async (tx) => {
-    const [user] = await tx.query<{ status: string }>(
-      'SELECT status FROM users WHERE id=$1 FOR UPDATE',
+    const [user] = await tx.query<{ status: string; handle: string }>(
+      'SELECT status,handle FROM users WHERE id=$1 FOR UPDATE',
       [userId],
     );
-    if (user?.status !== 'active') {
+    if (user?.status !== 'active' || isReviewOnlyHandle(ctx, user.handle)) {
       await tx.query(
         `UPDATE device_auth_requests SET status='denied',granted_scopes=NULL
          WHERE id=$1 AND user_id=$2 AND status='approved'`,
@@ -298,7 +299,8 @@ export async function revokeToken(
   });
 }
 
-export async function whoami(db: Sql, userId: string, tokenId: string) {
+export async function whoami(ctx: Context, userId: string, tokenId: string) {
+  const { db } = ctx;
   const [row] = await db.query<
     {
       handle: string;
@@ -316,5 +318,9 @@ export async function whoami(db: Sql, userId: string, tokenId: string) {
   const { totalPoints, bySemester } = await totals(db, userId);
   const semester = semesterKey(new Date());
   const semesterPoints = bySemester.find((entry) => entry.semester === semester)?.points ?? 0;
-  return { user: { handle, displayName, totalPoints, semester, semesterPoints }, token };
+  const isReviewOnly = isReviewOnlyHandle(ctx, handle);
+  return {
+    user: { handle, displayName, isReviewOnly, totalPoints, semester, semesterPoints },
+    token,
+  };
 }

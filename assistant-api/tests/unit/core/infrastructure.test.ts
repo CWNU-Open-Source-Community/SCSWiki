@@ -16,6 +16,13 @@ import {
 } from '../../../src/rag';
 
 describe('boundary configuration', () => {
+  it('defaults to the dedicated review account and accepts an explicit replacement or empty list', () => {
+    expect(readEnv({}).reviewOnlyHandles).toEqual(new Set(['scswiki-admin']));
+    expect(
+      readEnv({ SCS_REVIEW_ONLY_HANDLES: '  Chair, , deputy ,CHAIR, ' }).reviewOnlyHandles,
+    ).toEqual(new Set(['chair', 'deputy']));
+    expect(readEnv({ SCS_REVIEW_ONLY_HANDLES: '' }).reviewOnlyHandles.size).toBe(0);
+  });
   it('normalizes whitespace before applying defaults', () => {
     const names = [
       'DATABASE_URL',

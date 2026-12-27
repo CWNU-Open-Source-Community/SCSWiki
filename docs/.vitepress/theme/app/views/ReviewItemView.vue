@@ -18,6 +18,7 @@ import { docFileOf, type SubmissionType } from '@scswiki/shared/contracts/submis
 import { submissionTypes } from '@scswiki/shared/enums';
 import { ROUTES } from '@scswiki/shared/routes';
 import { courseMaterials } from '../../../materials';
+import { listAllAdminGitClaimsByStatus, type AdminGitClaimItem } from '../../api/admin-claims';
 import { apiAvailable, withSiteBase } from '../../api/base';
 import { ApiError, useApi } from '../../api/client';
 import { isExternalHttpHref, renderSafeMarkdown } from '../../api/safe-links';
@@ -25,6 +26,7 @@ import { useQueryParams } from '../composables/useQueryParams';
 import { useSession } from '../composables/useSession';
 import AsyncButton from '../ui/AsyncButton.vue';
 import AttachmentList from '../ui/AttachmentList.vue';
+import ClaimsReviewPanel from '../ui/ClaimsReviewPanel.vue';
 import DecisionForm from '../ui/DecisionForm.vue';
 import DiffView, { type DiffMetaRow } from '../ui/DiffView.vue';
 import ReviewShell, {
@@ -114,15 +116,22 @@ function parseTypeFromQuery(raw: string): SubmissionType | '' {
   return (submissionTypes as readonly string[]).includes(raw) ? (raw as SubmissionType) : '';
 }
 
-function parseTabFromQuery(raw: string): ReviewConsoleTab {
-  return raw === 'sync' ? 'sync' : 'tickets';
+function parseTabFromQueryAndHash(rawTab: string): ReviewConsoleTab {
+  if (rawTab === 'claims') return 'claims';
+  if (rawTab === 'sync') return 'sync';
+  if (typeof window !== 'undefined') {
+    const hash = window.location.hash.replace(/^#/, '').trim().toLowerCase();
+    if (hash === 'claims') return 'claims';
+    if (hash === 'sync') return 'sync';
+  }
+  return 'tickets';
 }
 
 const queueState = ref<QueueScope>(
   parseScopeFromQuery(query.values.value.state, query.values.value.status),
 );
 const typeFilter = ref<SubmissionType | ''>(parseTypeFromQuery(query.values.value.type));
-const activeTab = ref<ReviewConsoleTab>(parseTabFromQuery(query.values.value.tab));
+const requestedTab = ref<ReviewConsoleTab>(parseTabFromQueryAndHash(query.values.value.tab));
 const searchQuery = ref('');
 
 const queueItems = ref<QueueItem[]>([]);
@@ -148,6 +157,9 @@ const compareAgainstBase = ref(false);
 const previewRawMarkdown = ref(false);
 
 const reviewedCount = ref(0);
+const pendingClaimsSnapshot = ref<AdminGitClaimItem[]>([]);
+const claimsPendingCount = ref(0);
+const claimsReviewedCount = ref(0);
 const actionNotice = ref('');
 const actionError = ref('');
 
@@ -155,6 +167,7 @@ const nowTick = ref(Date.now());
 let countdownTimer: ReturnType<typeof setInterval> | null = null;
 let queueReqSeq = 0;
 let detailReqSeq = 0;
+let claimsCountSeq = 0;
 
 const isReviewerReady = computed(
   () =>
@@ -186,6 +199,13 @@ const isSelfSubmission = computed(() => {
 });
 
 const isAdmin = computed(() => session.user.value?.role === 'admin');
+
+const activeTab = computed<ReviewConsoleTab>(() => {
+  if (requestedTab.value === 'claims') {
+    return isAdmin.value ? 'claims' : 'tickets';
+  }
+  return requestedTab.value;
+});
 
 const isDecidable = computed(() => {
   const st = detail.value?.submission.status;
@@ -587,11 +607,34 @@ async function loadDetail(id: string): Promise<void> {
   }
 }
 
+async function loadPendingClaimsSummary(): Promise<void> {
+  if (!isReviewerReady.value || !isAdmin.value) {
+    pendingClaimsSnapshot.value = [];
+    claimsPendingCount.value = 0;
+    return;
+  }
+  const seq = ++claimsCountSeq;
+  try {
+    const items = await listAllAdminGitClaimsByStatus('pending');
+    if (seq !== claimsCountSeq) return;
+    pendingClaimsSnapshot.value = items;
+    claimsPendingCount.value = items.length;
+  } catch {
+    // Keep non-blocking count badge silent if background fetch fails; ClaimsReviewPanel shows full retry state.
+  }
+}
+
 watch(
-  isReviewerReady,
-  (ready) => {
+  [isReviewerReady, isAdmin] as const,
+  ([ready, admin]) => {
     if (ready) {
       void loadQueue();
+      if (admin) {
+        void loadPendingClaimsSummary();
+      } else {
+        pendingClaimsSnapshot.value = [];
+        claimsPendingCount.value = 0;
+      }
       if (selectedId.value) {
         void loadDetail(selectedId.value);
       }
@@ -605,7 +648,7 @@ watch(
   (q) => {
     const nextScope = parseScopeFromQuery(q.state, q.status);
     const nextType = parseTypeFromQuery(q.type);
-    const nextTab = parseTabFromQuery(q.tab);
+    const nextTab = parseTabFromQueryAndHash(q.tab);
     let queueChanged = false;
 
     if (nextScope !== queueState.value) {
@@ -616,8 +659,8 @@ watch(
       typeFilter.value = nextType;
       queueChanged = true;
     }
-    if (nextTab !== activeTab.value) {
-      activeTab.value = nextTab;
+    if (nextTab !== requestedTab.value) {
+      requestedTab.value = nextTab;
     }
     if (q.id && q.id !== selectedId.value) {
       selectedId.value = q.id;
@@ -635,8 +678,22 @@ watch(selectedId, (nextId, prevId) => {
   }
 });
 
+function handleHashChange(): void {
+  if (typeof window === 'undefined') return;
+  const hash = window.location.hash.replace(/^#/, '').trim().toLowerCase();
+  if (hash === 'claims') {
+    requestedTab.value = 'claims';
+  } else if (hash === 'sync') {
+    requestedTab.value = 'sync';
+  } else if (hash === 'tickets') {
+    requestedTab.value = 'tickets';
+  }
+}
+
 onMounted(() => {
   if (typeof window !== 'undefined') {
+    handleHashChange();
+    window.addEventListener('hashchange', handleHashChange);
     countdownTimer = setInterval(() => {
       nowTick.value = Date.now();
     }, 1_000);
@@ -644,6 +701,9 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('hashchange', handleHashChange);
+  }
   if (countdownTimer) {
     clearInterval(countdownTimer);
     countdownTimer = null;
@@ -668,9 +728,14 @@ function handleTypeUpdate(next: SubmissionType | ''): void {
 }
 
 function handleTabUpdate(next: ReviewConsoleTab): void {
-  if (activeTab.value === next) return;
-  activeTab.value = next;
-  query.set({ tab: next === 'sync' ? 'sync' : undefined });
+  if (next === 'claims' && !isAdmin.value) return;
+  if (requestedTab.value === next) return;
+  requestedTab.value = next;
+  if (typeof window !== 'undefined' && window.location.hash) {
+    const cleanUrl = `${window.location.pathname}${window.location.search}`;
+    window.history.replaceState(window.history.state, '', cleanUrl);
+  }
+  query.set({ tab: next === 'tickets' ? undefined : next });
 }
 
 function handleSelectTicket(id: string): void {
@@ -961,6 +1026,8 @@ function baseStateClass(state: SubmissionDetail['baseState']): string {
     :queue-error="queueError"
     :counts="queueCounts"
     :reviewed-count="reviewedCount"
+    :claims-pending-count="claimsPendingCount"
+    :claims-reviewed-count="claimsReviewedCount"
     :navigation-mode="mode === 'queue' ? 'route' : 'query'"
     :return-to="returnToPath"
     @update:queue-state="handleScopeUpdate"
@@ -970,6 +1037,15 @@ function baseStateClass(state: SubmissionDetail['baseState']): string {
     @select="handleSelectTicket"
     @retry-queue="loadQueue"
   >
+    <template #claims>
+      <ClaimsReviewPanel
+        v-if="isAdmin"
+        :initial-pending-items="pendingClaimsSnapshot"
+        :now-ms="nowTick"
+        @pending-count-change="claimsPendingCount = $event"
+        @decided="claimsReviewedCount += 1"
+      />
+    </template>
     <!-- Live Status / Action Feedback Banner -->
     <div v-if="actionNotice" role="status" class="scs-review-banner scs-review-banner--ok">
       <span>{{ actionNotice }}</span>

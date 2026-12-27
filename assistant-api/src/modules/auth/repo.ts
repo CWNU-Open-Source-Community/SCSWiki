@@ -5,6 +5,7 @@ import type { Context } from '../../context';
 import type { Sql } from '../../db/client';
 import { csrfToken } from '../../http/csrf';
 import { fail } from '../../http/errors';
+import { isReviewOnlyHandle } from '../../http/guards';
 import { decodeCursor, encodeCursor } from '../../http/pagination';
 import { clearCookie, PREAUTH, SESSION, setCookie, TICKET } from '../../http/session';
 import { hmac, sha256 } from '../../lib/hmac';
@@ -87,10 +88,11 @@ export async function recent<T>(
 export async function lockUser(tx: Sql, userId: string) {
   const [user] = await tx.query<{
     id: string;
+    handle: string;
     role: SessionUser['role'];
     status: string;
     password_hash: string | null;
-  }>('SELECT id,role,status,password_hash FROM users WHERE id=$1 FOR UPDATE', [userId]);
+  }>('SELECT id,handle,role,status,password_hash FROM users WHERE id=$1 FOR UPDATE', [userId]);
   if (!user || user.status !== 'active') fail('account_suspended');
   return user;
 }
@@ -124,7 +126,7 @@ export async function sessionData(db: Sql, ctx: Context, sessionId: string) {
   return {
     authenticated: true as const,
     csrfToken: csrfToken(ctx, sessionId),
-    user,
+    user: { ...user, isReviewOnly: isReviewOnlyHandle(ctx, user.handle) },
     session: {
       id: sessionId,
       authMethod: auth_method,

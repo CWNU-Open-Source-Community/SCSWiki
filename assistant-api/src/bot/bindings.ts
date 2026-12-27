@@ -113,14 +113,15 @@ export async function profile(ctx: Context, c: Call): Promise<Result> {
     `
  WITH board AS (SELECT user_id,sum(points)::int AS points,rank() OVER(ORDER BY sum(points) DESC)::int AS r
  FROM contribution_entries_effective JOIN users u ON u.id=user_id
- WHERE semester_key=$3 AND u.status='active' AND u.is_on_leaderboard GROUP BY user_id HAVING sum(points)>0)
+ WHERE semester_key=$3 AND u.status='active' AND u.is_on_leaderboard AND u.handle<>ALL($4::text[])
+ GROUP BY user_id HAVING sum(points)>0)
  SELECT u.display_name AS "displayName", coalesce(sum(e.points),0)::int AS "totalPoints",
  coalesce(sum(e.points) FILTER (WHERE e.semester_key=$3),0)::int AS "semesterPoints", b.r AS "semesterRank",
  (SELECT count(*)::int FROM submissions WHERE author_user_id=u.id AND status IN ('submitted','in_review')) AS "pendingSubmissions"
  FROM qq_bindings q JOIN users u ON u.id=q.user_id LEFT JOIN board b ON b.user_id=u.id
  LEFT JOIN contribution_entries_effective e ON e.user_id=q.user_id
  WHERE q.bot_client_id=$1 AND q.external_user_hmac=$2 AND q.unbound_at IS NULL AND u.status='active' GROUP BY u.id,b.r`,
-    [c.client.id, c.user, semester],
+    [c.client.id, c.user, semester, [...ctx.env.reviewOnlyHandles]],
   );
   if (!row)
     return {

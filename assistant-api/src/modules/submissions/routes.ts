@@ -8,7 +8,7 @@ import {
 } from '@scswiki/shared';
 import type { FastifyInstance } from 'fastify';
 import type { Context } from '../../context';
-import { access, limit, origin, readsAll } from '../../http/guards';
+import { access, contributionAccess, limit, origin, readsAll } from '../../http/guards';
 import { fail } from '../../http/errors';
 import { idempotent } from '../../http/idempotency';
 import { encodeCursor } from '../../http/pagination';
@@ -19,7 +19,7 @@ import { draftFields, prepareSubmit, limitOpen } from './service';
 
 export function registerRoutes(app: FastifyInstance, ctx: Context) {
   app.post(ROUTES.submissions, async (req, reply) => {
-    const who = await access(ctx, req);
+    const who = await contributionAccess(ctx, req);
     const { userId } = who;
     const { creditMode, payload } = createSubmissionSchema.parse(req.body);
     const fields = draftFields(payload);
@@ -44,7 +44,7 @@ export function registerRoutes(app: FastifyInstance, ctx: Context) {
     return reply.code(201).send(result);
   });
   app.patch(ROUTES.submission(':id'), async (req) => {
-    const who = await access(ctx, req);
+    const who = await contributionAccess(ctx, req);
     const { userId } = who;
     await limit(ctx, 'submission.edit', userId, 60, 3600);
     const body = updateSubmissionSchema.parse(req.body);
@@ -85,7 +85,7 @@ export function registerRoutes(app: FastifyInstance, ctx: Context) {
     });
   });
   app.post(ROUTES.submissionSubmit(':id'), async (req) => {
-    const who = await access(ctx, req);
+    const who = await contributionAccess(ctx, req);
     const { userId } = who;
     const { lockVersion } = submitSubmissionSchema.parse(req.body);
     return prepared(ctx, req, userId, 200, async () => {

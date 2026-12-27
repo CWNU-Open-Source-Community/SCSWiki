@@ -28,6 +28,7 @@ type GitCandidate = z.infer<typeof gitClaimsResponseSchema>['candidates'][number
 type GitAuthorSearchItem = z.infer<typeof gitAuthorsResponseSchema>['items'][number];
 
 const session = useSession();
+const isReviewOnly = computed(() => session.isReviewOnly.value);
 const uid = useId();
 const linkEmailInputId = `scs-id-email-${uid}`;
 const linkCodeInputId = `scs-id-code-${uid}`;
@@ -712,226 +713,251 @@ onBeforeUnmount(() => {
         <!-- 2. Historical Git Commit Claims -->
         <section class="scs-card scs-account-section" aria-labelledby="scs-git-claims-heading">
           <div class="scs-account-section__head">
-            <h2 id="scs-git-claims-heading" class="scs-account-section__title">
-              仓库历史 Git Commit 荣誉认领
-            </h2>
+            <div class="scs-account-section__title-bar">
+              <h2 id="scs-git-claims-heading" class="scs-account-section__title">
+                仓库历史 Git Commit 荣誉认领
+              </h2>
+              <span v-if="isReviewOnly" class="scs-tag scs-tag--indigo">
+                专职审核 · 不参与贡献
+              </span>
+            </div>
             <p class="scs-account-section__sub">
               如果你在 SCSWiki 2.0 上线前曾通过 Git / PR
               参与知识库编写，认领历史提交署名即可获得荣誉贡献值与「历史共建者」标识。
             </p>
           </div>
 
-          <div
-            v-if="claimFeedback"
-            role="status"
-            class="scs-git-banner"
-            :class="
-              claimFeedback.kind === 'success' ? 'scs-git-banner--success' : 'scs-git-banner--info'
-            "
-          >
-            {{ claimFeedback.text }}
-          </div>
-
-          <p v-if="claimActionError" role="alert" class="scs-field-row__error">
-            <span class="scs-field-row__error-icon" aria-hidden="true">!</span>
-            <span>{{ claimActionError }}</span>
-          </p>
-
-          <!-- A. Auto-matched Candidates -->
-          <div class="scs-git-block">
-            <h3 class="scs-id-subhead">自动匹配到的历史提交候选</h3>
-            <p v-if="gitCandidates.length === 0" class="scs-field-row__help">
-              当前暂无待认领的自动匹配记录。如你曾使用其他昵称或邮箱提交过
-              PR，可在下方按提交者名字手动检索申请。
+          <div v-if="isReviewOnly" class="scs-git-banner scs-git-banner--info" role="status">
+            <p class="scs-git-review-only-text">
+              当前全局超级管理员账号专用于审核治理（专职审核 · 不参与贡献），不支持为本账号认领历史
+              Git 提交身份。如需审核其他共建同学的历史认领申请，请前往内容审核台。
             </p>
-
-            <ul v-else class="scs-session-list" role="list">
-              <li
-                v-for="cand in gitCandidates"
-                :key="cand.gitAuthorId"
-                class="scs-session-item scs-session-item--candidate"
-              >
-                <div class="scs-session-item__main">
-                  <div class="scs-session-item__title">
-                    <strong>{{ cand.authorName }}</strong>
-                    <span class="scs-mono scs-text-muted">{{ cand.emailMasked }}</span>
-                    <span class="scs-tag scs-tag--indigo scs-tabular">
-                      {{ cand.commitCount }} 次提交
-                    </span>
-                    <span class="scs-tag">{{ formatEvidence(cand.evidence) }}</span>
-                  </div>
-                </div>
-
-                <AsyncButton
-                  type="button"
-                  kind="primary"
-                  :pending="claimingCandidateId === cand.gitAuthorId"
-                  :disabled="Boolean(claimingCandidateId)"
-                  @click="handleQuickClaimCandidate(cand)"
-                >
-                  一键认领
-                </AsyncButton>
-              </li>
-            </ul>
+            <a :href="withSiteBase('/review/?tab=claims')" class="scs-btn scs-btn--primary">
+              前往认领审核台 →
+            </a>
           </div>
 
-          <!-- B. Manual Search by Commit Author Name -->
-          <div class="scs-git-block">
-            <h3 class="scs-id-subhead">按历史提交者名字手动搜索</h3>
-            <div role="search">
-              <form class="scs-git-search-row" novalidate @submit.prevent="handleSearchGitAuthors">
-                <label :for="authorSearchInputId" class="scs-visually-hidden">
-                  搜索历史 Git 提交者姓名或邮箱前缀
-                </label>
-                <input
-                  :id="authorSearchInputId"
-                  v-model="searchQuery"
-                  name="q"
-                  type="search"
-                  minlength="2"
-                  maxlength="40"
-                  class="scs-input"
-                  placeholder="输入曾用 Git 用户名、姓名拼音或脱敏邮箱前缀（2–40 字）"
-                  @input="searchError = ''"
-                />
-                <AsyncButton type="submit" kind="secondary" :pending="searchingAuthors">
-                  检索提交者
-                </AsyncButton>
-              </form>
+          <template v-else>
+            <div
+              v-if="claimFeedback"
+              role="status"
+              class="scs-git-banner"
+              :class="
+                claimFeedback.kind === 'success'
+                  ? 'scs-git-banner--success'
+                  : 'scs-git-banner--info'
+              "
+            >
+              {{ claimFeedback.text }}
             </div>
 
-            <p v-if="searchError" class="scs-field-row__error">
+            <p v-if="claimActionError" role="alert" class="scs-field-row__error">
               <span class="scs-field-row__error-icon" aria-hidden="true">!</span>
-              <span>{{ searchError }}</span>
+              <span>{{ claimActionError }}</span>
             </p>
 
-            <template v-if="hasSearchedAuthors">
-              <p v-if="authorResults.length === 0" class="scs-field-row__help">
-                未找到匹配的历史 Git 提交署名。
+            <!-- A. Auto-matched Candidates -->
+            <div class="scs-git-block">
+              <h3 class="scs-id-subhead">自动匹配到的历史提交候选</h3>
+              <p v-if="gitCandidates.length === 0" class="scs-field-row__help">
+                当前暂无待认领的自动匹配记录。如你曾使用其他昵称或邮箱提交过
+                PR，可在下方按提交者名字手动检索申请。
               </p>
 
               <ul v-else class="scs-session-list" role="list">
                 <li
-                  v-for="author in authorResults"
-                  :key="author.gitAuthorId"
-                  class="scs-session-item"
+                  v-for="cand in gitCandidates"
+                  :key="cand.gitAuthorId"
+                  class="scs-session-item scs-session-item--candidate"
                 >
                   <div class="scs-session-item__main">
                     <div class="scs-session-item__title">
-                      <strong>{{ author.authorName }}</strong>
-                      <span class="scs-mono scs-text-muted">{{ author.emailMasked }}</span>
-                      <span class="scs-tag scs-tabular">{{ author.commitCount }} 次提交</span>
+                      <strong>{{ cand.authorName }}</strong>
+                      <span class="scs-mono scs-text-muted">{{ cand.emailMasked }}</span>
+                      <span class="scs-tag scs-tag--indigo scs-tabular">
+                        {{ cand.commitCount }} 次提交
+                      </span>
+                      <span class="scs-tag">{{ formatEvidence(cand.evidence) }}</span>
                     </div>
                   </div>
 
-                  <span v-if="author.isClaimed" class="scs-tag scs-tag--success">已被认领</span>
-                  <button
-                    v-else
+                  <AsyncButton
                     type="button"
-                    class="scs-btn scs-btn--secondary"
-                    @click="openManualClaimForm(author)"
+                    kind="primary"
+                    :pending="claimingCandidateId === cand.gitAuthorId"
+                    :disabled="Boolean(claimingCandidateId)"
+                    @click="handleQuickClaimCandidate(cand)"
                   >
-                    申请人工核验认领
-                  </button>
+                    一键认领
+                  </AsyncButton>
                 </li>
               </ul>
-            </template>
-
-            <!-- Inline Manual Claim Statement Form -->
-            <form
-              v-if="activeAuthorForStatement"
-              class="scs-id-email-box"
-              novalidate
-              @submit.prevent="handleSubmitManualClaim"
-            >
-              <h4 class="scs-id-subhead">
-                申请认领历史署名：{{ activeAuthorForStatement.authorName }}（{{
-                  activeAuthorForStatement.commitCount
-                }}
-                次提交）
-              </h4>
-              <FieldRow
-                :id="claimStatementInputId"
-                label="身份核验说明"
-                required
-                :help="`请填写 10–500 字说明（例如曾用邮箱完整前缀、提交过的 PR 编号或参与编写的页面），当前 ${claimStatement.trim().length} / 500 字。`"
-                :error="claimStatementError || undefined"
-              >
-                <template #default="{ id, describedBy, invalid }">
-                  <textarea
-                    :id="id"
-                    v-model="claimStatement"
-                    name="statement"
-                    rows="3"
-                    minlength="10"
-                    maxlength="500"
-                    class="scs-textarea"
-                    placeholder="请简要说明该 Git 署名属于你的核验依据…"
-                    :aria-describedby="describedBy"
-                    :aria-invalid="invalid ? 'true' : undefined"
-                    required
-                    @input="claimStatementError = ''"
-                  />
-                </template>
-              </FieldRow>
-
-              <div class="scs-account-section__foot">
-                <AsyncButton type="submit" kind="primary" :pending="submittingManualClaim">
-                  提交管理员审核认领
-                </AsyncButton>
-                <button
-                  type="button"
-                  class="scs-btn scs-btn--secondary"
-                  @click="activeAuthorForStatement = null"
-                >
-                  取消
-                </button>
-              </div>
-            </form>
-          </div>
-
-          <!-- C. Submitted / Verified Claims Table -->
-          <div class="scs-git-block">
-            <h3 class="scs-id-subhead">已提交与已认证认领记录</h3>
-            <p v-if="gitClaims.length === 0" class="scs-field-row__help">暂无历史提交认领记录。</p>
-
-            <div v-else class="scs-table-wrap">
-              <table class="scs-data-table">
-                <caption class="scs-visually-hidden">
-                  历史 Git 提交认领记录表
-                </caption>
-                <thead>
-                  <tr>
-                    <th scope="col">历史提交署名</th>
-                    <th scope="col" class="is-num">提交次数</th>
-                    <th scope="col">核验方式</th>
-                    <th scope="col">认领状态</th>
-                    <th scope="col">记录时间</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="claim in gitClaims" :key="claim.id">
-                    <td>
-                      <div class="scs-claim-author">
-                        <strong>{{ claim.authorName }}</strong>
-                        <span class="scs-mono scs-text-muted">{{ claim.emailMasked }}</span>
-                      </div>
-                    </td>
-                    <td class="is-num scs-tabular">{{ claim.commitCount }} 次</td>
-                    <td>{{ formatEvidence(claim.evidence) }}</td>
-                    <td>
-                      <span class="scs-tag" :class="formatClaimStatus(claim.status).tagClass">
-                        {{ formatClaimStatus(claim.status).label }}
-                      </span>
-                    </td>
-                    <td class="scs-tabular scs-text-muted">
-                      {{ formatDateTime(claim.createdAt) }}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
             </div>
-          </div>
+
+            <!-- B. Manual Search by Commit Author Name -->
+            <div class="scs-git-block">
+              <h3 class="scs-id-subhead">按历史提交者名字手动搜索</h3>
+              <div role="search">
+                <form
+                  class="scs-git-search-row"
+                  novalidate
+                  @submit.prevent="handleSearchGitAuthors"
+                >
+                  <label :for="authorSearchInputId" class="scs-visually-hidden">
+                    搜索历史 Git 提交者姓名或邮箱前缀
+                  </label>
+                  <input
+                    :id="authorSearchInputId"
+                    v-model="searchQuery"
+                    name="q"
+                    type="search"
+                    minlength="2"
+                    maxlength="40"
+                    class="scs-input"
+                    placeholder="输入曾用 Git 用户名、姓名拼音或脱敏邮箱前缀（2–40 字）"
+                    @input="searchError = ''"
+                  />
+                  <AsyncButton type="submit" kind="secondary" :pending="searchingAuthors">
+                    检索提交者
+                  </AsyncButton>
+                </form>
+              </div>
+
+              <p v-if="searchError" class="scs-field-row__error">
+                <span class="scs-field-row__error-icon" aria-hidden="true">!</span>
+                <span>{{ searchError }}</span>
+              </p>
+
+              <template v-if="hasSearchedAuthors">
+                <p v-if="authorResults.length === 0" class="scs-field-row__help">
+                  未找到匹配的历史 Git 提交署名。
+                </p>
+
+                <ul v-else class="scs-session-list" role="list">
+                  <li
+                    v-for="author in authorResults"
+                    :key="author.gitAuthorId"
+                    class="scs-session-item"
+                  >
+                    <div class="scs-session-item__main">
+                      <div class="scs-session-item__title">
+                        <strong>{{ author.authorName }}</strong>
+                        <span class="scs-mono scs-text-muted">{{ author.emailMasked }}</span>
+                        <span class="scs-tag scs-tabular">{{ author.commitCount }} 次提交</span>
+                      </div>
+                    </div>
+
+                    <span v-if="author.isClaimed" class="scs-tag scs-tag--success">已被认领</span>
+                    <button
+                      v-else
+                      type="button"
+                      class="scs-btn scs-btn--secondary"
+                      @click="openManualClaimForm(author)"
+                    >
+                      申请人工核验认领
+                    </button>
+                  </li>
+                </ul>
+              </template>
+
+              <!-- Inline Manual Claim Statement Form -->
+              <form
+                v-if="activeAuthorForStatement"
+                class="scs-id-email-box"
+                novalidate
+                @submit.prevent="handleSubmitManualClaim"
+              >
+                <h4 class="scs-id-subhead">
+                  申请认领历史署名：{{ activeAuthorForStatement.authorName }}（{{
+                    activeAuthorForStatement.commitCount
+                  }}
+                  次提交）
+                </h4>
+                <FieldRow
+                  :id="claimStatementInputId"
+                  label="身份核验说明"
+                  required
+                  :help="`请填写 10–500 字说明（例如曾用邮箱完整前缀、提交过的 PR 编号或参与编写的页面），当前 ${claimStatement.trim().length} / 500 字。`"
+                  :error="claimStatementError || undefined"
+                >
+                  <template #default="{ id, describedBy, invalid }">
+                    <textarea
+                      :id="id"
+                      v-model="claimStatement"
+                      name="statement"
+                      rows="3"
+                      minlength="10"
+                      maxlength="500"
+                      class="scs-textarea"
+                      placeholder="请简要说明该 Git 署名属于你的核验依据…"
+                      :aria-describedby="describedBy"
+                      :aria-invalid="invalid ? 'true' : undefined"
+                      required
+                      @input="claimStatementError = ''"
+                    />
+                  </template>
+                </FieldRow>
+
+                <div class="scs-account-section__foot">
+                  <AsyncButton type="submit" kind="primary" :pending="submittingManualClaim">
+                    提交管理员审核认领
+                  </AsyncButton>
+                  <button
+                    type="button"
+                    class="scs-btn scs-btn--secondary"
+                    @click="activeAuthorForStatement = null"
+                  >
+                    取消
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <!-- C. Submitted / Verified Claims Table -->
+            <div class="scs-git-block">
+              <h3 class="scs-id-subhead">已提交与已认证认领记录</h3>
+              <p v-if="gitClaims.length === 0" class="scs-field-row__help">
+                暂无历史提交认领记录。
+              </p>
+
+              <div v-else class="scs-table-wrap">
+                <table class="scs-data-table">
+                  <caption class="scs-visually-hidden">
+                    历史 Git 提交认领记录表
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">历史提交署名</th>
+                      <th scope="col" class="is-num">提交次数</th>
+                      <th scope="col">核验方式</th>
+                      <th scope="col">认领状态</th>
+                      <th scope="col">记录时间</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="claim in gitClaims" :key="claim.id">
+                      <td>
+                        <div class="scs-claim-author">
+                          <strong>{{ claim.authorName }}</strong>
+                          <span class="scs-mono scs-text-muted">{{ claim.emailMasked }}</span>
+                        </div>
+                      </td>
+                      <td class="is-num scs-tabular">{{ claim.commitCount }} 次</td>
+                      <td>{{ formatEvidence(claim.evidence) }}</td>
+                      <td>
+                        <span class="scs-tag" :class="formatClaimStatus(claim.status).tagClass">
+                          {{ formatClaimStatus(claim.status).label }}
+                        </span>
+                      </td>
+                      <td class="scs-tabular scs-text-muted">
+                        {{ formatDateTime(claim.createdAt) }}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </template>
         </section>
 
         <!-- Unlink Confirm Dialog -->
@@ -1007,6 +1033,13 @@ onBeforeUnmount(() => {
   background: var(--scs-brand-soft);
   border: 1px solid var(--scs-brand-border);
   color: var(--scs-info-text);
+}
+
+.scs-git-review-only-text {
+  margin: 0 0 12px !important;
+  color: var(--scs-text-primary) !important;
+  font-size: 13.5px !important;
+  line-height: 1.6 !important;
 }
 
 .scs-session-item--candidate {

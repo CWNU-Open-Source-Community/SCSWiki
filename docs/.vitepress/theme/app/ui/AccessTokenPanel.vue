@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue';
 import { createTokenRequestSchema, maxActiveTokens } from '@scswiki/shared/contracts/tokens';
+import { withSiteBase } from '../../api/base';
 import { ApiError } from '../../api/client';
 import {
   createMyToken,
@@ -28,6 +29,7 @@ const EXPIRY_OPTIONS: ReadonlyArray<{ value: ExpirySelectValue; label: string }>
 ];
 
 const session = useSession();
+const isReviewOnly = computed(() => session.isReviewOnly.value);
 const uid = useId();
 const tokenNameId = `scs-tok-name-${uid}`;
 const tokenScopeId = `scs-tok-scope-${uid}`;
@@ -300,8 +302,9 @@ defineExpose({
         <div>
           <div class="scs-account-section__title-bar">
             <h2 id="scs-acc-tokens-heading" class="scs-account-section__title">命令行与 AI 工具</h2>
+            <span v-if="isReviewOnly" class="scs-tag scs-tag--indigo"> 专职审核 · 不参与贡献 </span>
             <span
-              v-if="!featureUnavailable"
+              v-else-if="!featureUnavailable"
               class="scs-tag scs-tag--brand scs-tabular"
               data-testid="active-token-quota"
             >
@@ -314,7 +317,7 @@ defineExpose({
         </div>
 
         <button
-          v-if="!featureUnavailable"
+          v-if="!featureUnavailable && !isReviewOnly"
           :key="createOpen ? 'close-create' : 'open-create'"
           type="button"
           class="scs-btn"
@@ -326,8 +329,20 @@ defineExpose({
         </button>
       </div>
 
+      <!-- Review-Only Global Super Admin Notice -->
+      <div v-if="isReviewOnly" class="scs-tokens-review-only" role="status">
+        <p class="scs-tokens-review-only__title">专职审核 · 不参与贡献</p>
+        <p class="scs-tokens-review-only__desc">
+          当前全局超级管理员账号专用于内容与认领审核治理，不支持签发投稿类 CLI / MCP
+          访问令牌。如需使用命令行或 AI 助手投稿，请切换至个人共建账号。
+        </p>
+        <a :href="withSiteBase('/review/')" class="scs-btn scs-btn--secondary">
+          前往内容审核台 →
+        </a>
+      </div>
+
       <!-- F3 Pre-Deploy 404 Graceful Notice -->
-      <div v-if="featureUnavailable" class="scs-tokens-rollout" role="status">
+      <div v-else-if="featureUnavailable" class="scs-tokens-rollout" role="status">
         该功能正在上线，请稍后再来。
       </div>
 
@@ -612,6 +627,31 @@ defineExpose({
   color: var(--scs-text-secondary);
   font-size: 13.5px;
   line-height: 1.6;
+}
+
+.scs-tokens-review-only {
+  padding: 16px;
+  border: 1px solid var(--scs-brand-border);
+  border-radius: var(--scs-radius-control);
+  background: var(--scs-brand-soft);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.scs-tokens-review-only__title {
+  margin: 0 !important;
+  color: var(--scs-info-text) !important;
+  font-size: 14px !important;
+  font-weight: 650 !important;
+}
+
+.scs-tokens-review-only__desc {
+  margin: 0 !important;
+  color: var(--scs-text-secondary) !important;
+  font-size: 13.5px !important;
+  line-height: 1.6 !important;
 }
 
 .scs-token-reveal {

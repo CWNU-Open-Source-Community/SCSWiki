@@ -5,12 +5,13 @@ import {
   type LeaderboardResponse,
   type PublicProfile,
 } from '@scswiki/shared';
-import type { Sql } from '../../db/client';
+import type { Context } from '../../context';
 import { fail } from '../../http/errors';
+import { isReviewOnlyHandle } from '../../http/guards';
 import { decodeCursor, encodeCursor } from '../../http/pagination';
 
 export async function leaderboard(
-  db: Sql,
+  ctx: Context,
   semester: string | null,
   limit: number,
   cursor?: string,
@@ -37,12 +38,13 @@ export async function leaderboard(
     at = key[2];
   }
   type Row = LeaderboardEntry & { id: string; last_at: string };
-  const rows = await db.query<Row>(
+  const rows = await ctx.db.query<Row>(
     `WITH scores AS (
     SELECT u.id,u.handle,u.display_name,u.avatar_url,sum(e.points)::int AS points,
        count(*) FILTER (WHERE e.kind='award')::int AS approved,max(e.created_at) AS latest
     FROM contribution_entries_effective e JOIN users u ON u.id=e.user_id
-    WHERE u.status='active' AND u.is_on_leaderboard AND ($1::text IS NULL OR e.semester_key=$1)
+    WHERE u.status='active' AND u.is_on_leaderboard AND u.handle<>ALL($6::text[])
+      AND ($1::text IS NULL OR e.semester_key=$1)
     GROUP BY u.id HAVING sum(e.points)>0
   ), ranked AS (
     SELECT *, rank() OVER(ORDER BY points DESC)::int AS rank FROM scores
@@ -50,7 +52,7 @@ export async function leaderboard(
       json_build_object('handle',handle,'displayName',display_name,'avatarUrl',avatar_url) AS "user"
     FROM ranked WHERE ($2::int IS NULL OR (-points,latest,id)>(-$2::int,$3::timestamptz,$4::uuid))
     ORDER BY points DESC,latest,id LIMIT $5`,
-    [semester, points, at, boundary?.id ?? null, limit + 1],
+    [semester, points, at, boundary?.id ?? null, limit + 1, [...ctx.env.reviewOnlyHandles]],
   );
   const last = rows[limit - 1];
   return {
@@ -63,7 +65,9 @@ export async function leaderboard(
   };
 }
 
-export async function publicProfile(db: Sql, handle: string): Promise<PublicProfile> {
+export async function publicProfile(ctx: Context, handle: string): Promise<PublicProfile> {
+  if (isReviewOnlyHandle(ctx, handle)) fail('not_found');
+  const { db } = ctx;
   const [row] = await db.query<Omit<PublicProfile, 'contributions'> & { id: string }>(
     `SELECT
     u.id,u.handle,u.display_name AS "displayName",u.avatar_url AS "avatarUrl",u.bio,u.created_at AS "joinedAt",
@@ -91,13 +95,14 @@ export async function publicProfile(db: Sql, handle: string): Promise<PublicProf
   return { ...profile, contributions };
 }
 
-export async function contributors(db: Sql, path: string) {
+export async function contributors(ctx: Context, path: string) {
   // Resolve claims at read time, so a late claim immediately joins both credits.
   // All anonymous rows on a page share one bucket, without a public user key.
-  const items = await db.query(
+  const items = await ctx.db.query(
     `WITH resolved AS (
     SELECT p.*,u.display_name,u.handle,u.avatar_url,a.author_name,
-       CASE WHEN p.credit_mode='anonymous' OR u.status<>'active' OR NOT u.is_profile_public THEN 'anonymous'
+       CASE WHEN p.credit_mode='anonymous' OR u.status<>'active' OR NOT u.is_profile_public
+          OR u.handle=ANY($2::text[]) THEN 'anonymous'
          WHEN u.id IS NOT NULL THEN 'u:'||u.id ELSE 'a:'||p.git_author_id END AS bucket
     FROM page_contributors p
     LEFT JOIN git_identity_claims c ON c.git_author_id=p.git_author_id AND c.status='verified'
@@ -113,7 +118,7 @@ export async function contributors(db: Sql, path: string) {
     CASE WHEN bool_or(source='submission') THEN 'submission' ELSE 'git_history' END AS source,
     sum(contribution_count)::int AS "contributionCount",max(last_contributed_at) AS "lastContributedAt"
     FROM resolved GROUP BY bucket ORDER BY max(last_contributed_at) DESC,bucket`,
-    [path],
+    [path, [...ctx.env.reviewOnlyHandles]],
   );
   return { path, items };
 }
