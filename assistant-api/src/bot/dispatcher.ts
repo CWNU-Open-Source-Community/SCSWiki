@@ -14,7 +14,7 @@ import { sha256, hmac } from '../lib/hmac';
 import { catalog } from '../content/catalog';
 import { leaderboard } from '../modules/profiles/service';
 import { ask } from './ask';
-import { format, location, linkLine, serialize, type Result, type Reply } from './format';
+import { format, helpText, location, linkLine, serialize, type Result, type Reply } from './format';
 import { changeBinding, profile, notices } from './bindings';
 import type { Client } from './auth';
 
@@ -42,28 +42,52 @@ export function parseCommand(text: string): Input {
       arg: original,
     };
   const help: Input = { command: 'help' };
-  switch (word) {
+  switch (word.toLowerCase()) {
+    case '/help':
+    case '/帮助':
+      return help;
+    case '/docs':
+    case '/materials':
+    case '/course':
+    case '/资料':
+      return arg ? { command: 'materials', arg } : help;
+    case '/events':
+    case '/event':
     case '/活动':
     case '/赛事':
       return { command: 'events', arg };
+    case '/guide':
+    case '/service':
+    case '/find':
+    case '/search':
     case '/服务':
     case '/找':
       return arg ? { command: 'page_lookup', arg } : help;
-    case '/资料':
-      return arg ? { command: 'materials', arg } : help;
-    case '/排行':
-    case '/榜':
-      return !arg || arg === '总榜' ? { command: 'leaderboard', all: !!arg } : help;
-    case '/我的贡献':
-    case '/我的':
-      return { command: 'qq_binding' };
-    case '/绑定':
-      return arg ? { command: 'bind', arg: arg.toUpperCase() } : help;
-    case '/解绑':
-      return { command: 'unbind' };
+    case '/ask':
+    case '/q':
     case '/问':
     case '@机器人':
       return arg ? { command: 'ask', arg } : help;
+    case '/rank':
+    case '/top':
+    case '/leaderboard':
+    case '/排行':
+    case '/榜':
+      return !arg || arg.toLowerCase() === 'all' || arg === '总榜'
+        ? { command: 'leaderboard', all: !!arg }
+        : help;
+    case '/me':
+    case '/points':
+    case '/profile':
+    case '/我的贡献':
+    case '/我的':
+      return { command: 'qq_binding' };
+    case '/bind':
+    case '/绑定':
+      return arg ? { command: 'bind', arg: arg.toUpperCase() } : help;
+    case '/unbind':
+    case '/解绑':
+      return { command: 'unbind' };
     default:
       return !original || word.startsWith('/') ? help : { command: 'ask', arg: original };
   }
@@ -183,7 +207,7 @@ async function execute(
   switch (input.command) {
     case 'help':
       return {
-        text: 'SCSWiki 助手\n/资料 操作系统\n/活动 ICPC\n/服务 转专业\n/问 死锁的必要条件\n/榜 ｜ /我的贡献 ｜ /绑定 6位码',
+        text: helpText,
         link: c.safe ? '' : '👉 ' + ctx.env.siteOrigin,
       };
     case 'leaderboard': {

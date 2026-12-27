@@ -11,6 +11,8 @@ import {
 import { clampText } from './deadline';
 
 export const blocked = '内容暂时无法在 QQ 中展示，请到 SCSWiki 站内搜索查看。';
+export const helpText =
+  'SCSWiki 助手\n/docs 操作系统\n/events ICPC\n/guide 转专业\n/ask 死锁的必要条件\n/rank ｜ /me ｜ /bind 6位码';
 export type Item = Record<string, string | number | boolean | null>;
 export type Result = {
   text: string;

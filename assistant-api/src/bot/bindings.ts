@@ -80,14 +80,15 @@ export async function changeBinding(
       masked(caller.externalUserId, caller.externalUserKind === 'qq_number'),
     ],
   );
-  if (!inserted.length) fail('external_already_bound', '这个 QQ 已绑定其他账号，请先发送 /解绑。');
+  if (!inserted.length)
+    fail('external_already_bound', '这个 QQ 已绑定其他账号，请先发送 /unbind。');
   await tx.query(
     'UPDATE qq_bind_codes SET consumed_at=now(),consumed_binding_id=$2 WHERE id=$1 AND consumed_at IS NULL',
     [live.id, id],
   );
   await audit(id, 'qq.bind');
   return {
-    text: `✅ 绑定成功，已关联到「${live.display_name}」。发送 /我的贡献 查看贡献。`,
+    text: `✅ 绑定成功，已关联到「${live.display_name}」。发送 /me 查看贡献。`,
     items: [{ displayName: live.display_name }],
   };
 }
@@ -115,7 +116,7 @@ export async function profile(ctx: Context, c: Call): Promise<Result> {
   );
   if (!row)
     return {
-      text: '还没有绑定 SCSWiki 账号。登录站点后在「账号 → QQ 绑定」获取绑定码，再发送：/绑定 6位码',
+      text: '还没有绑定 SCSWiki 账号。登录站点后在「账号 → QQ 绑定」获取绑定码，再发送：/bind 6位码',
     };
   const text = `👤 ${row.displayName}\n本学期 ${row.semesterPoints} 分`;
   // A group response cannot include the private pending count or account location.

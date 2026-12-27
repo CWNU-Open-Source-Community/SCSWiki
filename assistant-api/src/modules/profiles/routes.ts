@@ -100,7 +100,7 @@ export function registerRoutes(app: FastifyInstance, ctx: Context) {
           VALUES($1,$2,now()+interval '10 minutes') ON CONFLICT DO NOTHING RETURNING expires_at`,
           [userId, hmac(ctx.env.otpPepper, 'bind:' + code)],
         );
-        if (created) return { code, command: '/绑定 ' + code, expiresAt: created.expires_at };
+        if (created) return { code, command: `/bind ${code}`, expiresAt: created.expires_at };
       }
       fail('internal_error');
     });

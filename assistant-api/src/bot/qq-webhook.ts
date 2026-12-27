@@ -18,14 +18,17 @@ import { dispatch, parseCommand } from './dispatcher';
 const incoming = z.object({
   op: z.literal(0),
   t: z.string().max(128),
-  id: z.string().optional(),
+  id: z.string().max(512).optional(),
   d: z.record(z.unknown()),
 });
 const message = z.object({
-  id: z.string().min(1).max(128),
+  id: z.string().min(1).max(512),
   content: z.string(),
-  group_openid: z.string().optional(),
-  author: z.object({ member_openid: z.string().optional(), user_openid: z.string().optional() }),
+  group_openid: z.string().max(512).optional(),
+  author: z.object({
+    member_openid: z.string().max(512).optional(),
+    user_openid: z.string().max(512).optional(),
+  }),
 });
 const groupType = 'GROUP_AT_MESSAGE_CREATE';
 type Event = z.infer<typeof incoming>;
@@ -44,13 +47,14 @@ async function processEvent(
   );
   if (!claim) return;
   let sent = 0,
-    failed = false;
+    lastError: string | null = null,
+    stage: 'payload_invalid' | 'dispatch_failed' | 'delivery_failed' = 'payload_invalid';
   try {
     const d = message.parse(event.d);
     const group = event.t === groupType;
     const user = group ? d.author.member_openid : d.author.user_openid;
     if (!user || (group && !d.group_openid)) throw new Error('Missing sender');
-    const text = d.content.replace(/^\s*<@!?\w+>\s*/, '').trim() || '/帮助';
+    const text = d.content.replace(/^\s*<@!?\w+>\s*/, '').trim() || '/help';
     const caller = botCommandRequestSchema.parse({
       text,
       messageId: 'qq:' + sha256(d.id),
@@ -59,6 +63,7 @@ async function processEvent(
       externalGroupId: group ? d.group_openid : null,
       outputMode: 'qq_official_safe',
     });
+    stage = 'dispatch_failed';
     let content: string;
     try {
       const result = await dispatch(ctx, client, caller, parseCommand(caller.text), {
@@ -70,10 +75,13 @@ async function processEvent(
       if (!result) return;
       content = result.envelope.text;
     } catch (error) {
-      if (!(error instanceof ApiError) || ['group_blocked', 'scope_missing'].includes(error.code))
+      if (!(error instanceof ApiError) || ['group_blocked', 'scope_missing'].includes(error.code)) {
+        if (error instanceof ApiError) lastError = error.code;
         throw error;
+      }
       content = toQqSafeText(error.message);
     }
+    stage = 'delivery_failed';
     const code = await sendQq(
       client.qq_app_id!,
       secret,
@@ -83,11 +91,11 @@ async function processEvent(
     if (code !== 0) throw new Error('Delivery failed');
     sent = 1;
   } catch {
-    failed = true;
+    lastError ??= stage;
   } finally {
     await ctx.db.query(
       `UPDATE bot_inbound_events SET payload=null,status=$2,replies_sent=$3,last_error=$4 WHERE id=$1 AND status='processing'`,
-      [id, failed ? 'dead' : 'done', sent, failed ? 'delivery_failed' : null],
+      [id, lastError ? 'dead' : 'done', sent, lastError],
     );
   }
 }
@@ -123,7 +131,10 @@ export function registerQqWebhook(app: FastifyInstance, ctx: Context) {
       fail('signature_invalid');
     const event = incoming.parse(req.body);
     const recognised = [groupType, 'C2C_MESSAGE_CREATE'].includes(event.t);
-    const key = typeof event.d.id === 'string' ? event.d.id : (event.id ?? sha256(req.rawBody));
+    const key =
+      typeof event.d.id === 'string' && event.d.id.length > 0 && event.d.id.length <= 512
+        ? event.d.id
+        : (event.id ?? sha256(req.rawBody));
     const [entry] = await ctx.db.query<{ id: string }>(
       `INSERT INTO bot_inbound_events(bot_client_id,external_message_id,event_type,payload,reply_deadline_at,status)
    VALUES($1,$2,$3,$4::jsonb,now()+interval '1 hour',$5) ON CONFLICT DO NOTHING RETURNING id`,

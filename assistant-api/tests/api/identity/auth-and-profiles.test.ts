@@ -2272,7 +2272,7 @@ describe('G5 + G12 identity, auth, OAuth PKCE, linking/merge rules, Git claims, 
       createBindCodeResponseSchema,
       201,
     );
-    expect(bindCode1.command).toBe(`/绑定 ${bindCode1.code}`);
+    expect(bindCode1.command).toBe(`/bind ${bindCode1.code}`);
 
     // Creating a second bind code replaces the earlier live code
     const { data: bindCode2 } = await apiSuccess(

@@ -575,6 +575,9 @@ describe('build hooks, privatePages parity, page-source hashes, zero-email contr
         createBindCodeResponseSchema,
         profileFixtures.mockBindCodeResponse,
       );
+      expect(profileFixtures.mockBindCodeResponse.command).toBe(
+        `/bind ${profileFixtures.mockBindCodeResponse.code}`,
+      );
       assertValidSchema(
         'mockQqBindingsResponse',
         qqBindingsResponseSchema,
