@@ -412,6 +412,64 @@ test.describe('Track F core interactive flows, 5 preset forms, review console & 
     await expect(page.locator('.scs-admin-toolbar__stat')).toContainText('本次已审 2 条');
   });
 
+  test('aligns the privacy and Git attribution controls on the account page', async ({ page }) => {
+    await seedBrowserSession(page, { role: 'student', hint: true });
+    await page.goto('/account/');
+    const controls = page.locator('.scs-account-fieldset input');
+    await expect(controls).toHaveCount(4);
+
+    for (const width of [1024, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      const rows = await controls.evaluateAll((inputs) =>
+        inputs.map((input) => {
+          const label = (input as HTMLInputElement).labels![0];
+          return [input, label].map((el) => el.getBoundingClientRect().left);
+        }),
+      );
+      for (const row of rows) expect(row, `option columns at ${width}px`).toEqual(rows[0]);
+    }
+  });
+
+  test('keeps signed-in header actions visible and usable with a long display name', async ({
+    page,
+  }) => {
+    await seedBrowserSession(page, { role: 'student', hint: true });
+    await page.goto('/account/');
+    const account = page.locator('.scs-account-trigger');
+    await expect(page.locator('.air-assistant .scs-assistant__toggle')).toBeVisible();
+    // Stress the space available to the name without changing the shared account fixture.
+    await account.locator('.scs-account-trigger__name').evaluate((el) => {
+      el.textContent = '星河漫游者与小伙伴们';
+    });
+
+    for (const width of [320, 390, 431, 768, 921, 1024]) {
+      await page.setViewportSize({ width, height: 800 });
+      const fits = await page.locator('.air-line').evaluate((bar) => {
+        const [logo, topics, actions] = bar.children;
+        const nav = topics.clientWidth ? topics : actions;
+        return (
+          document.documentElement.scrollWidth <= window.innerWidth &&
+          logo.scrollWidth <= logo.clientWidth &&
+          actions.scrollWidth <= actions.clientWidth &&
+          logo.getBoundingClientRect().right <= nav.getBoundingClientRect().left &&
+          actions.getBoundingClientRect().right <= window.innerWidth
+        );
+      });
+      expect(fits, `header at ${width}px`).toBe(true);
+    }
+
+    await page.setViewportSize({ width: 320, height: 720 });
+    await account.click();
+    await expect(page.locator('.scs-account-panel')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(account).toBeFocused();
+    const menu = page.locator('.air-menu');
+    await menu.click();
+    await expect(page.locator('.air-topics a').first()).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeFocused();
+  });
+
   test('supports keyboard-only navigation and zero horizontal overflow on 360px/320px dark mobile', async ({
     page,
   }) => {
