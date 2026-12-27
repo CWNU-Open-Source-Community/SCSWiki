@@ -15,6 +15,10 @@ export async function sweep(ctx: Context) {
     await tx.query(
       "DELETE FROM sessions WHERE created_at<now()-interval '90 days' AND (expires_at<now() OR revoked_at IS NOT NULL)",
     );
+    await tx.query("DELETE FROM device_auth_requests WHERE expires_at<now()-interval '1 day'");
+    await tx.query(
+      "DELETE FROM personal_access_tokens WHERE coalesce(revoked_at,expires_at)<now()-interval '30 days'",
+    );
     for (const table of ['oauth_states', 'identity_tickets', 'idempotency_keys'])
       await tx.query(`DELETE FROM ${table} WHERE expires_at<now()`);
     const expired = await tx.query<{

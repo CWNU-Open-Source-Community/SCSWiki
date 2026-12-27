@@ -8,8 +8,11 @@ import { createContext, closeContext, type AppDeps } from './context';
 import { trustedAddress } from './assistant/client-ip';
 import { fail, handleError, isMachine } from './http/errors';
 import { parseJsonKeepingRawBody } from './http/raw-body';
+import { registerTokenGate } from './http/token';
 import { startPatches } from './knowledge/patch-store';
 import { registerRoutes as auth } from './modules/auth/routes';
+import { registerRoutes as tokens } from './modules/tokens/routes';
+import { registerRoutes as catalog } from './modules/catalog/routes';
 import { registerRoutes as profiles } from './modules/profiles/routes';
 import { registerRoutes as submissions } from './modules/submissions/routes';
 import { registerRoutes as attachments } from './modules/attachments/routes';
@@ -62,6 +65,7 @@ export async function buildApp(options: AppDeps = {}) {
       };
     },
   });
+  registerTokenGate(app);
   app.addHook('onRequest', async (req) => {
     if (req.url.startsWith(API_PREFIX + '/') && !ctx.env.configured) fail('not_configured');
     if (
@@ -70,7 +74,17 @@ export async function buildApp(options: AppDeps = {}) {
     )
       await ctx.db.query('SELECT 1');
   });
-  for (const register of [auth, profiles, submissions, attachments, moderation, admin, bots])
+  for (const register of [
+    auth,
+    tokens,
+    catalog,
+    profiles,
+    submissions,
+    attachments,
+    moderation,
+    admin,
+    bots,
+  ])
     await register(app, ctx);
 
   // Loading the optional stores never delays listen() or the legacy HTTP handler.

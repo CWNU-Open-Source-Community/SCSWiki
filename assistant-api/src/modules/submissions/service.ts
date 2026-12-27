@@ -9,6 +9,7 @@ import {
 import { courseMaterials } from '../../../../docs/.vitepress/materials';
 import type { Context } from '../../context';
 import type { Sql } from '../../db/client';
+import type { Origin } from '../../http/guards';
 import { fail } from '../../http/errors';
 import { audit } from '../../content/actions';
 import { checkSubmission } from '../../content/page-source';
@@ -79,7 +80,14 @@ export async function limitOpen(tx: Sql, user: string, draft: boolean) {
   );
   if (row.count >= (draft ? 20 : 10)) fail(draft ? 'draft_limit' : 'pending_limit');
 }
-export async function prepareSubmit(ctx: Context, id: string, user: string, lockVersion: number) {
+export async function prepareSubmit(
+  ctx: Context,
+  id: string,
+  user: string,
+  lockVersion: number,
+  source: Origin,
+  requestId: string,
+) {
   const prior = await submission(ctx.db, id, user);
   version(prior, lockVersion);
   const p = parsePayload(prior);
@@ -94,9 +102,10 @@ export async function prepareSubmit(ctx: Context, id: string, user: string, lock
     const ids = ready(p, await files(tx, id, true));
     const [row] = await tx.query<Sub>(
       `UPDATE submissions SET status='submitted',title=$3,target_key=$4,page_path=$5,payload=$6,
+      submitted_via=greatest(submitted_via,$8::submission_channel),
       lock_version=lock_version+1,current_revision_no=current_revision_no+1,submitted_at=now(),updated_at=now()
       WHERE id=$1 AND status=$2 AND lock_version=$7 RETURNING *`,
-      [id, before.status, title, targetKeyOf(p), pagePathOf(p), body, lockVersion],
+      [id, before.status, title, targetKeyOf(p), pagePathOf(p), body, lockVersion, source.via],
     );
     if (!row) fail('invalid_state');
     await tx.query(
@@ -104,9 +113,18 @@ export async function prepareSubmit(ctx: Context, id: string, user: string, lock
       VALUES($1,$2,$3,$4,1,$5,$6::uuid[],$7)`,
       [id, row.current_revision_no, title, body, sha256(body), ids, user],
     );
-    await audit(tx, user, 'submission.submit', 'submission', id, {
-      revisionNo: row.current_revision_no,
-    });
+    await audit(
+      tx,
+      user,
+      'submission.submit',
+      'submission',
+      id,
+      {
+        revisionNo: row.current_revision_no,
+        ...source,
+      },
+      requestId,
+    );
     return detail(ctx, tx, row, state);
   };
 }

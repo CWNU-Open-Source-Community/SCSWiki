@@ -1,7 +1,7 @@
 import { ROUTES, createAttachmentRequestSchema, emptyRequestSchema } from '@scswiki/shared';
 import type { FastifyInstance } from 'fastify';
 import type { Context } from '../../context';
-import { guard, limit } from '../../http/guards';
+import { access, guard, limit, origin, readsAll } from '../../http/guards';
 import { fail } from '../../http/errors';
 import { paramId, audit, prepared } from '../../content/actions';
 import { attachment, discard, file } from './repo';
@@ -9,26 +9,34 @@ import { editable, prepareUpload, complete, storage } from './service';
 
 export function registerRoutes(app: FastifyInstance, ctx: Context) {
   app.post(ROUTES.attachments, async (req, reply) => {
-    const { userId } = await guard(ctx, req);
+    const who = await access(ctx, req);
+    const { userId } = who;
     const body = createAttachmentRequestSchema.parse(req.body);
-    const result = await prepared(ctx, req, userId, 201, () => prepareUpload(ctx, body, userId));
+    const result = await prepared(ctx, req, userId, 201, () =>
+      prepareUpload(ctx, body, userId, origin(who)),
+    );
     return reply.code(201).send(result);
   });
   app.post(ROUTES.attachmentComplete(':id'), async (req, reply) => {
-    const { userId } = await guard(ctx, req);
+    const who = await access(ctx, req);
+    const { userId } = who;
     await limit(ctx, 'attachment.complete', userId, 60, 3600);
     emptyRequestSchema.parse(req.body);
-    return reply.code(202).send({ attachment: await complete(ctx, paramId(req), userId) });
+    return reply
+      .code(202)
+      .send({ attachment: await complete(ctx, paramId(req), userId, origin(who)) });
   });
   app.get(ROUTES.attachment(':id'), async (req) => {
-    const { userId, role } = await guard(ctx, req);
+    const who = await access(ctx, req);
+    const { userId } = who;
     await limit(ctx, 'attachment.get', userId, 120, 60);
     const a = await file(ctx.db, paramId(req));
-    if (a.uploader_user_id !== userId && role === 'student') fail('not_found');
+    if (a.uploader_user_id !== userId && !readsAll(who)) fail('not_found');
     return { attachment: attachment(ctx, a) };
   });
   app.delete(ROUTES.attachment(':id'), async (req) => {
-    const { userId } = await guard(ctx, req);
+    const who = await access(ctx, req);
+    const { userId } = who;
     await limit(ctx, 'attachment.delete', userId, 60, 3600);
     return ctx.db.tx(async (tx) => {
       const a = await file(tx, paramId(req));
@@ -37,7 +45,7 @@ export function registerRoutes(app: FastifyInstance, ctx: Context) {
       const current = await file(tx, a.id, true);
       if (!current.submission_id || ['promoting', 'public'].includes(current.status))
         fail('invalid_state');
-      await discard(tx, current, 'deleted', userId);
+      await discard(tx, current, 'deleted', userId, undefined, origin(who));
       return { ok: true };
     });
   });

@@ -2,6 +2,7 @@ import { MATERIAL_CDN_ORIGIN, type Attachment, type UploadExtension } from '@scs
 import type { Context } from '../../context';
 import type { Sql } from '../../db/client';
 import { audit, job } from '../../content/actions';
+import type { Origin } from '../../http/guards';
 import { fail } from '../../http/errors';
 
 export type FileRow = {
@@ -56,6 +57,7 @@ export async function discard(
   status: 'deleted' | 'rejected' | 'expired',
   actor: string | null,
   code?: Attachment['rejectCode'],
+  source?: Origin,
 ) {
   const changed = await tx.query(
     `UPDATE attachments SET status=$2::attachment_status,updated_at=now(),deleted_at=CASE WHEN $2::attachment_status='deleted' THEN now() END,reject_code=$4 WHERE id=$1 AND status=$3 RETURNING id`,
@@ -64,7 +66,7 @@ export async function discard(
   if (!changed.length) fail('invalid_state');
   await tx.query('DELETE FROM submission_attachments WHERE attachment_id=$1', [a.id]);
   await job(tx, 'attachment.delete_object', { attachmentId: a.id });
-  await audit(tx, actor, 'attachment.' + status, 'attachment', a.id, { status, code });
+  await audit(tx, actor, 'attachment.' + status, 'attachment', a.id, { status, code, ...source });
 }
 export async function duplicate(tx: Sql, course: string, sha: string) {
   if (

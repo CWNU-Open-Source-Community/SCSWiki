@@ -28,6 +28,7 @@ import {
   newSession,
   recent,
   revoke,
+  revokeTokens,
   sessionData,
 } from './repo';
 import { finishTicket } from './service';
@@ -133,6 +134,7 @@ export function registerRoutes(app: FastifyInstance, ctx: Context) {
         [userId, hash],
       );
       const revokedSessions = await revoke(tx, userId, 'password_changed', sessionId);
+      await revokeTokens(tx, userId, 'password_changed');
       await audit(tx, userId, req, 'password.set', 'user', userId);
       return { hasPassword: true, revokedSessions };
     });

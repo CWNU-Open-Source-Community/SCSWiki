@@ -72,6 +72,8 @@ export async function deleteAccount(tx: Sql, req: FastifyRequest, userId: string
   ]);
   await tx.query('DELETE FROM user_identities WHERE user_id=$1', [userId]);
   await tx.query('DELETE FROM sessions WHERE user_id=$1', [userId]);
+  await tx.query('DELETE FROM device_auth_requests WHERE user_id=$1', [userId]);
+  await tx.query('DELETE FROM personal_access_tokens WHERE user_id=$1', [userId]);
   await tx.query('DELETE FROM qq_bind_codes WHERE user_id=$1', [userId]);
   await tx.query('DELETE FROM qq_bindings WHERE user_id=$1', [userId]);
   await tx.query(

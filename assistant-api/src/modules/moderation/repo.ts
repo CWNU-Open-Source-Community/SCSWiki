@@ -20,6 +20,7 @@ type QueueRow = {
   title: string;
   status: QueueItem['status'];
   submitted_at: Date;
+  submittedVia: NonNullable<QueueItem['submittedVia']>;
   cursorTime: string;
   claimed_by_user_id: string | null;
   claim_expires_at: Date | null;
@@ -64,6 +65,7 @@ export async function listQueue(
             s.title,
             s.status,
             s.submitted_at,
+            s.submitted_via AS "submittedVia",
             s.submitted_at::text AS "cursorTime",
             s.claimed_by_user_id,
             s.claim_expires_at,
@@ -104,6 +106,7 @@ export async function listQueue(
       status: row.status,
       author: { handle: row.authorHandle, displayName: row.authorDisplayName },
       submittedAt: iso(row.submitted_at),
+      submittedVia: row.submittedVia,
       claim,
       canClaim: !row.isSelf && claim === null,
       attachmentCount: row.attachmentCount,

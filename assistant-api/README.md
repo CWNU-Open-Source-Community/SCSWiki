@@ -162,3 +162,18 @@ bash deploy/update-assistant.sh --skip-index
 ```bash
 bash deploy/update-assistant.sh --skip-install
 ```
+
+若数据库已应用前向兼容的新迁移而需要将后端代码回滚至旧版本，旧版 `migrate()` 检测到未知迁移记录会拒绝启动，此时应跳过迁移直接重启：
+
+```bash
+bash deploy/update-assistant.sh --skip-migrate
+```
+
+## 访问令牌与设备授权
+
+后端为 `scswiki` 命令行工具与本地 stdio MCP 服务提供受限访问令牌（Scoped Access Tokens）和设备授权流程（Device Authorization Flow）：
+
+- **受限访问令牌（Scoped PAT）**：仅从 `Authorization: Bearer <token>` 请求头读取（忽略查询参数、请求体与 Cookie）。权限范围由 Zod 与数据库 `CHECK` 约束固定为 `['contribute:read']` 或 `['contribute:read', 'contribute:write']`。令牌主体（`TokenPrincipal`）不含 `role` 与 `sessionId`，`GET /me/whoami` 不返回角色，且 `GET /submissions/:id`、`GET /attachments/:id` 对令牌强制仅限本人记录（owner-only，不继承审核员或管理员读取权限）。明文令牌仅在签发时返回一次（签发路由禁用幂等响应缓存），`personal_access_tokens` 仅持久化 SHA-256 `token_hash` 与 12 位展示前缀 `token_prefix`。每用户最多同时持有 10 个有效令牌（含已批准待领取的设备请求）；修改密码、角色变更、账号封禁、账号合并（源账号）与注销会撤销全部有效令牌并拒绝待领取的批准请求，而“退出其他会话”不影响令牌。投稿渠道字段 `submissions.submitted_via` 按 `web < cli < mcp` 单调递增（编辑与提交取 `greatest`，撤回保持不变），并在投稿与附件的 `audit_logs.after` 中记录 `{ via }` 或 `{ via, tokenId }`。
+- **设备授权流程**：终端匿名调用 `POST /auth/device/start` 获取 10 分钟有效的设备码（存 SHA-256）与 8 位用户码（存 `otpPepper` HMAC），再调用 `POST /auth/device/poll` 轮询（过早轮询返回 `slow_down` 并按 5 秒步进退避至最多 60 秒）。用户在已登录浏览器通过 `POST /auth/device/inspect` 核对客户端自报信息、同网段提示与请求权限；`POST /auth/device/authorize`（仅允许保持或缩减请求权限）与手动创建 `POST /me/tokens` 均强制校验有效会话、Origin、CSRF 及 10 分钟内的 Step-up 二次认证。批准后首次轮询在单事务内加锁核验用户仍为 `active`、将请求置为 `consumed` 并一次性签发 90 天有效期的 `device` 令牌，重复轮询返回 `expired`。
+- **`TOKEN_ROUTES` 默认拒绝与清空 Cookie 不变量**：`registerTokenGate` 在根 Fastify 实例上于 `@fastify/cookie`、`@fastify/cors` 之后、所有业务模块之前注册 `onRequest` 钩子。凡请求携带任何 `Authorization` 头，钩子首先执行 `req.cookies = Object.create(null)` 清空解析后的 Cookie（杜绝 Bearer 与浏览器会话混用，无效令牌也绝不回退至 Cookie），随后按路由器匹配的 `req.method + ' ' + req.routeOptions.url` 精确查表 `TOKEN_ROUTES`。未列入白名单的路由（含全部 `/admin/**`、令牌管理、设备审批、其余认证接口、自动 `HEAD` 路由与未知路径）在进入处理器前一律返回 `403 token_scope_forbidden`；会话守卫 `guard()` 对 `req.bearer` 亦做二次拒绝，且 CORS `allowedHeaders` 不放行跨站 `authorization` 头。
+- **`personal_access_tokens` 列级更新最小权限**：迁移 `0003_cli_tokens.sql` 显式执行 `REVOKE UPDATE ON "personal_access_tokens" FROM scs_app`，仅授予 `GRANT UPDATE ("last_used_at", "revoked_at", "revoked_reason") ON "personal_access_tokens" TO scs_app`。运行期应用角色无法篡改既有令牌的 `user_id`、`scopes`、`token_hash` 或 `expires_at`。生产库执行迁移后可在 `psql` 中运行 `\dp personal_access_tokens` 核验列级权限。
