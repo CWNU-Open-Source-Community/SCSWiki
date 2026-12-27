@@ -379,6 +379,11 @@ describe('QQ Bot slash command parser, sanitizer, layout, timeouts & assertQqSaf
     try {
       const answered = await ask(ctx, '门禁时间', true, Date.now());
       expect(answered.degraded).toBe(false);
+      const systemPrompt = capturedMessages.find((m) => m.role === 'system')?.content ?? '';
+      expect(systemPrompt).toContain('按类别合并成 2—4 行紧凑展示，同类名称之间用顿号「、」分隔');
+      expect(systemPrompt).toContain(
+        '仅在每项都带有具体时间、条件或步骤说明时才每项一行（最多不超过 5 行）',
+      );
       // Prompt context fed to qwen3-8b contains both winter (22:30 / 23:00) and summer (23:00 / 23:30) curfew sections!
       const userPrompt = capturedMessages.find((m) => m.role === 'user')?.content ?? '';
       expect(userPrompt).toContain('22:30');

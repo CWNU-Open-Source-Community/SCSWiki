@@ -1495,18 +1495,17 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
     expect(passiveJson.message_reference).toEqual({
       message_id: 'REFIDX_GroupQuoteToken01==',
     });
-    expect(passiveJson.markdown.content.startsWith('# 📚 课程资料 · ')).toBe(true);
+    expect(passiveJson.markdown.content.startsWith('### 📚 课程资料 · ')).toBe(true);
     expect(passiveJson.markdown.content).toContain('操作系统');
     expect(passiveJson.markdown.content).toContain(
       '[🔗SCSWiki 资料库 › 操作系统](https://scswiki.com/materials/computer-os)（搜索码 **#M-OS**）',
     );
-    const matButtons = passiveJson.keyboard.content.rows[0]!.buttons;
-    expect(matButtons.map((b) => b.render_data.label)).toEqual([
-      '打开资料页',
-      '换门课程',
-      '贡献排行',
+    const matRows = passiveJson.keyboard.content.rows;
+    expect(matRows.map((row) => row.buttons.map((b) => b.render_data.label))).toEqual([
+      ['看资料页', '换门课程'],
+      ['贡献排行'],
     ]);
-    expect(matButtons[1]!.action.enter).toBe(false);
+    expect(matRows[0]!.buttons[1]!.action.enter).toBe(false);
     expect(deliveredTelemetryLogs[0]).toEqual({
       event: 'qq.webhook.delivered',
       command: 'materials',
@@ -1618,10 +1617,10 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
       expect(deliveredJson.msg_type).toBe(2);
       expect(deliveredJson.msg_id).toBe(longMsgId);
       expect(deliveredJson.msg_seq).toBe(1);
-      expect(deliveredJson.markdown.content.startsWith('# 📖 SCSWiki 知识库助手\n\n')).toBe(true);
-      expect(deliveredJson.markdown.content).toContain('### 📚 课程与办事');
+      expect(deliveredJson.markdown.content.startsWith('### 📖 SCSWiki 知识库助手\n\n')).toBe(true);
+      expect(deliveredJson.markdown.content).toContain('#### 📚 课程与办事');
       expect(deliveredJson.markdown.content).toContain(
-        '- **/docs 课程名** — 检索试卷、笔记与实训包',
+        '• **/docs 课程名** — 检索试卷、笔记与实训包',
       );
       expect(deliveredJson.markdown.content).toContain(
         '[🔗打开 SCSWiki 首页](https://scswiki.com)',
@@ -1696,7 +1695,7 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
     };
     expect('content' in c2cDelivered).toBe(false);
     expect(c2cDelivered.msg_type).toBe(2);
-    expect(c2cDelivered.markdown.content.startsWith('# 📖 SCSWiki 知识库助手\n\n')).toBe(true);
+    expect(c2cDelivered.markdown.content.startsWith('### 📖 SCSWiki 知识库助手\n\n')).toBe(true);
     expect(c2cDelivered.markdown.content).toContain('[🔗打开 SCSWiki 首页](https://scswiki.com)');
     // In C2C single chat, action.type === 2 command buttons MUST set enter: true!
     const c2cCmdBtns = c2cDelivered.keyboard.content.rows
@@ -1771,7 +1770,7 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
     expect(tier1bDelivered.msg_id).toBe(bareDocsKbBlockMsg);
     expect(tier1bDelivered.msg_seq).toBe(2);
     expect('keyboard' in tier1bDelivered).toBe(false);
-    expect(tier1bDelivered.markdown.content.startsWith('# 📚 课程资料快捷检索\n\n')).toBe(true);
+    expect(tier1bDelivered.markdown.content.startsWith('### 📚 课程资料快捷检索\n\n')).toBe(true);
     resetQqDeliveryState();
 
     // URL blocked on Tier 1A -> automatically retries Tier 2A (markdown_safe_kb with command-only keyboard, msg_seq: 2)!
@@ -1796,7 +1795,7 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
       markdown: tier2Delivered.markdown.content,
       keyboard: tier2Delivered.keyboard,
     });
-    expect(tier2Delivered.markdown.content).toContain('# 📚 课程资料 · ');
+    expect(tier2Delivered.markdown.content).toContain('### 📚 课程资料 · ');
     expect(tier2Delivered.markdown.content).toContain('**#M-OS**');
 
     // Subsequent call uses cached urlBlockedUntil and sends Tier 2A immediately with msg_seq: 1!
