@@ -1361,8 +1361,18 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
       }
       if (url.startsWith('https://api.bot.qq.com/v2/')) {
         const bodyStr = String(init?.body ?? '');
+        const parsedBody = JSON.parse(bodyStr) as {
+          msg_type: number;
+          keyboard?: unknown;
+        };
         if (bodyStr.includes('ROBOT1.ab_FAIL_DELIVERY')) {
           return new Response(JSON.stringify({ code: 304023 }), {
+            status: 400,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        if (bodyStr.includes('ROBOT1.ab_KB_BLOCK') && parsedBody.keyboard) {
+          return new Response(JSON.stringify({ code: 304037, message: '没有按钮组件权限' }), {
             status: 400,
             headers: { 'content-type': 'application/json' },
           });
@@ -1373,10 +1383,7 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
             headers: { 'content-type': 'application/json' },
           });
         }
-        if (
-          bodyStr.includes('ROBOT1.ab_MD_BLOCK') &&
-          (JSON.parse(bodyStr) as { msg_type: number }).msg_type === 2
-        ) {
+        if (bodyStr.includes('ROBOT1.ab_MD_BLOCK') && parsedBody.msg_type === 2) {
           return new Response(JSON.stringify({ code: 304036, message: '不允许发送原生markdown' }), {
             status: 400,
             headers: { 'content-type': 'application/json' },
@@ -1391,6 +1398,27 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
       return originalFetch(input, init);
     });
 
+    const deliveredTelemetryLogs: Array<{
+      event: string;
+      command: string;
+      tier: string;
+      fallbackCode: number | null;
+    }> = [];
+    const origConsoleInfo = console.info;
+    vi.spyOn(console, 'info').mockImplementation((...args: unknown[]) => {
+      if (typeof args[0] === 'string' && args[0].includes('"qq.webhook.delivered"')) {
+        deliveredTelemetryLogs.push(
+          JSON.parse(args[0]) as {
+            event: string;
+            command: string;
+            tier: string;
+            fallbackCode: number | null;
+          },
+        );
+      }
+      origConsoleInfo(...args);
+    });
+
     const msgId = `qq-inbound-${randomUUID()}`;
     const eventRaw = JSON.stringify({
       op: 0,
@@ -1401,6 +1429,10 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
         content: '<@!12345> /资料 操作系统',
         group_openid: 'GROUP_OPENID_888',
         author: { member_openid: 'MEMBER_OPENID_999' },
+        message_scene: {
+          source: 'default',
+          ext: ['msg_idx=REFIDX_GroupQuoteToken01=='],
+        },
       },
     });
     const eventTs = String(Math.floor(Date.now() / 1000));
@@ -1443,17 +1475,44 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
       msg_id: string;
       msg_seq: number;
       markdown: { content: string };
+      keyboard: {
+        content: {
+          rows: Array<{
+            buttons: Array<{
+              render_data: { label: string; style: number };
+              action: { type: number; data: string; enter?: boolean };
+            }>;
+          }>;
+        };
+      };
+      message_reference?: { message_id: string };
       content?: string;
     };
     expect('content' in passiveJson).toBe(false);
     expect(passiveJson.msg_type).toBe(2);
     expect(passiveJson.msg_id).toBe(msgId);
     expect(passiveJson.msg_seq).toBe(1);
-    expect(passiveJson.markdown.content.startsWith('## 📚 课程资料 · ')).toBe(true);
+    expect(passiveJson.message_reference).toEqual({
+      message_id: 'REFIDX_GroupQuoteToken01==',
+    });
+    expect(passiveJson.markdown.content.startsWith('# 📚 课程资料 · ')).toBe(true);
     expect(passiveJson.markdown.content).toContain('操作系统');
     expect(passiveJson.markdown.content).toContain(
       '[🔗SCSWiki 资料库 › 操作系统](https://scswiki.com/materials/computer-os)（搜索码 **#M-OS**）',
     );
+    const matButtons = passiveJson.keyboard.content.rows[0]!.buttons;
+    expect(matButtons.map((b) => b.render_data.label)).toEqual([
+      '打开资料页',
+      '换门课程',
+      '贡献排行',
+    ]);
+    expect(matButtons[1]!.action.enter).toBe(false);
+    expect(deliveredTelemetryLogs[0]).toEqual({
+      event: 'qq.webhook.delivered',
+      command: 'materials',
+      tier: 'markdown_links_kb',
+      fallbackCode: null,
+    });
 
     const [inboundDone] = await db.query<{
       status: string;
@@ -1559,10 +1618,13 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
       expect(deliveredJson.msg_type).toBe(2);
       expect(deliveredJson.msg_id).toBe(longMsgId);
       expect(deliveredJson.msg_seq).toBe(1);
-      expect(deliveredJson.markdown.content.startsWith('## 📖 SCSWiki 助手指令\n\n')).toBe(true);
-      expect(deliveredJson.markdown.content).toContain('- **/docs 操作系统** — 检索课程资料');
+      expect(deliveredJson.markdown.content.startsWith('# 📖 SCSWiki 知识库助手\n\n')).toBe(true);
+      expect(deliveredJson.markdown.content).toContain('### 📚 课程与办事');
       expect(deliveredJson.markdown.content).toContain(
-        '[🔗访问 SCSWiki 知识库](https://scswiki.com)',
+        '- **/docs 课程名** — 检索试卷、笔记与实训包',
+      );
+      expect(deliveredJson.markdown.content).toContain(
+        '[🔗打开 SCSWiki 首页](https://scswiki.com)',
       );
       expect(deliveredJson.markdown.content.includes('`')).toBe(false);
 
@@ -1625,14 +1687,28 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
     const c2cDelivered = JSON.parse(sentPassivePayloads[c2cBefore]!.body) as {
       msg_type: number;
       markdown: { content: string };
+      keyboard: {
+        content: {
+          rows: Array<{ buttons: Array<{ action: { type: number; enter?: boolean } }> }>;
+        };
+      };
       content?: string;
     };
     expect('content' in c2cDelivered).toBe(false);
     expect(c2cDelivered.msg_type).toBe(2);
-    expect(c2cDelivered.markdown.content.startsWith('## 📖 SCSWiki 助手指令\n\n')).toBe(true);
-    expect(c2cDelivered.markdown.content).toContain('[🔗访问 SCSWiki 知识库](https://scswiki.com)');
+    expect(c2cDelivered.markdown.content.startsWith('# 📖 SCSWiki 知识库助手\n\n')).toBe(true);
+    expect(c2cDelivered.markdown.content).toContain('[🔗打开 SCSWiki 首页](https://scswiki.com)');
+    // In C2C single chat, action.type === 2 command buttons MUST set enter: true!
+    const c2cCmdBtns = c2cDelivered.keyboard.content.rows
+      .flatMap((r) => r.buttons)
+      .filter((b) => b.action.type === 2);
+    expect(c2cCmdBtns.length).toBeGreaterThan(0);
+    expect(c2cCmdBtns.every((b) => b.action.enter === true)).toBe(true);
 
-    // 6c. Smart 3-tier webhook fallback: URL-block (304003) -> Tier 2 safe Markdown (msg_seq: 2) + cached Tier 2 (msg_seq: 1) -> Markdown-block (304036) -> Tier 3 plain text (msg_type: 0, leading \n in group, incremented msg_seq)!
+    // 6c. Smart 5-tier webhook fallback + bare /docs onboarding card:
+    // Bare /docs -> dedicated onboarding card; KB_BLOCK (304037) -> Tier 1B markdown_links (msg_seq: 2);
+    // URL-block (304003) -> Tier 2A markdown_safe_kb (command-only keyboard, msg_seq: 2) + cached Tier 2A (msg_seq: 1) ->
+    // Markdown-block (304036) -> Tier 3 plain text (msg_type: 0, leading \n in group, incremented msg_seq)!
     const sendSignedWebhookEvent = async (msgIdToUse: string, cmdText: string, isGroup = true) => {
       const raw = JSON.stringify({
         op: 0,
@@ -1679,7 +1755,26 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
       }
     };
 
-    // URL blocked on Tier 1 -> automatically retries Tier 2 safe Markdown with msg_seq: 2!
+    // Bare /docs tapped from `/` menu + keyboard blocked (304037) -> degrades Tier 1A -> Tier 1B (markdown_links without keyboard, msg_seq: 2)
+    const bareDocsKbBlockMsg = 'ROBOT1.ab_KB_BLOCK_1_' + 'K'.repeat(119);
+    const beforeKbBlock = sentPassivePayloads.length;
+    await sendSignedWebhookEvent(bareDocsKbBlockMsg, '/docs');
+    expect(sentPassivePayloads).toHaveLength(beforeKbBlock + 1);
+    const tier1bDelivered = JSON.parse(sentPassivePayloads[beforeKbBlock]!.body) as {
+      msg_type: number;
+      msg_id: string;
+      msg_seq: number;
+      markdown: { content: string };
+      keyboard?: unknown;
+    };
+    expect(tier1bDelivered.msg_type).toBe(2);
+    expect(tier1bDelivered.msg_id).toBe(bareDocsKbBlockMsg);
+    expect(tier1bDelivered.msg_seq).toBe(2);
+    expect('keyboard' in tier1bDelivered).toBe(false);
+    expect(tier1bDelivered.markdown.content.startsWith('# 📚 课程资料快捷检索\n\n')).toBe(true);
+    resetQqDeliveryState();
+
+    // URL blocked on Tier 1A -> automatically retries Tier 2A (markdown_safe_kb with command-only keyboard, msg_seq: 2)!
     const urlBlockMsg1 = 'ROBOT1.ab_URL_BLOCK_1_' + 'A'.repeat(118);
     const beforeUrlBlock1 = sentPassivePayloads.length;
     await sendSignedWebhookEvent(urlBlockMsg1, '/docs 操作系统');
@@ -1689,17 +1784,22 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
       msg_id: string;
       msg_seq: number;
       markdown: { content: string };
+      keyboard: unknown;
       content?: string;
     };
     expect('content' in tier2Delivered).toBe(false);
     expect(tier2Delivered.msg_type).toBe(2);
     expect(tier2Delivered.msg_id).toBe(urlBlockMsg1);
     expect(tier2Delivered.msg_seq).toBe(2);
-    assertQqSafe({ content: tier2Delivered.markdown.content });
-    expect(tier2Delivered.markdown.content).toContain('## 📚 课程资料 · ');
+    expect(tier2Delivered.keyboard).toBeDefined();
+    assertQqSafe({
+      markdown: tier2Delivered.markdown.content,
+      keyboard: tier2Delivered.keyboard,
+    });
+    expect(tier2Delivered.markdown.content).toContain('# 📚 课程资料 · ');
     expect(tier2Delivered.markdown.content).toContain('**#M-OS**');
 
-    // Subsequent call uses cached urlBlockedUntil and sends Tier 2 immediately with msg_seq: 1!
+    // Subsequent call uses cached urlBlockedUntil and sends Tier 2A immediately with msg_seq: 1!
     const urlBlockMsg2 = 'ROBOT1.ab_URL_BLOCK_2_' + 'B'.repeat(118);
     const beforeUrlBlock2 = sentPassivePayloads.length;
     await sendSignedWebhookEvent(urlBlockMsg2, '/help');
@@ -1708,10 +1808,14 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
       msg_type: number;
       msg_seq: number;
       markdown: { content: string };
+      keyboard: unknown;
     };
     expect(tier2Cached.msg_type).toBe(2);
     expect(tier2Cached.msg_seq).toBe(1);
-    assertQqSafe({ content: tier2Cached.markdown.content });
+    assertQqSafe({
+      markdown: tier2Cached.markdown.content,
+      keyboard: tier2Cached.keyboard,
+    });
 
     // Markdown blocked (304036) -> automatically falls back to Tier 3 plain text (msg_type: 0, NO markdown field, msg_seq: 2)!
     const mdBlockGroupMsg = 'ROBOT1.ab_MD_BLOCK_1_' + 'C'.repeat(119);
