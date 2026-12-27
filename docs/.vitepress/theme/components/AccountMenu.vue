@@ -301,7 +301,7 @@ onBeforeUnmount(() => {
   position: relative;
   display: inline-flex;
   align-items: center;
-  flex: none;
+  min-width: 0;
   margin-inline: 2px;
 }
 
@@ -347,6 +347,7 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   min-height: 36px;
   padding: 3px 12px 3px 4px;
   border: 1px solid var(--rule, #dedee2);
@@ -528,7 +529,8 @@ onBeforeUnmount(() => {
   color: #b91c1c;
 }
 
-@media (max-width: 560px) {
+/* Allow room for the full topic list when it replaces the mobile menu above 920px. */
+@container air (width <= 560px) or (920px < width <= 1120px) {
   .scs-account-trigger__points {
     display: none;
   }
