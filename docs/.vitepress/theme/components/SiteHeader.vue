@@ -1,10 +1,20 @@
 <script setup lang="ts">
-import { inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import {
+  defineAsyncComponent,
+  inject,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from 'vue';
 import { getScrollOffset, useData, withBase } from 'vitepress';
 import { sectionHref, siteSections } from '../../site-map';
-import HomeSearch from '../home/HomeSearch.vue';
 import SelectionMarker from '../home/SelectionMarker.vue';
+import AccountMenu from './AccountMenu.vue';
 import '../home/home.css';
+
+const HomeSearch = defineAsyncComponent(() => import('../home/HomeSearch.vue'));
 
 defineProps<{ active?: string }>();
 const searchOpen = defineModel<boolean>('searchOpen', { required: true });
@@ -154,6 +164,7 @@ defineExpose({ toggleSearch });
         >
           <svg class="line" aria-hidden="true"><use href="#air-search" /></svg>
         </button>
+        <AccountMenu />
         <a
           class="air-icon air-github"
           aria-label="在 GitHub 上查看 SCSWiki"
@@ -187,4 +198,5 @@ defineExpose({ toggleSearch });
   <main v-if="searchOpen" @click.exact="followLink">
     <HomeSearch @close="closeSearch" />
   </main>
+  <div v-else id="air-lookup" hidden></div>
 </template>

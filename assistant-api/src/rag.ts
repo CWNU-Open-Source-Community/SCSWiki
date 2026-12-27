@@ -1,3 +1,4 @@
+import { isMaterialCdnHref } from '@scswiki/shared/material-cdn';
 export type ChatRole = 'assistant' | 'user';
 
 export type ChatMessage = {
@@ -373,19 +374,22 @@ export function getChunkHref(chunk: Pick<IndexedChunk, 'anchor' | 'url'>) {
 }
 
 export function toRuntimeChunks(chunks: IndexedChunk[]): RuntimeChunk[] {
-  return chunks
-    .filter((chunk) => Array.isArray(chunk.embedding) && chunk.embedding.length > 0)
-    .map((chunk) => {
-      const anchor = normalizeAnchor(chunk.anchor);
-      const baseChunk: IndexedChunk = anchor ? { ...chunk, anchor } : omitEmptyAnchor(chunk);
+  return toOverlayRuntimeChunks(
+    chunks.filter((chunk) => Array.isArray(chunk.embedding) && chunk.embedding.length > 0),
+  ).filter((chunk) => chunk.norm > 0);
+}
 
-      return {
-        ...baseChunk,
-        lexical: buildChunkLexicalData(baseChunk),
-        norm: vectorNorm(baseChunk.embedding),
-      };
-    })
-    .filter((chunk) => chunk.norm > 0);
+export function toOverlayRuntimeChunks(chunks: IndexedChunk[]): RuntimeChunk[] {
+  return chunks.map((chunk) => {
+    const anchor = normalizeAnchor(chunk.anchor);
+    const baseChunk: IndexedChunk = anchor ? { ...chunk, anchor } : omitEmptyAnchor(chunk);
+
+    return {
+      ...baseChunk,
+      lexical: buildChunkLexicalData(baseChunk),
+      norm: vectorNorm(baseChunk.embedding),
+    };
+  });
 }
 
 export function selectTopChunks(
@@ -824,6 +828,11 @@ export function buildAllowedAnswerLinks(
       registerExternalUrl(source.url);
     }
 
+    for (const match of chunk.text.matchAll(/\[[^\]]*\]\(\s*(https:\/\/[^)\s]+)(?:\s+[^)]*)?\)/g)) {
+      const href = match[1];
+      if (isMaterialCdnHref(href) && URL.canParse(href) && isMaterialCdnHref(new URL(href).href))
+        registerExternalUrl(href);
+    }
     for (const internalPath of extractInternalPathsFromChunkText(chunk.text)) {
       registerInternalUrl(internalPath);
     }
@@ -851,7 +860,7 @@ export function isAllowedAnswerHref(rawHref: string, allowedLinks: AllowedAnswer
     return false;
   }
 
-  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+  if (trimmed.startsWith('/') && !/^\/(?:[\/\\]|%5c)/i.test(trimmed)) {
     const exactPath = stripUrlHash(trimmed).split('?')[0].trim();
     const baseUrl = normalizeBaseUrlForMatch(trimmed);
     return (

@@ -15,6 +15,24 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ close: [] }>();
 const href = computed(() => withBase(props.file.href));
+const isCrossOriginHref = computed(() => /^https?:\/\//i.test(props.file.href));
+
+function handleDownloadClick(event: MouseEvent) {
+  if (
+    !isCrossOriginHref.value ||
+    event.button !== 0 ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey
+  ) {
+    return;
+  }
+  event.preventDefault();
+  void import('../api/download').then(({ downloadCrossOriginFile }) =>
+    downloadCrossOriginFile(href.value, props.downloadName || props.file.title),
+  );
+}
 const dialog = ref<HTMLDialogElement>();
 const reader = ref<HTMLElement>();
 const expandButton = ref<HTMLButtonElement>();
@@ -226,7 +244,11 @@ onBeforeUnmount(() => {
           :aria-label="'打开原文件 ' + file.title"
           ><ReaderIcon name="external" /><span>原文件</span></a
         >
-        <a :href="href" :download="downloadName ?? ''" :aria-label="'下载' + file.title"
+        <a
+          :href="href"
+          :download="downloadName ?? ''"
+          :aria-label="'下载' + file.title"
+          @click="handleDownloadClick"
           ><ReaderIcon name="download" /><span>下载</span></a
         >
         <button
@@ -270,7 +292,7 @@ onBeforeUnmount(() => {
           <ReaderIcon name="minus" />
         </button>
         <button
-          aria-label="适应宽度"
+          :aria-label="`${zoom}%，适应宽度`"
           class="reader-scale"
           type="button"
           :disabled="!pdf"

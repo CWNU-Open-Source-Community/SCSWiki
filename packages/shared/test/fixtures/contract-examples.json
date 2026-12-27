@@ -1,0 +1,998 @@
+[
+  {
+    "line": 1746,
+    "under": "B3.1 Rules for every endpoint",
+    "kind": "inline",
+    "value": { "issues": [{ "path": "payload.slug", "message": "…" }] }
+  },
+  {
+    "line": 1774,
+    "under": "GET /auth/session",
+    "kind": "block",
+    "value": {
+      "authenticated": true,
+      "csrfToken": "4Zk0c2u8mPq7…",
+      "user": {
+        "id": "0b8f3f5e-6a53-4c0f-9d0b-0d7c0a7b9a11",
+        "handle": "u-7k3f9q2m",
+        "displayName": "林同学",
+        "avatarUrl": null,
+        "role": "student",
+        "hasPassword": false,
+        "totalPoints": 65
+      },
+      "session": {
+        "id": "5d0c…",
+        "authMethod": "email_otp",
+        "authenticatedAt": "2026-12-26T08:00:00.000Z",
+        "expiresAt": "2027-01-25T08:00:00.000Z"
+      }
+    }
+  },
+  {
+    "line": 1790,
+    "under": "GET /auth/session",
+    "kind": "inline",
+    "value": { "authenticated": false, "csrfToken": null, "user": null, "session": null }
+  },
+  {
+    "line": 1796,
+    "under": "GET /auth/providers",
+    "kind": "block",
+    "value": {
+      "items": [
+        { "id": "email", "label": "邮箱验证码", "available": true },
+        { "id": "github", "label": "GitHub", "available": true },
+        { "id": "google", "label": "Google", "available": false }
+      ]
+    }
+  },
+  {
+    "line": 1803,
+    "under": "POST /auth/email/request",
+    "kind": "block",
+    "value": {
+      "challengeId": "7a5d0f43-2f0e-4c4e-8b8b-6f3f0c1b2a90",
+      "expiresInSeconds": 600,
+      "resendAfterSeconds": 60
+    }
+  },
+  {
+    "line": 1811,
+    "under": "POST /auth/email/verify",
+    "kind": "inline",
+    "value": { "authenticatedAt": "…" }
+  },
+  {
+    "line": 1819,
+    "under": "PUT /auth/password",
+    "kind": "inline",
+    "value": { "hasPassword": true, "revokedSessions": 2 }
+  },
+  {
+    "line": 1823,
+    "under": "DELETE /auth/password",
+    "kind": "inline",
+    "value": { "hasPassword": false }
+  },
+  {
+    "line": 1828,
+    "under": "POST /auth/oauth/:provider/start",
+    "kind": "block",
+    "value": {
+      "authorizeUrl": "https://github.com/login/oauth/authorize?client_id=…&state=…&code_challenge=…&code_challenge_method=S256"
+    }
+  },
+  {
+    "line": 1848,
+    "under": "GET /auth/identities",
+    "kind": "block",
+    "value": {
+      "items": [
+        {
+          "id": "c0a8…",
+          "provider": "email",
+          "label": "li***@example.edu.cn",
+          "linkedAt": "2026-12-01T03:00:00.000Z",
+          "lastUsedAt": "2026-12-26T08:00:00.000Z",
+          "canUnlink": false
+        },
+        {
+          "id": "d1b9…",
+          "provider": "github",
+          "label": "octo-student",
+          "linkedAt": "2026-12-02T03:00:00.000Z",
+          "lastUsedAt": null,
+          "canUnlink": true
+        }
+      ],
+      "nextCursor": null
+    }
+  },
+  {
+    "line": 1859,
+    "under": "DELETE /auth/identities/:id",
+    "kind": "inline",
+    "value": { "ok": true }
+  },
+  { "line": 1863, "under": "POST /auth/merge", "kind": "inline", "value": { "confirm": true } },
+  {
+    "line": 1864,
+    "under": "POST /auth/merge",
+    "kind": "block",
+    "value": {
+      "survivorUserId": "0b8f3f5e-…",
+      "mergedUserId": "9c2e…",
+      "moved": { "identities": 1, "submissions": 3, "qqBindings": 1, "gitClaims": 0 },
+      "totalPoints": 100
+    }
+  },
+  { "line": 1871, "under": "POST /auth/logout", "kind": "inline", "value": { "ok": true } },
+  {
+    "line": 1875,
+    "under": "GET /auth/sessions",
+    "kind": "block",
+    "value": {
+      "items": [
+        {
+          "id": "5d0c…",
+          "current": true,
+          "authMethod": "email_otp",
+          "device": "Chrome · macOS",
+          "createdAt": "2026-12-26T08:00:00.000Z",
+          "lastSeenAt": "2026-12-26T09:12:00.000Z"
+        }
+      ],
+      "nextCursor": null
+    }
+  },
+  {
+    "line": 1880,
+    "under": "DELETE /auth/sessions/:id and POST /auth/sessions/revoke-others",
+    "kind": "inline",
+    "value": { "revoked": 1 }
+  },
+  {
+    "line": 1884,
+    "under": "GET /auth/git-claims",
+    "kind": "block",
+    "value": {
+      "items": [
+        {
+          "id": "aa31…",
+          "authorName": "lin",
+          "emailMasked": "li***@qq.com",
+          "evidence": "verified_email",
+          "status": "verified",
+          "commitCount": 14,
+          "createdAt": "2026-12-20T02:00:00.000Z"
+        }
+      ],
+      "candidates": [
+        {
+          "gitAuthorId": "bb42…",
+          "authorName": "lin-dev",
+          "emailMasked": "12***@users.noreply.github.com",
+          "commitCount": 6,
+          "evidence": "github_noreply_id"
+        }
+      ],
+      "nextCursor": null
+    }
+  },
+  {
+    "line": 2297,
+    "under": "B3.3 Submissions",
+    "kind": "block",
+    "value": {
+      "id": "3f1c2b7a-5d0e-4f86-9a51-2f7f6f0d1e22",
+      "type": "course_material",
+      "status": "draft",
+      "title": "操作系统期末复习笔记",
+      "creditMode": "public",
+      "targetKey": "computer-os",
+      "pagePath": "/materials/computer-os",
+      "payload": {
+        "type": "course_material",
+        "courseKey": "computer-os",
+        "category": "知识点笔记",
+        "title": "操作系统期末复习笔记",
+        "description": "按章节整理的期末复习笔记，含死锁与调度例题。",
+        "semester": "2026-Fall",
+        "files": [
+          {
+            "attachmentId": "77ab4c1e-3d0a-4bb0-8d2f-1c1f8f0b9e10",
+            "title": "复习笔记",
+            "role": "笔记"
+          }
+        ],
+        "rights": { "basis": "author", "statement": "本人整理，同意公开" }
+      },
+      "currentRevisionNo": 0,
+      "lockVersion": 1,
+      "attachments": [],
+      "awardedPoints": null,
+      "gitSyncStatus": "not_required",
+      "baseState": null,
+      "latestReview": null,
+      "submittedAt": null,
+      "decidedAt": null,
+      "createdAt": "2026-12-26T08:00:00.000Z",
+      "updatedAt": "2026-12-26T08:00:00.000Z"
+    }
+  },
+  { "line": 2327, "under": "POST /submissions/:id/withdraw", "kind": "inline", "value": {} },
+  {
+    "line": 2342,
+    "under": "POST /attachments",
+    "kind": "block",
+    "value": {
+      "attachment": {
+        "id": "77ab4c1e-3d0a-4bb0-8d2f-1c1f8f0b9e10",
+        "status": "pending_upload",
+        "fileName": "os-notes.pdf",
+        "sizeBytes": 4210331,
+        "rejectCode": null,
+        "url": null
+      },
+      "upload": {
+        "method": "PUT",
+        "url": "https://storage.example.com/scs-quarantine/quarantine/2026/12/77ab…/9f2c….pdf?X-Amz-Signature=…",
+        "headers": { "content-type": "application/pdf" },
+        "expiresAt": "2026-12-26T08:15:00.000Z"
+      }
+    }
+  },
+  { "line": 2357, "under": "POST /attachments/:id/complete", "kind": "inline", "value": {} },
+  { "line": 2363, "under": "DELETE /attachments/:id", "kind": "inline", "value": { "ok": true } },
+  {
+    "line": 2367,
+    "under": "GET /admin/attachments/:id/download",
+    "kind": "block",
+    "value": {
+      "url": "https://storage.example.com/scs-quarantine/…?X-Amz-Expires=300&response-content-disposition=attachment…",
+      "expiresAt": "2026-12-26T08:05:00.000Z"
+    }
+  },
+  {
+    "line": 2377,
+    "under": "GET /admin/queue",
+    "kind": "block",
+    "value": {
+      "items": [
+        {
+          "id": "3f1c…",
+          "type": "course_material",
+          "title": "操作系统期末复习笔记",
+          "status": "submitted",
+          "author": { "handle": "u-7k3f9q2m", "displayName": "林同学" },
+          "submittedAt": "2026-12-26T08:20:00.000Z",
+          "claim": null,
+          "canClaim": true,
+          "attachmentCount": 1
+        }
+      ],
+      "nextCursor": null
+    }
+  },
+  {
+    "line": 2383,
+    "under": "GET /admin/submissions/:id",
+    "kind": "block",
+    "value": {
+      "submission": {
+        "id": "3f1c2b7a-5d0e-4f86-9a51-2f7f6f0d1e22",
+        "type": "quick_fix",
+        "status": "in_review",
+        "title": "快速纠错：时间已更新",
+        "creditMode": "public",
+        "targetKey": "/start/faq",
+        "pagePath": "/start/faq",
+        "payload": {
+          "type": "quick_fix",
+          "pagePath": "/start/faq",
+          "issue": "outdated",
+          "baseCommit": "6c2540612ff007233d6d580cef2b3338e4205373",
+          "baseSha256": "0f3c0f3c0f3c0f3c0f3c0f3c0f3c0f3c0f3c0f3c0f3c0f3c0f3c0f3c0f3c0f3c",
+          "quote": "9 月 1 日",
+          "replacement": "9 月 3 日",
+          "comment": "以学校最新通知为准"
+        },
+        "currentRevisionNo": 2,
+        "lockVersion": 4,
+        "attachments": [],
+        "awardedPoints": null,
+        "gitSyncStatus": "not_required",
+        "baseState": "current",
+        "latestReview": {
+          "action": "request_changes",
+          "noteToAuthor": "请补充来源",
+          "createdAt": "2026-12-25T08:00:00.000Z"
+        },
+        "submittedAt": "2026-12-26T08:20:00.000Z",
+        "decidedAt": null,
+        "createdAt": "2026-12-24T08:00:00.000Z",
+        "updatedAt": "2026-12-26T08:20:00.000Z"
+      },
+      "author": {
+        "handle": "u-7k3f9q2m",
+        "displayName": "林同学",
+        "totalPoints": 85,
+        "approvedCount": 3
+      },
+      "warnings": [
+        { "code": "phone_number", "path": "payload.comment", "message": "疑似手机号，请核对" }
+      ],
+      "resolution": null,
+      "claim": { "reviewer": "周审核", "expiresAt": "2026-12-26T09:00:00.000Z", "isMine": true },
+      "diff": { "kind": "quote", "before": "9 月 1 日", "after": "9 月 3 日", "matchCount": 1 },
+      "previousRevision": { "revisionNo": 1, "payload": {} },
+      "points": [
+        { "reason": "quick_fix", "min": 5, "max": 10, "default": 5, "mergedIntoLedgerId": null }
+      ],
+      "publicNames": {},
+      "history": [
+        {
+          "action": "request_changes",
+          "revisionNo": 1,
+          "reviewer": "周审核",
+          "noteToAuthor": "请补充来源",
+          "createdAt": "2026-12-25T08:00:00.000Z"
+        }
+      ]
+    }
+  },
+  { "line": 2410, "under": "POST /admin/submissions/:id/claim", "kind": "inline", "value": {} },
+  { "line": 2411, "under": "POST /admin/submissions/:id/release", "kind": "inline", "value": {} },
+  {
+    "line": 2411,
+    "under": "POST /admin/submissions/:id/release",
+    "kind": "inline",
+    "value": { "ok": true }
+  },
+  {
+    "line": 2416,
+    "under": "POST /admin/submissions/:id/removal-published",
+    "kind": "inline",
+    "value": { "ok": true, "visible": false }
+  },
+  {
+    "line": 2417,
+    "under": "POST /admin/submissions/:id/takedown",
+    "kind": "inline",
+    "value": { "ok": true, "reversalId": "…", "needsManualRemoval": false }
+  },
+  {
+    "line": 2420,
+    "under": "Decisions",
+    "kind": "block",
+    "value": {
+      "submission": {
+        "id": "3f1c…",
+        "status": "approved",
+        "awardedPoints": 35,
+        "gitSyncStatus": "pending"
+      },
+      "ledgerEntryId": "e2d4…",
+      "mergedIntoLedgerId": null,
+      "semester": "2026-Fall",
+      "knowledge": { "patchId": "f9a1…", "live": true }
+    }
+  },
+  {
+    "line": 2429,
+    "under": "Decisions",
+    "kind": "inline",
+    "value": { "patchId": null, "live": false }
+  },
+  { "line": 2445, "under": "Decisions", "kind": "inline", "value": { "commit": "<40 hex>" } },
+  {
+    "line": 2445,
+    "under": "Decisions",
+    "kind": "inline",
+    "value": { "ok": true, "visible": false }
+  },
+  { "line": 2452, "under": "POST /admin/git-sync/:id/retry", "kind": "inline", "value": {} },
+  { "line": 2455, "under": "POST /admin/git-sync/run", "kind": "inline", "value": {} },
+  { "line": 2455, "under": "POST /admin/git-sync/run", "kind": "inline", "value": { "ok": true } },
+  { "line": 2457, "under": "POST /admin/jobs/:id/retry", "kind": "inline", "value": {} },
+  {
+    "line": 2486,
+    "under": "GET /leaderboard",
+    "kind": "block",
+    "value": {
+      "scope": "semester",
+      "semester": "2026-Fall",
+      "generatedAt": "2026-12-26T09:00:00.000Z",
+      "items": [
+        {
+          "rank": 1,
+          "user": { "handle": "u-7k3f9q2m", "displayName": "林同学", "avatarUrl": null },
+          "points": 85,
+          "approvedCount": 3
+        }
+      ],
+      "nextCursor": null
+    }
+  },
+  {
+    "line": 2499,
+    "under": "GET /users/:handle",
+    "kind": "block",
+    "value": {
+      "handle": "u-7k3f9q2m",
+      "displayName": "林同学",
+      "avatarUrl": null,
+      "bio": null,
+      "joinedAt": "2026-10-01T00:00:00.000Z",
+      "totalPoints": 85,
+      "semesterPoints": 85,
+      "badges": ["legacy_contributor"],
+      "contributions": [
+        {
+          "type": "course_material",
+          "title": "操作系统期末复习笔记",
+          "pagePath": "/materials/computer-os",
+          "points": 35,
+          "approvedAt": "2026-12-26T09:00:00.000Z"
+        }
+      ]
+    }
+  },
+  {
+    "line": 2506,
+    "under": "GET /me/contributions",
+    "kind": "block",
+    "value": {
+      "totalPoints": 85,
+      "bySemester": [{ "semester": "2026-Fall", "points": 85 }],
+      "items": [
+        {
+          "id": "e2d4…",
+          "kind": "award",
+          "points": 35,
+          "pointReason": "course_material",
+          "semester": "2026-Fall",
+          "submissionId": "3f1c…",
+          "title": "操作系统期末复习笔记",
+          "mergedIntoLedgerId": null,
+          "note": null,
+          "createdAt": "2026-12-26T09:00:00.000Z"
+        }
+      ],
+      "nextCursor": null
+    }
+  },
+  { "line": 2514, "under": "DELETE /me", "kind": "inline", "value": { "confirm": "注销账号" } },
+  { "line": 2514, "under": "DELETE /me", "kind": "inline", "value": { "ok": true } },
+  {
+    "line": 2518,
+    "under": "GET /pages/contributors",
+    "kind": "block",
+    "value": {
+      "path": "/events/icpc",
+      "items": [
+        {
+          "displayName": "林同学",
+          "handle": "u-7k3f9q2m",
+          "avatarUrl": null,
+          "source": "submission",
+          "contributionCount": 2,
+          "lastContributedAt": "2026-12-26T09:00:00.000Z"
+        },
+        {
+          "displayName": "匿名同学",
+          "handle": null,
+          "avatarUrl": null,
+          "source": "submission",
+          "contributionCount": 1,
+          "lastContributedAt": "2026-12-20T09:00:00.000Z"
+        }
+      ]
+    }
+  },
+  {
+    "line": 2528,
+    "under": "POST /me/notifications/read",
+    "kind": "inline",
+    "value": { "updated": 3 }
+  },
+  { "line": 2534, "under": "POST /me/qq/bind-code", "kind": "inline", "value": {} },
+  {
+    "line": 2534,
+    "under": "POST /me/qq/bind-code",
+    "kind": "inline",
+    "value": { "code": "7KX2QM", "command": "/绑定 7KX2QM", "expiresAt": "…" }
+  },
+  {
+    "line": 2536,
+    "under": "DELETE /me/qq/bindings/:id",
+    "kind": "inline",
+    "value": { "ok": true }
+  },
+  {
+    "line": 2577,
+    "under": "GET /bot/materials",
+    "kind": "block",
+    "value": {
+      "command": "materials",
+      "outputMode": "standard",
+      "text": "📚 操作系统 · 找到 2 份资料\n1. 操作系统期末复习笔记（PDF，4.0 MB）\n2. 操作系统实验指导（PDF，1.2 MB）\n👉 https://scswiki.com/materials/computer-os",
+      "items": [
+        {
+          "title": "操作系统期末复习笔记",
+          "course": "操作系统",
+          "format": "PDF",
+          "sizeLabel": "4.0 MB",
+          "url": "https://scswiki.com/materials/computer-os",
+          "breadcrumb": "SCSWiki 资料库 → 操作系统",
+          "searchCode": "#M-OS"
+        },
+        {
+          "title": "操作系统实验指导",
+          "course": "操作系统",
+          "format": "PDF",
+          "sizeLabel": "1.2 MB",
+          "url": "https://scswiki.com/materials/computer-os",
+          "breadcrumb": "SCSWiki 资料库 → 操作系统",
+          "searchCode": "#M-OS"
+        }
+      ],
+      "meta": {
+        "requestId": "0c1d…",
+        "generatedAt": "2026-12-26T09:00:00.000Z",
+        "total": 2,
+        "truncated": false,
+        "degraded": false,
+        "notices": []
+      }
+    }
+  },
+  {
+    "line": 2590,
+    "under": "GET /bot/materials",
+    "kind": "safe",
+    "value": {
+      "command": "materials",
+      "outputMode": "qq_official_safe",
+      "text": "📚 操作系统 · 找到 2 份资料\n1. 操作系统期末复习笔记（PDF，4.0 MB）\n2. 操作系统实验指导（PDF，1.2 MB）\n📍 站内直达：SCSWiki 资料库 → 操作系统（站内搜索码 #M-OS）",
+      "items": [
+        {
+          "title": "操作系统期末复习笔记",
+          "course": "操作系统",
+          "format": "PDF",
+          "sizeLabel": "4.0 MB",
+          "breadcrumb": "SCSWiki 资料库 → 操作系统",
+          "searchCode": "#M-OS"
+        },
+        {
+          "title": "操作系统实验指导",
+          "course": "操作系统",
+          "format": "PDF",
+          "sizeLabel": "1.2 MB",
+          "breadcrumb": "SCSWiki 资料库 → 操作系统",
+          "searchCode": "#M-OS"
+        }
+      ],
+      "meta": {
+        "requestId": "0c1d…",
+        "generatedAt": "2026-12-26T09:00:00.000Z",
+        "total": 2,
+        "truncated": false,
+        "degraded": false,
+        "notices": []
+      }
+    }
+  },
+  {
+    "line": 2607,
+    "under": "GET /bot/events",
+    "kind": "block",
+    "value": {
+      "command": "events",
+      "outputMode": "standard",
+      "text": "🏆 活动 · 找到 1 项\n1. 国际大学生程序设计竞赛（ICPC）｜常设入口 · 各届与赛项分别安排｜待核验\n👉 https://scswiki.com/events/icpc",
+      "items": [
+        {
+          "title": "国际大学生程序设计竞赛（ICPC）",
+          "kind": "学科竞赛",
+          "topic": "程序设计",
+          "schedule": "常设入口 · 各届与赛项分别安排",
+          "needsReview": true,
+          "officialUrl": "https://icpc.global/",
+          "url": "https://scswiki.com/events/icpc",
+          "breadcrumb": "SCSWiki 活动与竞赛 → ICPC",
+          "searchCode": "#E-ICPC"
+        }
+      ],
+      "meta": {
+        "requestId": "0c1e…",
+        "generatedAt": "2026-12-26T09:00:00.000Z",
+        "total": 1,
+        "truncated": false,
+        "degraded": false,
+        "notices": []
+      }
+    }
+  },
+  {
+    "line": 2617,
+    "under": "GET /bot/events",
+    "kind": "safe",
+    "value": {
+      "command": "events",
+      "outputMode": "qq_official_safe",
+      "text": "🏆 活动 · 找到 1 项\n1. 国际大学生程序设计竞赛（ICPC）｜常设入口 · 各届与赛项分别安排｜待核验\n📍 站内直达：SCSWiki 活动与竞赛 → ICPC（站内搜索码 #E-ICPC）",
+      "items": [
+        {
+          "title": "国际大学生程序设计竞赛（ICPC）",
+          "kind": "学科竞赛",
+          "topic": "程序设计",
+          "schedule": "常设入口 · 各届与赛项分别安排",
+          "needsReview": true,
+          "breadcrumb": "SCSWiki 活动与竞赛 → ICPC",
+          "searchCode": "#E-ICPC"
+        }
+      ],
+      "meta": {
+        "requestId": "0c1e…",
+        "generatedAt": "2026-12-26T09:00:00.000Z",
+        "total": 1,
+        "truncated": false,
+        "degraded": false,
+        "notices": []
+      }
+    }
+  },
+  {
+    "line": 2631,
+    "under": "GET /bot/page-lookup",
+    "kind": "block",
+    "value": {
+      "command": "page_lookup",
+      "outputMode": "standard",
+      "text": "🔎 转专业\n1. 本科生转专业：计算机学院本科生转专业实施方案\n👉 https://scswiki.com/services/transfer-major",
+      "items": [
+        {
+          "title": "本科生转专业",
+          "summary": "计算机学院本科生转专业实施方案",
+          "url": "https://scswiki.com/services/transfer-major",
+          "breadcrumb": "SCSWiki 办事指南 → 本科生转专业",
+          "searchCode": "#P-SERVICES-TRANSFER-MAJOR"
+        }
+      ],
+      "meta": {
+        "requestId": "0c1f…",
+        "generatedAt": "2026-12-26T09:00:00.000Z",
+        "total": 1,
+        "truncated": false,
+        "degraded": false,
+        "notices": []
+      }
+    }
+  },
+  {
+    "line": 2641,
+    "under": "GET /bot/page-lookup",
+    "kind": "safe",
+    "value": {
+      "command": "page_lookup",
+      "outputMode": "qq_official_safe",
+      "text": "🔎 转专业\n1. 本科生转专业：计算机学院本科生转专业实施方案\n📍 站内直达：SCSWiki 办事指南 → 本科生转专业（站内搜索码 #P-SERVICES-TRANSFER-MAJOR）",
+      "items": [
+        {
+          "title": "本科生转专业",
+          "summary": "计算机学院本科生转专业实施方案",
+          "breadcrumb": "SCSWiki 办事指南 → 本科生转专业",
+          "searchCode": "#P-SERVICES-TRANSFER-MAJOR"
+        }
+      ],
+      "meta": {
+        "requestId": "0c1f…",
+        "generatedAt": "2026-12-26T09:00:00.000Z",
+        "total": 1,
+        "truncated": false,
+        "degraded": false,
+        "notices": []
+      }
+    }
+  },
+  {
+    "line": 2655,
+    "under": "GET /bot/leaderboard",
+    "kind": "block",
+    "value": {
+      "command": "leaderboard",
+      "outputMode": "standard",
+      "text": "🏅 2026 秋季学期贡献榜\n1. 林同学 85 分\n2. 陈同学 60 分\n👉 https://scswiki.com/leaderboard/",
+      "items": [
+        { "rank": 1, "displayName": "林同学", "points": 85 },
+        { "rank": 2, "displayName": "陈同学", "points": 60 }
+      ],
+      "meta": {
+        "requestId": "0c20…",
+        "generatedAt": "2026-12-26T09:00:00.000Z",
+        "total": 2,
+        "truncated": false,
+        "degraded": false,
+        "notices": []
+      }
+    }
+  },
+  {
+    "line": 2665,
+    "under": "GET /bot/leaderboard",
+    "kind": "safe",
+    "value": {
+      "command": "leaderboard",
+      "outputMode": "qq_official_safe",
+      "text": "🏅 2026 秋季学期贡献榜\n1. 林同学 85 分\n2. 陈同学 60 分\n📍 站内直达：SCSWiki → 贡献榜（站内搜索码 #P-LEADERBOARD）",
+      "items": [
+        { "rank": 1, "displayName": "林同学", "points": 85 },
+        { "rank": 2, "displayName": "陈同学", "points": 60 }
+      ],
+      "meta": {
+        "requestId": "0c20…",
+        "generatedAt": "2026-12-26T09:00:00.000Z",
+        "total": 2,
+        "truncated": false,
+        "degraded": false,
+        "notices": []
+      }
+    }
+  },
+  {
+    "line": 2680,
+    "under": "GET /bot/qq-binding",
+    "kind": "block",
+    "value": {
+      "command": "qq_binding",
+      "outputMode": "standard",
+      "text": "👤 林同学\n本学期 85 分（第 1 名），累计 85 分\n👉 https://scswiki.com/account/\n\n🎉 恭喜！你投稿的《操作系统期末复习笔记》已通过审核，+35 分。",
+      "items": [
+        {
+          "displayName": "林同学",
+          "totalPoints": 85,
+          "semester": "2026-Fall",
+          "semesterPoints": 85,
+          "semesterRank": 1,
+          "pendingSubmissions": 1,
+          "url": "https://scswiki.com/account/"
+        }
+      ],
+      "meta": {
+        "requestId": "0c21…",
+        "generatedAt": "2026-12-26T09:00:00.000Z",
+        "total": 1,
+        "truncated": false,
+        "degraded": false,
+        "notices": ["🎉 恭喜！你投稿的《操作系统期末复习笔记》已通过审核，+35 分。"]
+      }
+    }
+  },
+  {
+    "line": 2690,
+    "under": "GET /bot/qq-binding",
+    "kind": "safe",
+    "value": {
+      "command": "qq_binding",
+      "outputMode": "qq_official_safe",
+      "text": "👤 林同学\n本学期 85 分（第 1 名），累计 85 分\n📍 站内直达：SCSWiki → 账号 → 我的贡献\n\n🎉 恭喜！你投稿的《操作系统期末复习笔记》已通过审核，+35 分。",
+      "items": [
+        {
+          "displayName": "林同学",
+          "totalPoints": 85,
+          "semester": "2026-Fall",
+          "semesterPoints": 85,
+          "semesterRank": 1,
+          "pendingSubmissions": 1,
+          "breadcrumb": "SCSWiki → 账号 → 我的贡献"
+        }
+      ],
+      "meta": {
+        "requestId": "0c21…",
+        "generatedAt": "2026-12-26T09:00:00.000Z",
+        "total": 1,
+        "truncated": false,
+        "degraded": false,
+        "notices": ["🎉 恭喜！你投稿的《操作系统期末复习笔记》已通过审核，+35 分。"]
+      }
+    }
+  },
+  {
+    "line": 2706,
+    "under": "POST /bot/qq-binding",
+    "kind": "block",
+    "value": {
+      "command": "bind",
+      "outputMode": "standard",
+      "text": "✅ 绑定成功，已关联到「林同学」。发送 /我的贡献 查看贡献。",
+      "items": [{ "displayName": "林同学" }],
+      "meta": {
+        "requestId": "0c22…",
+        "generatedAt": "2026-12-26T09:00:00.000Z",
+        "total": 1,
+        "truncated": false,
+        "degraded": false,
+        "notices": []
+      }
+    }
+  },
+  {
+    "line": 2716,
+    "under": "POST /bot/qq-binding",
+    "kind": "safe",
+    "value": {
+      "command": "bind",
+      "outputMode": "qq_official_safe",
+      "text": "✅ 绑定成功，已关联到「林同学」。发送 /我的贡献 查看贡献。",
+      "items": [{ "displayName": "林同学" }],
+      "meta": {
+        "requestId": "0c22…",
+        "generatedAt": "2026-12-26T09:00:00.000Z",
+        "total": 1,
+        "truncated": false,
+        "degraded": false,
+        "notices": []
+      }
+    }
+  },
+  {
+    "line": 2731,
+    "under": "POST /bot/qq-binding/unbind",
+    "kind": "block",
+    "value": {
+      "command": "unbind",
+      "outputMode": "standard",
+      "text": "已解除绑定。需要时可在站点重新获取绑定码：https://scswiki.com/account/",
+      "items": [],
+      "meta": {
+        "requestId": "0c23…",
+        "generatedAt": "2026-12-26T09:00:00.000Z",
+        "total": 0,
+        "truncated": false,
+        "degraded": false,
+        "notices": []
+      }
+    }
+  },
+  {
+    "line": 2741,
+    "under": "POST /bot/qq-binding/unbind",
+    "kind": "safe",
+    "value": {
+      "command": "unbind",
+      "outputMode": "qq_official_safe",
+      "text": "已解除绑定。需要时可在站点「账号 → QQ 绑定」重新获取绑定码。",
+      "items": [],
+      "meta": {
+        "requestId": "0c23…",
+        "generatedAt": "2026-12-26T09:00:00.000Z",
+        "total": 0,
+        "truncated": false,
+        "degraded": false,
+        "notices": []
+      }
+    }
+  },
+  {
+    "line": 2756,
+    "under": "POST /bot/ask",
+    "kind": "block",
+    "value": {
+      "command": "ask",
+      "outputMode": "standard",
+      "text": "死锁的四个必要条件是互斥、占有并等待、不可抢占和循环等待，破坏任意一个即可预防。\n👉 https://scswiki.com/materials/computer-os",
+      "items": [
+        {
+          "title": "操作系统",
+          "url": "https://scswiki.com/materials/computer-os",
+          "breadcrumb": "SCSWiki 资料库 → 操作系统",
+          "searchCode": "#M-OS"
+        }
+      ],
+      "meta": {
+        "requestId": "0c24…",
+        "generatedAt": "2026-12-26T09:00:00.000Z",
+        "total": 1,
+        "truncated": false,
+        "degraded": false,
+        "notices": []
+      }
+    }
+  },
+  {
+    "line": 2766,
+    "under": "POST /bot/ask",
+    "kind": "safe",
+    "value": {
+      "command": "ask",
+      "outputMode": "qq_official_safe",
+      "text": "站内摘录：死锁的必要条件包括互斥、占有并等待、不可抢占、循环等待。实验代码见 deadlock·py。\n📍 站内直达：SCSWiki 资料库 → 操作系统（站内搜索码 #M-OS）",
+      "items": [
+        { "title": "操作系统", "breadcrumb": "SCSWiki 资料库 → 操作系统", "searchCode": "#M-OS" }
+      ],
+      "meta": {
+        "requestId": "0c24…",
+        "generatedAt": "2026-12-26T09:00:00.000Z",
+        "total": 1,
+        "truncated": false,
+        "degraded": true,
+        "notices": []
+      }
+    }
+  },
+  {
+    "line": 2855,
+    "under": "POST /bot/command",
+    "kind": "block",
+    "value": {
+      "command": "help",
+      "outputMode": "standard",
+      "text": "SCSWiki 助手\n/资料 操作系统\n/活动 ICPC\n/服务 转专业\n/问 死锁的必要条件\n/榜 ｜ /我的贡献 ｜ /绑定 6位码\n👉 https://scswiki.com",
+      "items": [],
+      "meta": {
+        "requestId": "0c25…",
+        "generatedAt": "2026-12-26T09:00:00.000Z",
+        "total": 0,
+        "truncated": false,
+        "degraded": false,
+        "notices": []
+      }
+    }
+  },
+  {
+    "line": 2865,
+    "under": "POST /bot/command",
+    "kind": "safe",
+    "value": {
+      "command": "help",
+      "outputMode": "qq_official_safe",
+      "text": "SCSWiki 助手\n/资料 操作系统\n/活动 ICPC\n/服务 转专业\n/问 死锁的必要条件\n/榜 ｜ /我的贡献 ｜ /绑定 6位码",
+      "items": [],
+      "meta": {
+        "requestId": "0c25…",
+        "generatedAt": "2026-12-26T09:00:00.000Z",
+        "total": 0,
+        "truncated": false,
+        "degraded": false,
+        "notices": []
+      }
+    }
+  },
+  {
+    "line": 2903,
+    "under": "B3.8 Bot request authentication",
+    "kind": "inline",
+    "value": {
+      "text": "/资料 操作系统",
+      "messageId": "msg-0001",
+      "externalUserId": "10001",
+      "externalGroupId": "20002"
+    }
+  },
+  {
+    "line": 2940,
+    "under": "B3.9 QQ Official platform facts and adapter",
+    "kind": "inline",
+    "value": { "op": 12 }
+  },
+  { "line": 2946, "under": "B3.10 Other webhooks", "kind": "inline", "value": { "ok": true } },
+  {
+    "line": 2949,
+    "under": "B3.10 Other webhooks",
+    "kind": "block",
+    "value": {
+      "id": "b7c1…",
+      "type": "submission.approved",
+      "createdAt": "2026-12-26T09:00:00.000Z",
+      "data": {
+        "externalUserIds": ["10001"],
+        "displayName": "林同学",
+        "title": "操作系统期末复习笔记",
+        "points": 35,
+        "text": "🎉 恭喜林同学！投稿《操作系统期末复习笔记》已通过审核，+35 分。"
+      }
+    }
+  }
+]

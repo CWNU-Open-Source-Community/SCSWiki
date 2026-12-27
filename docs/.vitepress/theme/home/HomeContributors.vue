@@ -4,7 +4,7 @@ import ReaderIcon from '../components/ReaderIcon.vue';
 import { contributorsUrl, useContributors } from './contributors';
 
 defineProps<{ compact?: boolean }>();
-const contributors = useContributors();
+const { people: contributors, isLedger } = useContributors();
 </script>
 
 <template>
@@ -16,7 +16,11 @@ const contributors = useContributors();
   >
     <div :class="{ 'air-wrap': !compact }">
       <h2>
+        <a v-if="isLedger" :href="withBase('/leaderboard/')" aria-label="查看共建贡献榜"
+          >贡献榜<ReaderIcon name="next"
+        /></a>
         <a
+          v-else
           :href="contributorsUrl"
           aria-label="在 GitHub 查看所有贡献者"
           target="_blank"
@@ -25,18 +29,17 @@ const contributors = useContributors();
         /></a>
       </h2>
       <ul v-if="contributors.length" class="air-roster">
-        <li v-for="person in contributors" :key="person.login">
+        <li v-for="person in contributors" :key="person.key">
           <a
-            :href="person.html_url"
-            :aria-label="`${person.login} 的 GitHub 主页`"
-            target="_blank"
-            rel="noopener noreferrer"
+            :href="person.href"
+            :target="person.external ? '_blank' : undefined"
+            :rel="person.external ? 'noopener noreferrer' : undefined"
           >
             <span class="air-portrait" aria-hidden="true">
-              {{ person.login.charAt(0).toUpperCase() }}
+              {{ person.name.charAt(0).toUpperCase() }}
               <img
-                v-if="person.avatar_url"
-                :src="person.avatar_url"
+                v-if="person.avatarUrl"
+                :src="person.avatarUrl"
                 width="44"
                 height="44"
                 alt=""
@@ -45,11 +48,11 @@ const contributors = useContributors();
                 @error="($event.target as HTMLImageElement).hidden = true"
               />
             </span>
-            <span>{{ person.login }}</span>
+            <span>{{ person.name }}</span>
           </a>
         </li>
       </ul>
-      <a v-if="!compact" class="air-join" :href="withBase('/about/contribute')"
+      <a v-if="!compact" class="air-join" :href="withBase('/contribute/')"
         >参与贡献<ReaderIcon name="next"
       /></a>
     </div>

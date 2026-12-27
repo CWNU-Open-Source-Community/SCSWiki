@@ -14,9 +14,15 @@
     "noEmit": true
   },
   "include": [
+    "assistant-api/drizzle.config.ts",
     "assistant-api/src/**/*.ts",
+    "assistant-api/tests/**/*.ts",
     "docs/.vitepress/**/*.ts",
     "docs/.vitepress/**/*.vue",
-    "scripts/**/*.ts"
+    "packages/shared/src/**/*.ts",
+    "packages/shared/test/**/*.ts",
+    "scripts/**/*.ts",
+    "vitest.config.ts",
+    "vitest.pg.config.ts"
   ]
 }

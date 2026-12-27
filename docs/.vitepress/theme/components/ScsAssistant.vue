@@ -1,7 +1,16 @@
 <script setup lang="ts">
-import { inBrowser, useRouter, withBase } from 'vitepress';
+import { inBrowser, useRouter } from 'vitepress';
 import { nextTick, onBeforeUnmount, ref } from 'vue';
-import MarkdownIt from 'markdown-it';
+import { apiBase } from '../api/base';
+import {
+  createSafeMarkdownRenderer,
+  formatInternalHref,
+  formatSourceHref,
+  isExternalHttpHref,
+  isHtmlRoutePath,
+  isInternalSiteHref,
+  isSafeHref,
+} from '../api/safe-links';
 
 defineProps<{ target: HTMLElement | null }>();
 
@@ -32,71 +41,9 @@ type UiMessage = {
 const autoScrollBottomThresholdPx = 64;
 const imeCompositionEndGuardMs = 50;
 
-const apiBase = (import.meta.env.VITE_SCS_ASSISTANT_API_BASE ?? '').replace(/\/+$/g, '');
 const isEnabled = apiBase.length > 0;
 const router = useRouter();
-const externalHttpRe = /^https?:\/\//i;
-const unsafeSchemeRe = /^(javascript|data|vbscript|file):/i;
-
-function stripControlAndSpace(value: string): string {
-  let result = '';
-
-  for (const ch of value) {
-    if (ch.charCodeAt(0) > 0x20) {
-      result += ch;
-    }
-  }
-
-  return result;
-}
-
-function isInternalSiteHref(href: string): boolean {
-  return href.startsWith('/') && !href.startsWith('//');
-}
-
-function isExternalHttpHref(href: string): boolean {
-  return externalHttpRe.test(href);
-}
-
-function isSafeHref(href: string): boolean {
-  const trimmed = href.trim();
-
-  if (!trimmed) {
-    return false;
-  }
-
-  if (unsafeSchemeRe.test(stripControlAndSpace(trimmed))) {
-    return false;
-  }
-
-  return isInternalSiteHref(trimmed) || isExternalHttpHref(trimmed) || trimmed.startsWith('#');
-}
-
-function formatInternalHref(href: string): string {
-  const hashIndex = href.indexOf('#');
-
-  if (hashIndex === -1) {
-    return withBase(href);
-  }
-
-  const pathPart = href.slice(0, hashIndex) || '/';
-  const hashPart = href.slice(hashIndex);
-  return `${withBase(pathPart)}${hashPart}`;
-}
-
-function formatSourceHref(url: string): string {
-  const trimmed = url.trim();
-
-  if (isInternalSiteHref(trimmed)) {
-    return formatInternalHref(trimmed);
-  }
-
-  if (isExternalHttpHref(trimmed)) {
-    return trimmed;
-  }
-
-  return '#';
-}
+void [isInternalSiteHref, isSafeHref, formatInternalHref];
 
 function formatSourceTitle(source: AssistantSource): string {
   const title = source.title.trim();
@@ -116,58 +63,7 @@ function formatSourceTitle(source: AssistantSource): string {
   return title;
 }
 
-function isHtmlRoutePath(pathname: string): boolean {
-  const lastSegment = pathname.split('/').pop() ?? '';
-  const dotIndex = lastSegment.lastIndexOf('.');
-
-  if (dotIndex === -1) {
-    return true;
-  }
-
-  const ext = lastSegment.slice(dotIndex + 1).toLowerCase();
-  return ext === 'html' || ext === 'htm';
-}
-
-const markdown = new MarkdownIt({
-  breaks: true,
-  html: false,
-  linkify: false,
-});
-
-markdown.disable('image');
-markdown.validateLink = (url: string) => isSafeHref(url);
-
-const renderToken: NonNullable<typeof markdown.renderer.rules.link_open> = (
-  tokens,
-  idx,
-  options,
-  _env,
-  self,
-) => self.renderToken(tokens, idx, options);
-const defaultLinkOpen = markdown.renderer.rules.link_open ?? renderToken;
-
-markdown.renderer.rules.link_open = (tokens, idx, options, env, self) => {
-  const token = tokens[idx];
-  const rawHref = (token.attrGet('href') ?? '').trim();
-
-  if (isInternalSiteHref(rawHref)) {
-    token.attrSet('href', formatInternalHref(rawHref));
-    token.attrJoin('class', 'scs-assistant__link is-internal');
-  } else if (isExternalHttpHref(rawHref)) {
-    token.attrSet('href', rawHref);
-    token.attrSet('target', '_blank');
-    token.attrSet('rel', 'noopener noreferrer');
-    token.attrJoin('class', 'scs-assistant__link is-external');
-  } else if (rawHref.startsWith('#')) {
-    token.attrSet('href', rawHref);
-    token.attrJoin('class', 'scs-assistant__link is-internal');
-  } else {
-    token.attrSet('href', '#');
-    token.attrJoin('class', 'scs-assistant__link');
-  }
-
-  return defaultLinkOpen(tokens, idx, options, env, self);
-};
+const markdown = createSafeMarkdownRenderer('scs-assistant__link');
 
 const isOpen = ref(false);
 const opener = ref<HTMLButtonElement>();
