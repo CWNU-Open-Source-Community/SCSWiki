@@ -6,12 +6,13 @@ import {
   botCommandRequestSchema,
   uuidSchema,
   toQqSafeText,
+  type BotCommand,
 } from '@scswiki/shared';
 import type { Context } from '../context';
 import { open } from '../lib/crypto-box';
 import { sha256 } from '../lib/hmac';
 import { fail, ApiError } from '../http/errors';
-import { sendQq, validation, verifyEvent } from '../integrations/qq-official';
+import { isValidQqRefIdx, sendQq, validation, verifyEvent } from '../integrations/qq-official';
 import { loadClient, type Client } from './auth';
 import { dispatch, parseCommand } from './dispatcher';
 import { buildQqErrorMarkdown, buildQqMarkdown, type QqMarkdownPair } from './qq-markdown';
@@ -34,6 +35,55 @@ const message = z.object({
 const groupType = 'GROUP_AT_MESSAGE_CREATE';
 type Event = z.infer<typeof incoming>;
 
+function extractRefTokenFromString(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (isValidQqRefIdx(trimmed)) return trimmed;
+  const kvMatch = /^(?:msg_idx|ref_idx)\s*=\s*(REFIDX_[A-Za-z0-9+/=_-]{4,256})$/.exec(trimmed);
+  if (kvMatch && isValidQqRefIdx(kvMatch[1])) return kvMatch[1];
+  return undefined;
+}
+
+function extractRefTokenFromRecord(rec: Record<string, unknown>): string | undefined {
+  for (const field of ['msg_idx', 'ref_idx', 'message_id']) {
+    const val = rec[field];
+    if (typeof val === 'string') {
+      const token = extractRefTokenFromString(val);
+      if (token) return token;
+    }
+  }
+  const keyName = rec.key ?? rec.k;
+  const valName = rec.value ?? rec.v;
+  if (
+    typeof keyName === 'string' &&
+    /^(?:msg_idx|ref_idx)$/.test(keyName.trim()) &&
+    typeof valName === 'string'
+  ) {
+    const token = extractRefTokenFromString(valName);
+    if (token) return token;
+  }
+  return undefined;
+}
+
+export function extractQqMessageRefId(rawD: Record<string, unknown>): string | undefined {
+  const scene = rawD.message_scene;
+  if (!scene || typeof scene !== 'object') return undefined;
+  const ext = (scene as Record<string, unknown>).ext;
+  if (Array.isArray(ext)) {
+    for (const entry of ext) {
+      if (typeof entry === 'string') {
+        const token = extractRefTokenFromString(entry);
+        if (token) return token;
+      } else if (entry && typeof entry === 'object') {
+        const token = extractRefTokenFromRecord(entry as Record<string, unknown>);
+        if (token) return token;
+      }
+    }
+  } else if (ext && typeof ext === 'object') {
+    return extractRefTokenFromRecord(ext as Record<string, unknown>);
+  }
+  return undefined;
+}
+
 async function processEvent(
   ctx: Context,
   client: Client,
@@ -53,9 +103,11 @@ async function processEvent(
   try {
     const d = message.parse(event.d);
     const group = event.t === groupType;
+    const isC2C = !group;
     const user = group ? d.author.member_openid : d.author.user_openid;
     if (!user || (group && !d.group_openid)) throw new Error('Missing sender');
     const text = d.content.replace(/^\s*<@!?\w+>\s*/, '').trim() || '/help';
+    const messageRefId = extractQqMessageRefId(event.d);
     const caller = botCommandRequestSchema.parse({
       text,
       messageId: 'qq:' + sha256(d.id),
@@ -65,41 +117,67 @@ async function processEvent(
       outputMode: 'qq_official_safe',
     });
     stage = 'dispatch_failed';
+    const parsedInput = parseCommand(caller.text);
+    let command: BotCommand | 'error' = parsedInput.command;
     let plainContent: string;
     let markdown: QqMarkdownPair;
     try {
-      const result = await dispatch(ctx, client, caller, parseCommand(caller.text), {
+      const result = await dispatch(ctx, client, caller, parsedInput, {
         requestId: id,
         start: Date.now(),
         route: 'QQ ' + ROUTES.botCommand,
         command: true,
       });
       if (!result) return;
+      command = result.envelope.command;
       plainContent = result.envelope.text;
-      markdown = buildQqMarkdown(result.envelope, { siteOrigin: ctx.env.siteOrigin });
+      markdown = buildQqMarkdown(result.envelope, {
+        siteOrigin: ctx.env.siteOrigin,
+        rawText: text,
+        isC2C,
+      });
     } catch (error) {
       if (!(error instanceof ApiError) || ['group_blocked', 'scope_missing'].includes(error.code)) {
         if (error instanceof ApiError) lastError = error.code;
         throw error;
       }
+      command = 'error';
       plainContent = toQqSafeText(error.message);
-      markdown = buildQqErrorMarkdown(error.message, ctx.env.siteOrigin);
+      markdown = buildQqErrorMarkdown(error.message, {
+        siteOrigin: ctx.env.siteOrigin,
+        isC2C,
+      });
     }
     const plainSafe = group ? '\n' + plainContent.trimStart() : plainContent;
     stage = 'delivery_failed';
     const delivery = await sendQq(
       client.qq_app_id!,
       secret,
-      { kind: group ? 'groups' : 'users', id: group ? d.group_openid! : user, messageId: d.id },
+      {
+        kind: group ? 'groups' : 'users',
+        id: group ? d.group_openid! : user,
+        messageId: d.id,
+        ...(messageRefId ? { messageRefId } : {}),
+      },
       {
         botClientId: client.id,
         markdownWithLinks: markdown.markdownWithLinks,
         markdownSafe: markdown.markdownSafe,
+        keyboardWithLinks: markdown.keyboardWithLinks,
+        keyboardCommandsOnly: markdown.keyboardCommandsOnly,
         plainSafe,
       },
     );
     if (delivery.code !== 0) throw new Error('Delivery failed');
     sent = 1;
+    console.info(
+      JSON.stringify({
+        event: 'qq.webhook.delivered',
+        command,
+        tier: delivery.tier,
+        fallbackCode: delivery.fallbackCode ?? null,
+      }),
+    );
   } catch {
     lastError ??= stage;
   } finally {

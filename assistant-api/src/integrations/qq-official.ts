@@ -1,6 +1,6 @@
 import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 import { z } from 'zod';
-import { assertQqSafe, qqOfficialValidationSchema } from '@scswiki/shared';
+import { QqUnsafeError, assertQqSafe, qqOfficialValidationSchema } from '@scswiki/shared';
 
 function key(secret: string) {
   if (!secret) throw new Error('Missing QQ configuration');
@@ -65,25 +65,79 @@ async function access(appId: string, clientSecret: string, refresh: boolean) {
 
 export const QQ_BLOCK_CACHE_TTL_MS = 10 * 60_000;
 
+const KEYBOARD_REJECT_CODES = new Set([
+  304037, 304038, 305007, 40034029, 40034106, 40034108, 40034109,
+]);
 const URL_REJECT_CODES = new Set([304003, 40034028, 40034103, 40054010]);
 const MARKDOWN_REJECT_CODES = new Set([
-  304036, 50037, 50041, 50055, 50056, 50057, 40034012, 40034013, 40034124, 40034128,
+  304036, 50037, 50041, 50055, 50056, 50057, 40034011, 40034012, 40034013, 40034124, 40034127,
+  40034128,
 ]);
 // Global errors affecting all msg_types (proactive disabled, quiet hours, reply window expired, rate limits)
 const NON_FALLBACK_CODES = new Set([
-  40034105, 40034111, 40034130, 304045, 304046, 304047, 304048, 40034106, 40034107, 40034108,
-  40034109,
+  40034105, 40034107, 40034111, 40034130, 304045, 304046, 304047, 304048,
 ]);
 
-export type Destination = { kind: 'groups' | 'users'; id: string; messageId?: string };
-export type QqDeliveryTier = 'markdown_links' | 'markdown_safe' | 'plain_safe';
+export type QqButtonStyle = 0 | 1 | 3 | 4;
+
+export type QqKeyboardButton = {
+  id: string;
+  render_data: {
+    label: string;
+    visited_label: string;
+    style: QqButtonStyle;
+  };
+  action:
+    | {
+        type: 0;
+        permission: { type: 2 };
+        data: string;
+        unsupport_tips: string;
+      }
+    | {
+        type: 2;
+        permission: { type: 2 };
+        data: string;
+        reply: boolean;
+        enter: boolean;
+        unsupport_tips: string;
+      };
+};
+
+export type QqKeyboardRow = {
+  buttons: QqKeyboardButton[];
+};
+
+export type QqKeyboard = {
+  content: {
+    rows: QqKeyboardRow[];
+  };
+};
+
+export type Destination = {
+  kind: 'groups' | 'users';
+  id: string;
+  messageId?: string;
+  messageRefId?: string;
+};
+
+export type QqDeliveryTier =
+  | 'markdown_links_kb'
+  | 'markdown_links'
+  | 'markdown_safe_kb'
+  | 'markdown_safe'
+  | 'plain_safe';
+
 export type QqSmartPayload = {
   botClientId?: string;
   markdownWithLinks?: string;
   markdownSafe?: string;
+  keyboardWithLinks?: QqKeyboard;
+  keyboardCommandsOnly?: QqKeyboard;
   plainSafe: string;
   initialMsgSeq?: number;
 };
+
 export type QqDeliveryResult = {
   code: number;
   tier: QqDeliveryTier;
@@ -91,38 +145,63 @@ export type QqDeliveryResult = {
   msgSeq: number;
 };
 
+const REFIDX_PATTERN = /^REFIDX_[A-Za-z0-9+/=_-]{4,256}$/;
+
+export function isValidQqRefIdx(candidate: unknown): candidate is string {
+  return typeof candidate === 'string' && REFIDX_PATTERN.test(candidate);
+}
+
 type BlockState = {
   urlBlockedUntil: number;
+  keyboardBlockedUntil: number;
   markdownBlockedUntil: number;
 };
 const blockStates = new Map<string, BlockState>();
 
 export function getQqDeliveryBlockState(cacheKey: string, now = Date.now()) {
   const current = blockStates.get(cacheKey);
-  if (current && current.urlBlockedUntil <= now && current.markdownBlockedUntil <= now) {
+  if (
+    current &&
+    current.urlBlockedUntil <= now &&
+    current.keyboardBlockedUntil <= now &&
+    current.markdownBlockedUntil <= now
+  ) {
     blockStates.delete(cacheKey);
     return {
       urlBlockedUntil: 0,
+      keyboardBlockedUntil: 0,
       markdownBlockedUntil: 0,
       urlBlocked: false,
+      keyboardBlocked: false,
       markdownBlocked: false,
     };
   }
   return {
     urlBlockedUntil: current?.urlBlockedUntil ?? 0,
+    keyboardBlockedUntil: current?.keyboardBlockedUntil ?? 0,
     markdownBlockedUntil: current?.markdownBlockedUntil ?? 0,
     urlBlocked: (current?.urlBlockedUntil ?? 0) > now,
+    keyboardBlocked: (current?.keyboardBlockedUntil ?? 0) > now,
     markdownBlocked: (current?.markdownBlockedUntil ?? 0) > now,
   };
 }
 
 function setBlockState(
   cacheKey: string,
-  patch: { urlBlockedUntil?: number; markdownBlockedUntil?: number },
+  patch: {
+    urlBlockedUntil?: number;
+    keyboardBlockedUntil?: number;
+    markdownBlockedUntil?: number;
+  },
 ) {
-  const prev = blockStates.get(cacheKey) ?? { urlBlockedUntil: 0, markdownBlockedUntil: 0 };
+  const prev = blockStates.get(cacheKey) ?? {
+    urlBlockedUntil: 0,
+    keyboardBlockedUntil: 0,
+    markdownBlockedUntil: 0,
+  };
   blockStates.set(cacheKey, {
     urlBlockedUntil: Math.max(prev.urlBlockedUntil, patch.urlBlockedUntil ?? 0),
+    keyboardBlockedUntil: Math.max(prev.keyboardBlockedUntil, patch.keyboardBlockedUntil ?? 0),
     markdownBlockedUntil: Math.max(prev.markdownBlockedUntil, patch.markdownBlockedUntil ?? 0),
   });
 }
@@ -193,19 +272,32 @@ async function postMessageWithRetry(
   throw new Error('QQ delivery failed');
 }
 
-function buildMarkdownBody(markdownContent: string, to: Destination, seq: number): string {
+function buildMarkdownBody(
+  markdownContent: string,
+  to: Destination,
+  seq: number,
+  options: { keyboard?: QqKeyboard; messageRefId?: string } = {},
+): string {
   // msg_type: 2 MUST NOT include top-level `content` (50037) and markdown.content MUST NOT start with whitespace (50041)
   return JSON.stringify({
     msg_type: 2,
     markdown: { content: markdownContent },
+    ...(options.keyboard ? { keyboard: options.keyboard } : {}),
+    ...(options.messageRefId ? { message_reference: { message_id: options.messageRefId } } : {}),
     ...(to.messageId ? { msg_id: to.messageId, msg_seq: seq } : {}),
   });
 }
 
-function buildPlainBody(plainContent: string, to: Destination, seq: number): string {
+function buildPlainBody(
+  plainContent: string,
+  to: Destination,
+  seq: number,
+  options: { messageRefId?: string } = {},
+): string {
   return JSON.stringify({
     msg_type: 0,
     content: plainContent,
+    ...(options.messageRefId ? { message_reference: { message_id: options.messageRefId } } : {}),
     ...(to.messageId ? { msg_id: to.messageId, msg_seq: seq } : {}),
   });
 }
@@ -235,6 +327,15 @@ function isNonFallbackOutcome(outcome: Extract<SendOutcome, { ok: false }>): num
   return undefined;
 }
 
+function isKeyboardRejectedOutcome(
+  outcome: Extract<SendOutcome, { ok: false }>,
+): number | undefined {
+  const matched = findMatchingCode(outcome, KEYBOARD_REJECT_CODES);
+  if (matched !== undefined) return matched;
+  if (/keyboard|button|按钮|键盘/i.test(outcome.message)) return primaryErrorCode(outcome);
+  return undefined;
+}
+
 function isUrlRejectedOutcome(outcome: Extract<SendOutcome, { ok: false }>): number | undefined {
   const matched = findMatchingCode(outcome, URL_REJECT_CODES);
   if (matched !== undefined) return matched;
@@ -247,7 +348,10 @@ function isMarkdownRejectedOutcome(
 ): number | undefined {
   const matched = findMatchingCode(outcome, MARKDOWN_REJECT_CODES);
   if (matched !== undefined) return matched;
-  if (/markdown|模板/i.test(outcome.message) && !/url|链接|域名/i.test(outcome.message)) {
+  if (
+    /markdown|模板/i.test(outcome.message) &&
+    !/url|链接|域名|keyboard|button|按钮|键盘/i.test(outcome.message)
+  ) {
     return primaryErrorCode(outcome);
   }
   return undefined;
@@ -264,6 +368,20 @@ function isFallbackEligible4xx(outcome: Extract<SendOutcome, { ok: false }>): bo
   );
 }
 
+function assertCommandsOnlyKeyboard(keyboard: QqKeyboard) {
+  for (let r = 0; r < keyboard.content.rows.length; r++) {
+    const row = keyboard.content.rows[r]!;
+    for (let b = 0; b < row.buttons.length; b++) {
+      const btn = row.buttons[b]!;
+      if (btn.action.type !== 2) {
+        throw new QqUnsafeError(`$.keyboard.content.rows[${r}].buttons[${b}].action.type`, [
+          'scheme',
+        ]);
+      }
+    }
+  }
+}
+
 export async function sendQqSmart(
   appId: string,
   secret: string,
@@ -273,16 +391,35 @@ export async function sendQqSmart(
   assertQqSafe({ content: payload.plainSafe });
   const mdLinks = payload.markdownWithLinks?.trim() || undefined;
   const mdSafe = payload.markdownSafe?.trim() || undefined;
-  if (mdSafe !== undefined) {
-    assertQqSafe({ content: mdSafe });
+  const kbLinks =
+    payload.keyboardWithLinks && payload.keyboardWithLinks.content.rows.length > 0
+      ? payload.keyboardWithLinks
+      : undefined;
+  const kbSafe =
+    payload.keyboardCommandsOnly && payload.keyboardCommandsOnly.content.rows.length > 0
+      ? payload.keyboardCommandsOnly
+      : undefined;
+
+  if (kbSafe !== undefined) {
+    assertCommandsOnlyKeyboard(kbSafe);
+  }
+  if (mdSafe !== undefined || kbSafe !== undefined) {
+    assertQqSafe({
+      ...(mdSafe !== undefined ? { markdown: mdSafe } : {}),
+      ...(kbSafe !== undefined ? { keyboard: kbSafe } : {}),
+    });
   }
 
   const cacheKey = payload.botClientId || appId;
   const state = getQqDeliveryBlockState(cacheKey);
+  let urlBlocked = state.urlBlocked;
+  let keyboardBlocked = state.keyboardBlocked;
+  let markdownBlocked = state.markdownBlocked;
+  let useMessageRef = isValidQqRefIdx(to.messageRefId) ? to.messageRefId : undefined;
   let seq = payload.initialMsgSeq ?? 1;
   let fallbackCode: number | undefined;
-  let skipTier2 = false;
   let pendingUrlBlock = false;
+  let pendingKeyboardBlock = false;
   let pendingMarkdownBlock = false;
 
   const resultOf = (code: number, tier: QqDeliveryTier): QqDeliveryResult => ({
@@ -292,17 +429,94 @@ export async function sendQqSmart(
     msgSeq: seq,
   });
 
-  // Tier 1: Native QQ Markdown WITH clickable https://scswiki.com/... links
-  if (!state.markdownBlocked && !state.urlBlocked && mdLinks) {
-    const outcome = await postMessageWithRetry(
+  const attemptTier = async (
+    hasKeyboard: boolean,
+    buildBody: (currentSeq: number, refId: string | undefined) => string,
+  ): Promise<SendOutcome> => {
+    const firstOutcome = await postMessageWithRetry(
       appId,
       secret,
       to,
-      buildMarkdownBody(mdLinks, to, seq),
+      buildBody(seq, useMessageRef),
+    );
+    if (firstOutcome.ok || !useMessageRef) {
+      return firstOutcome;
+    }
+    // Strip message_reference automatically on ANY 4xx failure so it can never block delivery
+    useMessageRef = undefined;
+    if (
+      isFallbackEligible4xx(firstOutcome) &&
+      isNonFallbackOutcome(firstOutcome) === undefined &&
+      (!hasKeyboard || isKeyboardRejectedOutcome(firstOutcome) === undefined) &&
+      isUrlRejectedOutcome(firstOutcome) === undefined &&
+      isMarkdownRejectedOutcome(firstOutcome) === undefined &&
+      /reference|ref_idx|msg_idx|引用/i.test(firstOutcome.message)
+    ) {
+      fallbackCode = primaryErrorCode(firstOutcome);
+      seq += 1;
+      return postMessageWithRetry(appId, secret, to, buildBody(seq, undefined));
+    }
+    return firstOutcome;
+  };
+
+  // Tier 1A: Native QQ Markdown WITH clickable links + interactive inline keyboard (including URL CTA)
+  if (!markdownBlocked && !urlBlocked && !keyboardBlocked && mdLinks && kbLinks) {
+    const outcome = await attemptTier(true, (s, refId) =>
+      buildMarkdownBody(mdLinks, to, s, { keyboard: kbLinks, messageRefId: refId }),
     );
     if (outcome.ok) {
+      return resultOf(0, 'markdown_links_kb');
+    }
+
+    const nonFallback = isNonFallbackOutcome(outcome);
+    if (nonFallback !== undefined) {
+      return resultOf(nonFallback, 'markdown_links_kb');
+    }
+
+    const kbCode = isKeyboardRejectedOutcome(outcome);
+    if (kbCode !== undefined) {
+      setBlockState(cacheKey, { keyboardBlockedUntil: Date.now() + QQ_BLOCK_CACHE_TTL_MS });
+      keyboardBlocked = true;
+      fallbackCode = kbCode;
+      seq += 1;
+    } else {
+      const urlCode = isUrlRejectedOutcome(outcome);
+      if (urlCode !== undefined) {
+        setBlockState(cacheKey, { urlBlockedUntil: Date.now() + QQ_BLOCK_CACHE_TTL_MS });
+        urlBlocked = true;
+        fallbackCode = urlCode;
+        seq += 1;
+      } else {
+        const mdCode = isMarkdownRejectedOutcome(outcome);
+        if (mdCode !== undefined) {
+          setBlockState(cacheKey, { markdownBlockedUntil: Date.now() + QQ_BLOCK_CACHE_TTL_MS });
+          markdownBlocked = true;
+          fallbackCode = mdCode;
+          seq += 1;
+        } else if (isFallbackEligible4xx(outcome)) {
+          keyboardBlocked = true;
+          pendingKeyboardBlock = true;
+          fallbackCode = primaryErrorCode(outcome);
+          seq += 1;
+        } else {
+          return resultOf(primaryErrorCode(outcome), 'markdown_links_kb');
+        }
+      }
+    }
+  }
+
+  // Tier 1B: Native QQ Markdown WITH clickable https://scswiki.com/... links (no keyboard)
+  if (!markdownBlocked && !urlBlocked && mdLinks) {
+    const outcome = await attemptTier(false, (s, refId) =>
+      buildMarkdownBody(mdLinks, to, s, { messageRefId: refId }),
+    );
+    if (outcome.ok) {
+      if (pendingKeyboardBlock) {
+        setBlockState(cacheKey, { keyboardBlockedUntil: Date.now() + QQ_BLOCK_CACHE_TTL_MS });
+      }
       return resultOf(0, 'markdown_links');
     }
+    pendingKeyboardBlock = false;
 
     const nonFallback = isNonFallbackOutcome(outcome);
     if (nonFallback !== undefined) {
@@ -312,18 +526,20 @@ export async function sendQqSmart(
     const urlCode = isUrlRejectedOutcome(outcome);
     if (urlCode !== undefined) {
       setBlockState(cacheKey, { urlBlockedUntil: Date.now() + QQ_BLOCK_CACHE_TTL_MS });
+      urlBlocked = true;
       fallbackCode = urlCode;
       seq += 1;
     } else {
       const mdCode = isMarkdownRejectedOutcome(outcome);
       if (mdCode !== undefined) {
         setBlockState(cacheKey, { markdownBlockedUntil: Date.now() + QQ_BLOCK_CACHE_TTL_MS });
+        markdownBlocked = true;
         fallbackCode = mdCode;
-        skipTier2 = true;
         seq += 1;
       } else if (isFallbackEligible4xx(outcome)) {
-        fallbackCode = primaryErrorCode(outcome);
+        urlBlocked = true;
         pendingUrlBlock = true;
+        fallbackCode = primaryErrorCode(outcome);
         seq += 1;
       } else {
         return resultOf(primaryErrorCode(outcome), 'markdown_links');
@@ -331,20 +547,63 @@ export async function sendQqSmart(
     }
   }
 
-  // Tier 2: Native QQ Markdown with ZERO URLs/domains (assertQqSafe-verified)
-  if (!state.markdownBlocked && !skipTier2 && mdSafe) {
-    const outcome = await postMessageWithRetry(
-      appId,
-      secret,
-      to,
-      buildMarkdownBody(mdSafe, to, seq),
+  // Tier 2A: Safe QQ Markdown + command-only keyboard (ZERO URLs anywhere, assertQqSafe-verified)
+  if (!markdownBlocked && !keyboardBlocked && mdSafe && kbSafe) {
+    const outcome = await attemptTier(true, (s, refId) =>
+      buildMarkdownBody(mdSafe, to, s, { keyboard: kbSafe, messageRefId: refId }),
     );
     if (outcome.ok) {
       if (pendingUrlBlock) {
         setBlockState(cacheKey, { urlBlockedUntil: Date.now() + QQ_BLOCK_CACHE_TTL_MS });
       }
+      return resultOf(0, 'markdown_safe_kb');
+    }
+
+    const nonFallback = isNonFallbackOutcome(outcome);
+    if (nonFallback !== undefined) {
+      return resultOf(nonFallback, 'markdown_safe_kb');
+    }
+
+    const kbCode = isKeyboardRejectedOutcome(outcome);
+    if (kbCode !== undefined) {
+      setBlockState(cacheKey, { keyboardBlockedUntil: Date.now() + QQ_BLOCK_CACHE_TTL_MS });
+      keyboardBlocked = true;
+      fallbackCode = kbCode;
+      seq += 1;
+    } else {
+      const mdCode = isMarkdownRejectedOutcome(outcome);
+      if (mdCode !== undefined) {
+        setBlockState(cacheKey, { markdownBlockedUntil: Date.now() + QQ_BLOCK_CACHE_TTL_MS });
+        markdownBlocked = true;
+        fallbackCode = mdCode;
+        seq += 1;
+      } else if (isFallbackEligible4xx(outcome)) {
+        keyboardBlocked = true;
+        pendingKeyboardBlock = true;
+        fallbackCode = primaryErrorCode(outcome);
+        seq += 1;
+      } else {
+        return resultOf(primaryErrorCode(outcome), 'markdown_safe_kb');
+      }
+    }
+  }
+
+  // Tier 2B: Safe QQ Markdown with ZERO URLs/domains and NO keyboard (assertQqSafe-verified)
+  if (!markdownBlocked && mdSafe) {
+    const outcome = await attemptTier(false, (s, refId) =>
+      buildMarkdownBody(mdSafe, to, s, { messageRefId: refId }),
+    );
+    if (outcome.ok) {
+      if (pendingUrlBlock) {
+        setBlockState(cacheKey, { urlBlockedUntil: Date.now() + QQ_BLOCK_CACHE_TTL_MS });
+      }
+      if (pendingKeyboardBlock) {
+        setBlockState(cacheKey, { keyboardBlockedUntil: Date.now() + QQ_BLOCK_CACHE_TTL_MS });
+      }
       return resultOf(0, 'markdown_safe');
     }
+    pendingUrlBlock = false;
+    pendingKeyboardBlock = false;
 
     const nonFallback = isNonFallbackOutcome(outcome);
     if (nonFallback !== undefined) {
@@ -354,11 +613,13 @@ export async function sendQqSmart(
     const mdCode = isMarkdownRejectedOutcome(outcome);
     if (mdCode !== undefined) {
       setBlockState(cacheKey, { markdownBlockedUntil: Date.now() + QQ_BLOCK_CACHE_TTL_MS });
+      markdownBlocked = true;
       fallbackCode = mdCode;
       seq += 1;
     } else if (isFallbackEligible4xx(outcome)) {
-      fallbackCode = primaryErrorCode(outcome);
+      markdownBlocked = true;
       pendingMarkdownBlock = true;
+      fallbackCode = primaryErrorCode(outcome);
       seq += 1;
     } else {
       return resultOf(primaryErrorCode(outcome), 'markdown_safe');
@@ -366,11 +627,8 @@ export async function sendQqSmart(
   }
 
   // Tier 3: Plain-text fallback (msg_type: 0, assertQqSafe-verified)
-  const outcome = await postMessageWithRetry(
-    appId,
-    secret,
-    to,
-    buildPlainBody(payload.plainSafe, to, seq),
+  const outcome = await attemptTier(false, (s, refId) =>
+    buildPlainBody(payload.plainSafe, to, s, { messageRefId: refId }),
   );
   if (outcome.ok) {
     if (pendingMarkdownBlock) {
@@ -401,11 +659,12 @@ export async function sendQq(
 ): Promise<number | QqDeliveryResult> {
   if (typeof contentOrPayload === 'string') {
     assertQqSafe({ content: contentOrPayload });
+    const refId = isValidQqRefIdx(to.messageRefId) ? to.messageRefId : undefined;
     const outcome = await postMessageWithRetry(
       appId,
       secret,
       to,
-      buildPlainBody(contentOrPayload, to, 1),
+      buildPlainBody(contentOrPayload, to, 1, { messageRefId: refId }),
     );
     return outcome.ok ? 0 : primaryErrorCode(outcome);
   }
