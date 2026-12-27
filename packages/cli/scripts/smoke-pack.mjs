@@ -37,7 +37,8 @@ async function packAndCheck() {
       info.files.find((f) => f.path === 'dist/scswiki.mjs').size <= 600_000,
   );
   const tarball = join(work, info.filename);
-  execFileSync('tar', ['-xzf', tarball, '-C', work]);
+  // Git Bash on Windows finds GNU tar first, which takes the C: of a full path for a host name.
+  execFileSync('tar', ['-xzf', info.filename], { cwd: work });
   for (const file of files) {
     const content = await readFile(join(work, 'package', file), 'utf8');
     if (file === 'package.json') {

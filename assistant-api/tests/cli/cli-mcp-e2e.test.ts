@@ -391,15 +391,19 @@ describe('G7 · 安装后的 scswiki、API、PostgreSQL 与扫描任务', () => 
 
       const detail = await submitted(userToken, created.id, [fileName]);
       await approve(rev.headers, userToken, detail, 'mcp');
-      await vi.waitFor(async () => {
-        const promoted = await request(
-          ROUTES.attachment(detail.attachments[0].id),
-          bearer(userToken),
-          attachmentResponseSchema,
-        );
-        expect(promoted.attachment.status).toBe('public');
-        expect(promoted.attachment.url).toMatch(/-os-notes\.pdf$/);
-      });
+      // Without Redis the worker only looks for the promotion job every 5 seconds.
+      await vi.waitFor(
+        async () => {
+          const promoted = await request(
+            ROUTES.attachment(detail.attachments[0].id),
+            bearer(userToken),
+            attachmentResponseSchema,
+          );
+          expect(promoted.attachment.status).toBe('public');
+          expect(promoted.attachment.url).toMatch(/-os-notes\.pdf$/);
+        },
+        { timeout: 20_000, interval: 250 },
+      );
     }
   });
 
@@ -622,9 +626,12 @@ describe('G7 · 安装后的 scswiki、API、PostgreSQL 与扫描任务', () => 
     const created = await draft(mcp1, token, title);
     storage.stallNext();
     await mcp1.interruptUpload({ submissionId: created.id, filePath: fileName }, async () => {
-      await vi.waitFor(() => {
-        expect(storage.stalledId).toBeDefined();
-      });
+      await vi.waitFor(
+        () => {
+          expect(storage.stalledId).toBeDefined();
+        },
+        { timeout: 20_000 },
+      );
     });
     const orphanedId = uuidSchema.parse(storage.stalledId);
     expect((await get(token, created.id)).attachments).toEqual([

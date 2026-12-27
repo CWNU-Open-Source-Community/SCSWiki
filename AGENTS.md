@@ -10,6 +10,7 @@
 - `docs/public/`：静态资源。
 - `assistant-api/`：智能助手与投稿后端。
 - `packages/shared/`：前后端共用的类型、校验和常量。
+- `packages/cli/`：npm 包 `scswiki`，提供 `npx -y scswiki` 命令行和本地 `stdio` MCP 服务。用户在 `/account/device` 授权，在 `/account/#tokens` 管理令牌；令牌只能投稿，不能审核或执行管理操作。`packages/cli/skills/scswiki-contribute/SKILL.md` 在构建时原样发布到 `/skills/scswiki-contribute/SKILL.md`，不要在 `docs/public/` 另放副本。该包不得增加运行时依赖，改动后运行 `node packages/cli/scripts/smoke-pack.mjs`。
 - `scripts/`：内容验证、内部链接检查和测试代码。
 - `.github/`：Issue Forms、PR 模板、CODEOWNERS 和 GitHub Actions。
 
