@@ -2,6 +2,7 @@
 import type { GitSyncJob, QueueItem } from '@scswiki/shared/contracts/admin';
 import type { SubmissionDetail } from '@scswiki/shared/contracts/submission-endpoints';
 import type { SubmissionType } from '@scswiki/shared/contracts/submissions';
+import { channelBadge, type ChannelBadge } from '../../api/tokens';
 
 export type QueueScope = 'available' | 'mine' | 'all';
 export type ReviewConsoleTab = 'tickets' | 'sync';
@@ -19,6 +20,8 @@ export const SUBMISSION_TYPE_LABELS: Record<SubmissionType, string> = {
   event_entry: '竞赛与活动',
   faq_guide: '补充问答/指南',
 };
+
+export { channelBadge, type ChannelBadge };
 
 export const SUBMISSION_STATUS_LABELS: Record<SubmissionDetail['status'], string> = {
   draft: '草稿',
@@ -568,6 +571,13 @@ function handleSessionRetry(): void {
                 <span class="scs-tag" :class="submissionTypeTagClass(item.type)">
                   {{ SUBMISSION_TYPE_LABELS[item.type] }}
                 </span>
+                <span
+                  v-if="channelBadge(item.submittedVia)"
+                  class="scs-tag scs-tag--indigo scs-mono"
+                  :title="channelBadge(item.submittedVia)!.hint"
+                >
+                  {{ channelBadge(item.submittedVia)!.label }}
+                </span>
                 <time class="scs-admin-queue-item__time scs-tabular" :datetime="item.submittedAt">
                   {{ formatRelativeTime(item.submittedAt) }}
                 </time>
@@ -1097,11 +1107,12 @@ body:has(.scs-admin-console) :is(.scs-floating-actions, .scs-assistant) {
 .scs-admin-queue-item__top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 5px;
 }
 
 .scs-admin-queue-item__time {
+  margin-inline-start: auto;
   color: var(--scs-text-subtle);
   font-size: 11.5px;
   white-space: nowrap;

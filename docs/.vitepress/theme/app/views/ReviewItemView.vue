@@ -29,6 +29,7 @@ import DecisionForm from '../ui/DecisionForm.vue';
 import DiffView, { type DiffMetaRow } from '../ui/DiffView.vue';
 import ReviewShell, {
   avatarInitial,
+  channelBadge,
   formatBytes,
   formatDateTime,
   formatTicketCode,
@@ -1049,6 +1050,14 @@ function baseStateClass(state: SubmissionDetail['baseState']): string {
                 {{ SUBMISSION_TYPE_LABELS[detail.submission.type] }}
               </span>
 
+              <span
+                v-if="channelBadge(detail.submission.submittedVia)"
+                class="scs-tag scs-tag--indigo scs-mono"
+                :title="channelBadge(detail.submission.submittedVia)!.hint"
+              >
+                {{ channelBadge(detail.submission.submittedVia)!.label }}
+              </span>
+
               <span v-if="detail.submission.currentRevisionNo > 1" class="scs-tag scs-tabular">
                 第 {{ detail.submission.currentRevisionNo }} 次提交
               </span>
@@ -1715,14 +1724,25 @@ function baseStateClass(state: SubmissionDetail['baseState']): string {
           </section>
         </div>
 
-        <!-- 4. Bottom Fixed 68px Decision Action Bar (F3.6 Props) -->
-        <DecisionForm
-          :submission="detail"
-          :pending="decisionPending"
-          @approve="handleApproveDecision"
-          @request-changes="handleRequestChangesDecision"
-          @reject="handleRejectDecision"
-        />
+        <!-- 4. Sticky Bottom Reviewer Footer: Visible MCP Touch Hint (§4.5) + 68px Decision Action Bar -->
+        <div class="scs-review-sticky-foot">
+          <div
+            v-if="detail.submission.submittedVia === 'mcp'"
+            class="scs-review-mcp-hint"
+            role="note"
+          >
+            <span class="scs-tag scs-tag--indigo scs-mono">[MCP]</span>
+            <span>经 AI 助手提交或修改，请重点核对事实与来源</span>
+          </div>
+
+          <DecisionForm
+            :submission="detail"
+            :pending="decisionPending"
+            @approve="handleApproveDecision"
+            @request-changes="handleRequestChangesDecision"
+            @reject="handleRejectDecision"
+          />
+        </div>
       </article>
     </template>
   </ReviewShell>
@@ -2208,6 +2228,28 @@ function baseStateClass(state: SubmissionDetail['baseState']): string {
 .scs-review-comment-form__input {
   min-height: 54px;
   font-size: 12.5px;
+}
+
+.scs-review-sticky-foot {
+  margin-top: auto;
+  position: sticky;
+  bottom: 0;
+  z-index: 8;
+}
+
+.scs-review-mcp-hint {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--scs-indigo-border);
+  border-radius: 0px !important;
+  background: var(--scs-indigo-bg);
+  color: var(--scs-indigo-text);
+  font-size: 12.5px;
+  font-weight: 560;
+  line-height: 1.45;
 }
 
 @media (max-width: 760px) {

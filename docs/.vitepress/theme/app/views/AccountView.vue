@@ -18,6 +18,7 @@ import { ROUTES } from '@scswiki/shared/routes';
 import { apiAvailable, withSiteBase } from '../../api/base';
 import { ApiError, useApi } from '../../api/client';
 import { useSession } from '../composables/useSession';
+import AccessTokenPanel from '../ui/AccessTokenPanel.vue';
 import AsyncButton from '../ui/AsyncButton.vue';
 import ConfirmDialog from '../ui/ConfirmDialog.vue';
 import FieldRow from '../ui/FieldRow.vue';
@@ -70,6 +71,7 @@ const sessionsList = ref<SessionItem[]>([]);
 const revokingSessionId = ref<string | null>(null);
 const revokingOthers = ref(false);
 const sessionsNotice = ref('');
+const accessTokenPanelRef = ref<InstanceType<typeof AccessTokenPanel> | null>(null);
 
 // Account deletion state
 const deleteDialogOpen = ref(false);
@@ -288,7 +290,7 @@ async function handleSetPassword(): Promise<void> {
     );
     newPassword.value = '';
     showNewPassword.value = false;
-    await Promise.all([session.refresh(), loadSessions()]);
+    await Promise.all([session.refresh(), loadSessions(), accessTokenPanelRef.value?.reload()]);
     passwordSuccess.value =
       res.revokedSessions > 0
         ? `登录密码已更新，并已自动下线其余 ${res.revokedSessions} 台登录设备。`
@@ -728,7 +730,7 @@ onMounted(() => {
           <FieldRow
             :id="newPasswordId"
             :label="user.hasPassword ? '修改登录密码' : '设置新登录密码'"
-            help="密码长度需为 10–128 位，修改密码后将自动下线其他已登录设备。"
+            help="密码长度需为 10–128 位。修改密码会退出其他设备，并撤销所有令牌。"
             :error="passwordError || undefined"
           >
             <template #default="{ id, describedBy, invalid }">
@@ -850,6 +852,9 @@ onMounted(() => {
         </ul>
       </section>
 
+      <!-- 4.5 CLI & AI Scoped Access Tokens + Quick MCP Setup -->
+      <AccessTokenPanel id="tokens" ref="accessTokenPanelRef" />
+
       <!-- 5. Danger Zone: Account Deletion -->
       <section
         class="scs-card scs-account-section scs-account-section--danger"
@@ -923,6 +928,8 @@ onMounted(() => {
   flex-direction: column;
   gap: 20px;
   margin-block: 12px 36px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .scs-account-subnav {
@@ -1023,6 +1030,8 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 18px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .scs-account-section--danger {

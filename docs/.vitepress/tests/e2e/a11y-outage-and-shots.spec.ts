@@ -20,6 +20,7 @@ const F21_STUDENT_PAGES: readonly A11yTarget[] = [
   { url: '/account/return?status=link_required&returnTo=%2Faccount%2F', waitForSelector: 'h1' },
   { url: '/account/identities', waitForSelector: 'h1' },
   { url: '/account/qq', waitForSelector: 'h1' },
+  { url: '/account/device?code=KKKK-KKKK', waitForSelector: '.scs-device-card' },
   { url: '/account/contributions', waitForSelector: 'h1' },
   {
     url: '/account/contribution?id=3f1c2b7a-5d0e-4f86-9a51-2f7f6f0d1e01',
@@ -53,6 +54,7 @@ const DARK_MODE_SPOT_CHECK_PAGES: readonly A11yTarget[] = [
   { url: '/contribute/', waitForSelector: 'h1' },
   { url: '/contribute/material?course=computer-os', waitForSelector: '#title' },
   { url: '/account/', waitForSelector: 'h1' },
+  { url: '/account/device?code=NNNN-NNNN', waitForSelector: '.scs-device-card' },
   { url: '/leaderboard/', waitForSelector: '.scs-lb-table' },
   { url: '/start/faq', waitForSelector: 'h1' },
   { url: '/materials/computer-os', waitForSelector: 'h1' },

@@ -1,6 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import fg from 'fast-glob';
@@ -65,6 +67,13 @@ import {
 } from '@scswiki/shared/contracts/submission-endpoints';
 import { payloadSchemaByType } from '@scswiki/shared/contracts/submissions';
 import {
+  accessTokenSchema,
+  createTokenResponseSchema,
+  deviceInspectResponseSchema,
+  plaintextTokenSchema,
+  tokensResponseSchema,
+} from '@scswiki/shared/contracts/tokens';
+import {
   GIT_CONTRIBUTORS_LOG_FORMAT,
   loadStaticContributorsMap,
   parseGitContributorsLog,
@@ -75,11 +84,18 @@ import {
   shouldIncludePageSource,
 } from '../page-sources';
 import { isPrivatePageUrl, normalizeSitemapUrl, privatePages } from '../private-pages';
+import {
+  emitSkill,
+  resolveSkillSourcePath,
+  SKILL_PUBLIC_PATH,
+  skillAssetDevPlugin,
+} from '../skill-asset';
 import * as adminFixtures from '../theme/mock/fixtures/admin';
 import * as authFixtures from '../theme/mock/fixtures/auth';
 import * as leaderboardFixtures from '../theme/mock/fixtures/leaderboard';
 import * as profileFixtures from '../theme/mock/fixtures/profile';
 import * as submissionFixtures from '../theme/mock/fixtures/submissions';
+import * as tokenFixtures from '../theme/mock/fixtures/tokens';
 
 const thisDir = path.dirname(fileURLToPath(import.meta.url));
 const docsDir = path.resolve(thisDir, '../..');
@@ -134,6 +150,106 @@ describe('build hooks, privatePages parity, page-source hashes, zero-email contr
       expect(isPrivatePageUrl('/contribute/')).toBe(false);
       expect(isPrivatePageUrl('/leaderboard/')).toBe(false);
       expect(isPrivatePageUrl('/start/faq')).toBe(false);
+      expect(isPrivatePageUrl('/account/device')).toBe(true);
+    });
+  });
+
+  describe('SKILL.md build emission & dev middleware byte-identical parity (§4.3 & F4)', () => {
+    it('emits skills/scswiki-contribute/SKILL.md byte-identical to packages/cli and keeps zero .md in docs/public', async () => {
+      const publicMd = await fg('**/*.md', {
+        cwd: path.join(docsDir, 'public'),
+      });
+      expect(publicMd).toEqual([]);
+
+      const sourceBytes = await readFile(resolveSkillSourcePath(repoRoot));
+      expect(sourceBytes.byteLength).toBeGreaterThan(500);
+
+      const tempOutDir = await mkdtemp(path.join(os.tmpdir(), 'scswiki-skill-emit-'));
+      try {
+        const returnedBytes = await emitSkill(repoRoot, tempOutDir);
+        const diskBytes = await readFile(
+          path.join(tempOutDir, SKILL_PUBLIC_PATH.replace(/^\/+/, '')),
+        );
+        expect(Buffer.compare(returnedBytes, sourceBytes)).toBe(0);
+        expect(Buffer.compare(diskBytes, sourceBytes)).toBe(0);
+      } finally {
+        await rm(tempOutDir, { recursive: true, force: true });
+      }
+
+      // Also verify Vite dev-server middleware serves the exact same bytes on GET and empty body on HEAD
+      const plugin = skillAssetDevPlugin(repoRoot) as {
+        configureServer?: (server: {
+          config: { base: string };
+          middlewares: {
+            use: (
+              fn: (
+                req: IncomingMessage,
+                res: ServerResponse,
+                next: (err?: unknown) => void,
+              ) => Promise<void> | void,
+            ) => void;
+          };
+        }) => void;
+      };
+      let handler:
+        | ((
+            req: IncomingMessage,
+            res: ServerResponse,
+            next: (err?: unknown) => void,
+          ) => Promise<void> | void)
+        | null = null;
+      plugin.configureServer?.({
+        config: { base: '/sub/' },
+        middlewares: {
+          use(fn) {
+            handler = fn;
+          },
+        },
+      });
+      expect(handler).toBeTypeOf('function');
+
+      const invoke = async (method: string, url: string) => {
+        const headers: Record<string, string> = {};
+        let statusCode = 0;
+        let endedBody: unknown;
+        let nextCalled = false;
+        await handler!(
+          { method, url } as IncomingMessage,
+          {
+            set statusCode(code: number) {
+              statusCode = code;
+            },
+            get statusCode() {
+              return statusCode;
+            },
+            setHeader(k: string, v: string) {
+              headers[k.toLowerCase()] = v;
+            },
+            end(body?: unknown) {
+              endedBody = body;
+            },
+          } as unknown as ServerResponse,
+          () => {
+            nextCalled = true;
+          },
+        );
+        return { statusCode, headers, endedBody, nextCalled };
+      };
+
+      const getRes = await invoke('GET', `/sub${SKILL_PUBLIC_PATH}?v=1`);
+      expect(getRes.nextCalled).toBe(false);
+      expect(getRes.statusCode).toBe(200);
+      expect(getRes.headers['content-type']).toBe('text/markdown; charset=utf-8');
+      expect(Buffer.isBuffer(getRes.endedBody)).toBe(true);
+      expect(Buffer.compare(getRes.endedBody as Buffer, sourceBytes)).toBe(0);
+
+      const headRes = await invoke('HEAD', SKILL_PUBLIC_PATH);
+      expect(headRes.nextCalled).toBe(false);
+      expect(headRes.statusCode).toBe(200);
+      expect(headRes.endedBody).toBeUndefined();
+
+      const missRes = await invoke('GET', '/start/faq');
+      expect(missRes.nextCalled).toBe(true);
     });
   });
 
@@ -587,6 +703,41 @@ describe('build hooks, privatePages parity, page-source hashes, zero-email contr
         'mockPageContributorsResponse',
         pageContributorsResponseSchema,
         profileFixtures.mockPageContributorsResponse,
+      );
+
+      // 6. Device & Access Token fixtures (§4.6)
+      assertValidSchema(
+        'mockDeviceInspectValid',
+        deviceInspectResponseSchema,
+        tokenFixtures.mockDeviceInspectValid,
+      );
+      assertValidSchema(
+        'mockDeviceInspectCrossNetwork',
+        deviceInspectResponseSchema,
+        tokenFixtures.mockDeviceInspectCrossNetwork,
+      );
+      assertValidSchema(
+        'mockDeviceInspectReadOnly',
+        deviceInspectResponseSchema,
+        tokenFixtures.mockDeviceInspectReadOnly,
+      );
+      for (const [idx, tok] of tokenFixtures.mockAccessTokensList.entries()) {
+        assertValidSchema(`mockAccessTokensList[${idx}]`, accessTokenSchema, tok);
+      }
+      assertValidSchema(
+        'mockTokensResponse',
+        tokensResponseSchema,
+        tokenFixtures.mockTokensResponse,
+      );
+      assertValidSchema(
+        'mockSamplePlaintextToken',
+        plaintextTokenSchema,
+        tokenFixtures.mockSamplePlaintextToken,
+      );
+      assertValidSchema(
+        'mockCreateTokenResponse',
+        createTokenResponseSchema,
+        tokenFixtures.mockCreateTokenResponse,
       );
     });
   });

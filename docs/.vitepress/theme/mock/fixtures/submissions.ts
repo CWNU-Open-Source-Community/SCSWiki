@@ -202,6 +202,7 @@ export const mockSubmissionsDetailList: SubmissionDetail[] = [
     decidedAt: null,
     createdAt: '2026-10-18T05:15:00.000Z',
     updatedAt: '2026-10-18T05:30:00.000Z',
+    submittedVia: 'mcp',
   },
   {
     id: '3f1c2b7a-5d0e-4f86-9a51-2f7f6f0d1e03',
@@ -223,6 +224,7 @@ export const mockSubmissionsDetailList: SubmissionDetail[] = [
     decidedAt: null,
     createdAt: '2026-10-18T03:18:00.000Z',
     updatedAt: '2026-10-18T03:20:00.000Z',
+    submittedVia: 'cli',
   },
   {
     id: '3f1c2b7a-5d0e-4f86-9a51-2f7f6f0d1e04',
