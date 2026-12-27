@@ -25,11 +25,12 @@ sources: []
 
 ## 维护方式
 
-每门课程使用一页内容和一个附件目录：
+每门课程使用一页内容和一个附件目录；常规课程文件放在 `docs/public/materials/web-frontend/`，超大压缩包通过 `https://files.scswiki.com/public/materials/web-frontend/` 托管：
 
 ```text
 docs/materials/web-frontend.md
 docs/public/materials/web-frontend/
+https://files.scswiki.com/public/materials/web-frontend/
 ```
 
 资料清单统一维护在：
