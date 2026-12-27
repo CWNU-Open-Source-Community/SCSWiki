@@ -52,7 +52,7 @@ npx -y scswiki logout
 
 - **凭据路径**：所有平台默认保存在 `~/.config/scswiki/credentials.json`（可通过 `SCSWIKI_CONFIG_DIR` 覆盖目录）。
 - **权限校验**：凭据目录权限设为 `0700`，文件采用临时文件原子写入并设为 `0600`。在 macOS 与 Linux 上，读取时会校验文件归属当前用户且组与其他用户无任何权限（`mode & 0o077 === 0`）；若权限过宽（如 `0644`），命令拒绝读取并以退出码 `3` 提示执行 `chmod 600`。
-- **按 Origin 隔离**：凭据按 API `Origin`（如 `https://api.scswiki.com`）分项索引。切换 `--api-url` 时不会把原站点的令牌发往其他服务器；向对象存储签名地址流式上传附件或调用 `/auth/device/*` 时也绝不携带令牌。
+- **按 Origin 隔离**：凭据按 API `Origin`（如 `https://api.scswiki.com`）分项索引。切换 `--api-url` 时不会把已保存的令牌发往其他服务器。`SCSWIKI_TOKEN` 不绑定 Origin，会发往当前指定的 API 地址，请不要与不信任的 `--api-url` 同时使用；向对象存储签名地址流式上传附件或调用 `/auth/device/*` 时也绝不携带令牌。
 - **不读取工作区配置**：不从当前工作目录加载任何配置文件，防止克隆的仓库重定向 API 地址窃取令牌。
 
 | 环境变量             | 说明                                                                                                     |

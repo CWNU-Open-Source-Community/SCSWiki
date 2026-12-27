@@ -1,7 +1,13 @@
+const signedQuery =
+  /(?:^|[&;])(?:x-(?:amz|goog|oss|cos)-|[^=&]*(?:signature|credential|token|sig)[^=&]*=)/i;
+
+// Only signed addresses lose their query. A link such as /account/contribution?id=… needs it.
 export function redact(text: string): string {
   return text
     .replace(/scs_pat_[A-Za-z0-9_-]+/g, 'scs_pat_***')
-    .replace(/(https?:\/\/[^\s?"'<>\\]+)\?[^\s"'<>\\]*/gi, '$1');
+    .replace(/(https?:\/\/[^\s?"'<>\\]+)\?([^\s"'<>\\]*)/gi, (url, base, query) =>
+      signedQuery.test(query) ? base : url,
+    );
 }
 
 export function terminal(text: string, tty?: boolean) {

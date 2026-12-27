@@ -350,6 +350,45 @@ describe('scswiki CLI 全子命令、退出码、重试与输出清洗测试', (
       expect(out3.stderr).toContain('手动撤销令牌');
       const cred3 = JSON.parse(await readFile(join(configDir, 'credentials.json'), 'utf8'));
       expect(cred3.hosts[fake.apiUrl]).toBeUndefined();
+
+      // 4. A server error leaves the token valid, so the user has to hear about it
+      const t4 = fake.issueToken();
+      await runCli(['login', '--token-stdin'], { stdin: t4.token });
+      fake.enqueueFault({
+        method: 'POST',
+        path: ROUTES.authTokenRevoke,
+        effect: { kind: 'http', status: 500, code: 'internal_error' },
+      });
+      const out4 = await runCli(['logout']);
+      expect(out4.exit).toBe(1);
+      expect(out4.stderr).toContain('手动撤销令牌');
+
+      // 5. SCSWIKI_TOKEN beside another stored token: neither may stay valid unnoticed
+      const [stored, fromEnv] = [fake.issueToken(), fake.issueToken()];
+      await runCli(['login', '--token-stdin'], { stdin: stored.token });
+      expect((await runCli(['logout'], { token: fromEnv.token })).exit).toBe(0);
+      expect(fake.getToken(stored.token)?.revokedAt).not.toBeNull();
+      expect(fake.getToken(fromEnv.token)?.revokedAt).not.toBeNull();
+    });
+
+    it('损坏的 credentials.json 不阻止重新登录，权限过宽时在签发令牌前就拒绝', async () => {
+      const file = join(configDir, 'credentials.json');
+      await mkdir(configDir, { recursive: true, mode: 0o700 });
+      await writeFile(file, '', { mode: 0o600 });
+      expect((await runCli(['whoami'])).exit).toBe(3);
+      const issued = fake.issueToken();
+      const repaired = await runCli(['login', '--token-stdin'], { stdin: issued.token });
+      expect(repaired.exit, repaired.stderr).toBe(0);
+      expect((await runCli(['whoami'])).exit).toBe(0);
+
+      if (process.platform !== 'win32') {
+        await chmod(file, 0o644);
+        fake.requests.length = 0;
+        const refused = await runCli(['login', '--no-browser']);
+        expect(refused.exit).toBe(3);
+        expect(refused.stderr).toContain('chmod 600');
+        expect(fake.requests).toEqual([]);
+      }
     });
   });
 
@@ -646,6 +685,14 @@ describe('scswiki CLI 全子命令、退出码、重试与输出清洗测试', (
       });
       expect(ttyOk.exit, ttyOk.stderr).toBe(0);
       expect(ttyOk.stdout).toContain('已提交人工审核');
+      // Readline must not emit cursor sequences: the stderr filter would leave "[1G[0J" behind.
+      expect(ttyOk.stderr).not.toMatch(/\[\d*[GJK]/);
+      const closed = await runCli(['submit', 'faq_guide', '--file', faqFile], {
+        token,
+        tty: true,
+        stdin: '',
+      });
+      expect(closed.exit, closed.stderr).toBe(2);
 
       // 4. page_revision with --body-file + --yes, then base_outdated when page changes
       const mdPath = join(workDir, 'page.md');
@@ -801,6 +848,29 @@ describe('scswiki CLI 全子命令、退出码、重试与输出清洗测试', (
       expect(rejectedRes.exit).toBe(4);
       expect(rejectedRes.stderr).toContain('安全扫描未通过，检测到潜在风险内容');
       expect(fake.getAttachment(firstAttId)?.status).toBe('quarantined');
+
+      // §3.4: the full payload is stored before the scan, so a rejected file loses nothing else
+      fake.enqueueScanOutcome({ status: 'rejected', rejectCode: 'malware' });
+      const newRejected = await runJson(
+        ['submit', 'course_material', '--file', meta1, '--attach', p2Bad, '--yes'],
+        4,
+        { token },
+      );
+      const { code, details } = newRejected.json.error as {
+        code: string;
+        details: { submissionId: string; reviewUrl: string; rejectCode: string };
+      };
+      expect(code).toBe('malware');
+      expect(details.rejectCode).toBe('malware');
+      expect(details.reviewUrl).toBe(
+        'https://scswiki.com/account/contribution?id=' + details.submissionId,
+      );
+      const kept = fake.getSubmission(details.submissionId)!;
+      expect(kept.status).toBe('draft');
+      expect(kept.payload).toMatchObject({
+        ...baseJson,
+        files: [{ attachmentId: kept.attachments[0].id }],
+      });
 
       // Clean up the rejected attachment by replacing with good file; check order: POST /attachments & complete BEFORE DELETE firstAttId
       fake.requests.length = 0;

@@ -116,8 +116,29 @@ export async function accessToken(origin: string): Promise<string> {
   return token;
 }
 
+/** The stored token, which differs from accessToken() while SCSWIKI_TOKEN is set. */
+export async function storedToken(origin: string): Promise<string | undefined> {
+  return (await readHosts())[origin]?.token;
+}
+
+// A damaged file holds nothing worth keeping, and must not block the sign-in that replaces it.
+// A file with the wrong owner or mode is still refused.
+async function hostsToReplace() {
+  try {
+    return await readHosts();
+  } catch (error) {
+    if (error instanceof CliError && error.code === 'invalid_credentials') return {};
+    throw error;
+  }
+}
+
+/** Fails before a token is issued if saveCredential() could not store it. */
+export async function checkCredentialFile() {
+  await hostsToReplace();
+}
+
 export async function saveCredential(origin: string, value: Entry | null) {
-  const hosts = await readHosts();
+  const hosts = value ? await hostsToReplace() : await readHosts();
   if (value) hosts[origin] = entry.parse(value);
   else if (hosts[origin]) delete hosts[origin];
   else return;

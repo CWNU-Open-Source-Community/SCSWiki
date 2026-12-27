@@ -259,7 +259,7 @@ async function handleAuthorize(): Promise<void> {
         return;
       }
       if (err.code === 'token_limit') {
-        clearPendingDeviceCode();
+        // Not a decision: the code must still be there after revoking a token on /account/.
         limitMessage.value = err.message;
         viewState.value = 'limit';
         return;

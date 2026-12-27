@@ -15,7 +15,7 @@ import {
 } from '@scswiki/shared';
 import { z } from 'zod';
 import { type Api, CliError, redact } from '../core/api';
-import { contribute, uploadAttachment } from '../core/contribute';
+import { contribute, uploadAttachment, uploadHint } from '../core/contribute';
 import { readBody } from '../core/files';
 import { validate } from '../core/validate';
 import { formatFor, type ToolName } from './schemas';
@@ -247,10 +247,11 @@ export async function callTool(api: Api, allowDirs: string[], name: ToolName, ar
     const failed =
       ('ok' in value && !value.ok) ||
       ('state' in value && ['failed', 'rejected'].includes(value.state));
-    const hint =
-      'nextOffset' in value && value.nextOffset !== null
-        ? '继续用 nextOffset 作为 offset 读完正文，再撰写 page_revision。局部纠错可用 quick_fix。'
-        : undefined;
+    let hint: string | undefined;
+    if ('nextOffset' in value && value.nextOffset !== null)
+      hint =
+        '继续用 nextOffset 作为 offset 读完正文，再撰写 page_revision。局部纠错可用 quick_fix。';
+    else if ('rejectCode' in value) hint = uploadHint(value);
     return result(value, failed, hint);
   } catch (error) {
     return result({ error: toolError(error) }, true);

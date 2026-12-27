@@ -8,7 +8,7 @@ import {
   whoamiResponseSchema,
 } from '@scswiki/shared';
 import { Api, CliError } from '../core/api';
-import { safeUrl, saveCredential } from '../core/config';
+import { checkCredentialFile, safeUrl, saveCredential } from '../core/config';
 import type { Flags } from './index';
 import { identityText } from './whoami';
 
@@ -78,6 +78,7 @@ async function deviceToken(api: Api, flags: Flags) {
 export async function login(api: Api, flags: Flags) {
   if (flags['token-stdin'] && flags['read-only'])
     throw new CliError('usage', '已有令牌的权限无法用 --read-only 修改。', 2);
+  await checkCredentialFile();
   const token = flags['token-stdin'] ? await stdinToken() : await deviceToken(api, flags);
   const loginApi = new Api('cli', api.origin, api.signal, token);
   const data = await loginApi.request(ROUTES.meWhoami, whoamiResponseSchema);

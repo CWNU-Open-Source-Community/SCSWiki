@@ -119,9 +119,15 @@ async function loadTokens(): Promise<void> {
   loading.value = true;
   loadError.value = '';
   try {
-    const res = await listMyTokens({ limit: 50 });
+    // Revoked tokens stay listed for 30 days and can push an active one off the first page.
+    let res = await listMyTokens({ limit: 50 });
+    const items = [...res.items];
+    while (res.nextCursor) {
+      res = await listMyTokens({ limit: 50, cursor: res.nextCursor });
+      items.push(...res.items);
+    }
     featureUnavailable.value = false;
-    tokens.value = res.items;
+    tokens.value = items;
     activeCount.value = res.activeCount;
     activeLimit.value = res.activeLimit;
   } catch (err) {

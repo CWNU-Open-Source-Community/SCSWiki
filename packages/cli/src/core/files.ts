@@ -26,10 +26,12 @@ export type LocalFile = {
   text?: string;
 };
 
-function inside(root: string, file: string) {
+function segments(root: string, file: string) {
   const path = relative(root, file);
-  return path && !isAbsolute(path) && !path.split(sep).some((part) => part.startsWith('.'));
+  const parts = path.split(sep);
+  return path && !isAbsolute(path) && parts[0] !== '..' ? parts : null;
 }
+const hidden = (parts: string[] | null) => Boolean(parts?.some((part) => part.startsWith('.')));
 
 async function allowedPath(path: string, allowDirs: string[]) {
   const file = await realpath(path);
@@ -46,7 +48,13 @@ async function allowedPath(path: string, allowDirs: string[]) {
       (root === parse(root).root || root === (await realpath(home).catch(() => home)))
     )
       continue;
-    if (inside(root, file) && (inside(resolve(dir), resolve(path)) || inside(root, resolve(path))))
+    // The real path decides. The path as written may reach the root through a symlink, but
+    // must not pass through a hidden entry below it.
+    const real = segments(root, file);
+    if (
+      real &&
+      ![real, ...[resolve(dir), root].map((r) => segments(r, resolve(path)))].some(hidden)
+    )
       return file;
   }
   throw new CliError(
@@ -197,9 +205,17 @@ export async function readBody(
   }
 }
 
+// The signed URL is valid for 15 minutes. A connection that makes no progress is given up earlier.
+const uploadLimits = { totalMs: 15 * 60_000, idleMs: 120_000 };
+
 // The storage request never inherits API headers. In particular, fetch can switch a
 // Readable to chunked encoding, invalidating a signature over Content-Length.
-export async function putFile(api: Api, file: LocalFile, upload: SignedUpload) {
+export async function putFile(
+  api: Api,
+  file: LocalFile,
+  upload: SignedUpload,
+  limits = uploadLimits,
+) {
   const url = new URL(upload.url);
   const localHttp = url.protocol === 'http:' && isLoopback(url) && isLoopback(new URL(api.origin));
   if (url.username || url.password || (!localHttp && url.protocol !== 'https:')) {
@@ -213,11 +229,13 @@ export async function putFile(api: Api, file: LocalFile, upload: SignedUpload) {
     if (key.toLowerCase() !== 'content-length') headers[key] = value;
   }
   headers['Content-Length'] = String(file.info.sizeBytes);
-  const { signal } = api;
-  signal.throwIfAborted();
+  api.signal.throwIfAborted();
   await checkUnchanged(file);
+  const deadline = AbortSignal.timeout(limits.totalMs);
+  const signal = AbortSignal.any([api.signal, deadline]);
   try {
     const request = (localHttp ? http : https)(url, { method: 'PUT', headers, signal });
+    request.setTimeout(limits.idleMs, () => request.destroy(new Error('Upload stalled')));
     const response = once(request, 'response').then(([res]) => {
       res.resume();
       return res.statusCode as number;
@@ -230,8 +248,10 @@ export async function putFile(api: Api, file: LocalFile, upload: SignedUpload) {
     if (status < 200 || status >= 300)
       throw new CliError('storage_unavailable', `文件上传失败（HTTP ${status}）。`, 1);
   } catch (error) {
-    signal.throwIfAborted();
+    api.signal.throwIfAborted();
     if (error instanceof CliError) throw error;
+    if (deadline.aborted)
+      throw new CliError('upload_expired', '上传未能在 15 分钟的有效期内完成。', 5);
     throw new CliError('network_error', '无法上传文件，请检查网络。', 6);
   } finally {
     await checkUnchanged(file);

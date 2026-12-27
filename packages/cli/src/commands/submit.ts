@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { createInterface } from 'node:readline/promises';
 import type { SubmissionDetail } from '@scswiki/shared';
 import type { Api } from '../core/api';
@@ -7,10 +8,14 @@ import type { Flags } from './index';
 
 export async function confirm(question: string) {
   if (!process.stdin.isTTY || !process.stderr.isTTY) return false;
-  const input = createInterface({ input: process.stdin, output: process.stderr });
-  input.once('SIGINT', () => process.exit(130));
+  // Leave line editing to the terminal driver. Readline's own cursor sequences go through the
+  // control character filter on stderr, which would print their remains.
+  const input = createInterface({ input: process.stdin, output: process.stderr, terminal: false });
   try {
-    const answer = await input.question(question + ' [y/N] ');
+    const answer = await Promise.race([
+      input.question(question + ' [y/N] '),
+      once(input, 'close').then(() => ''),
+    ]);
     return /^(y|yes|是)$/i.test(answer.trim());
   } finally {
     input.close();

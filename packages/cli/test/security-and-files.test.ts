@@ -12,7 +12,8 @@ import {
   utimes,
   writeFile,
 } from 'node:fs/promises';
-import { request as httpRequest } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -262,6 +263,8 @@ describe('凭据权限、按 Origin 隔离令牌、脱敏与本地文件安全�
       const signed =
         'https://files.scswiki.com/scs-quarantine/obj-99?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=deadbeef1234';
       const scrubbed = redact(`令牌=${pat} 上传地址="${signed}"`);
+      const review = 'https://scswiki.com/account/contribution?id=3f0c';
+      expect(redact(review)).toBe(review); // without the id the page cannot show the draft
       expect(scrubbed).toBe(
         '令牌=scs_pat_*** 上传地址="https://files.scswiki.com/scs-quarantine/obj-99"',
       );
@@ -529,6 +532,35 @@ describe('凭据权限、按 Origin 隔离令牌、脱敏与本地文件安全�
       });
     });
 
+    it('停滞的上传不会无限等待：无进展时报网络错误，超过签名有效期时报 upload_expired', async () => {
+      const server = createServer(() => {}); // accepts the connection and never answers
+      server.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      const { port } = server.address() as AddressInfo;
+      const api = new Api('cli', fakeA.apiUrl, new AbortController().signal, 'unused');
+      const path = join(workDir, 'stalled.pdf');
+      await writeFile(path, samplePdf('stalled'));
+      const file = await openFile(path, api.signal);
+      const upload = {
+        method: 'PUT' as const,
+        url: `http://127.0.0.1:${port}/scs-quarantine/1`,
+        headers: { 'content-type': 'application/pdf' },
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      };
+      try {
+        await expect(
+          putFile(api, file, upload, { totalMs: 10_000, idleMs: 100 }),
+        ).rejects.toMatchObject({ code: 'network_error', exit: 6 });
+        await expect(
+          putFile(api, file, upload, { totalMs: 100, idleMs: 10_000 }),
+        ).rejects.toMatchObject({ code: 'upload_expired', exit: 5 });
+      } finally {
+        await file.handle.close();
+        server.closeAllConnections();
+        server.close();
+      }
+    });
+
     it('上传期间文件大小或修改时间变化立即拦截（file_changed），且拒绝不安全的上传 URL 或请求头', async () => {
       const token = fakeA.issueToken().token;
       const api = new Api('cli', fakeA.apiUrl, new AbortController().signal, token);
@@ -657,6 +689,10 @@ describe('凭据权限、按 Origin 隔离令牌、脱敏与本地文件安全�
       const signal = new AbortController().signal;
 
       // Allowed file succeeds
+      // The working directory may be written through a symlink outside the root
+      const alias = join(workDir, 'alias');
+      await symlink(allowedDir, alias);
+      await (await openFile(join(alias, 'valid.pdf'), signal, [allowedDir])).handle.close();
       const okFile = await openFile(insidePdf, signal, [allowedDir]);
       await okFile.handle.close();
 

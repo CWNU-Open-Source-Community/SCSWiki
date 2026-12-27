@@ -1148,6 +1148,70 @@ describe('scswiki MCP 双协议期、帧边界、stdout 纯净度与 9 工具全
       expect(delBigIdx).toBeGreaterThanOrEqual(0);
       expect(postRepIdx).toBeGreaterThan(delBigIdx);
 
+      // §3.4 rule 2: the old file had to go first, so a failed upload has to say that it is gone
+      const hintOf = (reply: { content: { text: string }[] }) => reply.content[1]?.text ?? '';
+      fake.enqueueUploadBehavior({ kind: 'storage_error', status: 503 });
+      const lost = await callMcpTool(mcp, seq++, 'scswiki_upload_attachment', {
+        submissionId: capSub.id,
+        filePath: repZip,
+        replaceAttachmentId: bigExisting[3].id,
+      });
+      expect(lost.structuredContent.state).toBe('failed');
+      expect(fake.getAttachment(bigExisting[3].id)?.status).toBe('deleted');
+      expect(hintOf(lost)).toContain('旧文件 big-4.zip 已在上传前删除');
+      expect(hintOf(lost)).toContain('HTTP 503');
+
+      await mcp.closeAndExpectZero();
+    });
+
+    it('扫描状态查询失败后，用同一 attachmentId 再次调用可恢复，先删后传被拒绝时说明旧文件已删除', async () => {
+      const mcp = startMcp({ token: fake.issueToken().token });
+      const sub = fake.seedSubmission({
+        payload: { type: 'course_material', courseKey: 'computer-os' },
+      });
+      const filePath = join(workDir, 'resume.pdf');
+      await writeFile(filePath, samplePdf('resume'));
+      fake.enqueueScanOutcome({ status: 'quarantined', polls: 1 });
+      fake.enqueueFault({
+        method: 'GET',
+        path: /\/attachments\/[^/]+$/,
+        effect: { kind: 'http', status: 500, code: 'internal_error' },
+      });
+      const first = await callMcpTool(mcp, 1, 'scswiki_upload_attachment', {
+        submissionId: sub.id,
+        filePath,
+      });
+      expect(first.structuredContent.state).toBe('failed');
+      expect(first.content[1].text).toContain('同一 attachmentId');
+      const { attachmentId } = first.structuredContent;
+      const again = await callMcpTool(mcp, 2, 'scswiki_upload_attachment', { attachmentId });
+      expect(again.structuredContent).toMatchObject({ attachmentId, state: 'ready' });
+
+      const old = Array.from({ length: 4 }, (_, i) =>
+        fake.seedAttachment({
+          submissionId: sub.id,
+          fileName: `old-${i}.pdf`,
+          sizeBytes: 100,
+          status: 'quarantined',
+        }),
+      );
+      fake.enqueueFault({
+        method: 'POST',
+        path: ROUTES.attachments,
+        effect: { kind: 'http', status: 409, code: 'duplicate_file' },
+      });
+      const refused = await callMcpTool(mcp, 3, 'scswiki_upload_attachment', {
+        submissionId: sub.id,
+        filePath,
+        replaceAttachmentId: old[0].id,
+      });
+      expect(fake.getAttachment(old[0].id)?.status).toBe('deleted');
+      expect(refused.structuredContent).toMatchObject({
+        error: {
+          code: 'duplicate_file',
+          message: expect.stringContaining('旧文件 old-0.pdf 已在上传前删除'),
+        },
+      });
       await mcp.closeAndExpectZero();
     });
   });

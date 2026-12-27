@@ -29,9 +29,12 @@ import {
 } from '../theme/app/composables/useSession';
 import AccessTokenPanel from '../theme/app/ui/AccessTokenPanel.vue';
 import McpSetupPanel from '../theme/app/ui/McpSetupPanel.vue';
+import DeviceAuthView from '../theme/app/views/DeviceAuthView.vue';
 import { mockStudentSession, mockStudentUser } from '../theme/mock/fixtures/auth';
 import {
+  MOCK_DEVICE_CODE_VALID,
   mockCreateTokenResponse,
+  mockDeviceInspectValid,
   mockSamplePlaintextToken,
   mockTokensResponse,
 } from '../theme/mock/fixtures/tokens';
@@ -151,6 +154,48 @@ describe('device code sessionStorage security, channelBadge, McpSetupPanel & Acc
 
     expect(wrapper.text()).toContain('该功能正在上线，请稍后再来。');
     expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('lists every page of tokens, so an old active token can still be revoked', async () => {
+    setAuthenticatedSession({ csrfToken: mockStudentSession.csrfToken, user: mockStudentUser });
+    const [active] = mockTokensResponse.items.filter((item) => item.status === 'active');
+    const fetchMock = vi.fn<typeof fetch>(async (input) =>
+      new URL(String(input)).searchParams.get('cursor') === 'next'
+        ? jsonResponse({ ...mockTokensResponse, items: [{ ...active, name: '第二页令牌' }] })
+        : jsonResponse({ ...mockTokensResponse, items: [], nextCursor: 'next' }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const wrapper = mount(AccessTokenPanel);
+    await flushPromises();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(wrapper.find('[aria-label="撤销 第二页令牌"]').exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it('keeps the device code after token_limit, which is not a decision', async () => {
+    setAuthenticatedSession({ csrfToken: mockStudentSession.csrfToken, user: mockStudentUser });
+    savePendingDeviceCode(MOCK_DEVICE_CODE_VALID);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input) =>
+        String(input).endsWith('/inspect')
+          ? jsonResponse(mockDeviceInspectValid)
+          : jsonResponse({ error: { code: 'token_limit', message: '令牌已达上限。' } }, 409),
+      ),
+    );
+
+    const wrapper = mount(DeviceAuthView);
+    await flushPromises();
+    await wrapper.get('.scs-device-code-confirm input').setValue(true);
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '允许')!
+      .trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[aria-labelledby="scs-device-limit-heading"]').exists()).toBe(true);
+    expect(readPendingDeviceCode()).toBe(MOCK_DEVICE_CODE_VALID);
     wrapper.unmount();
   });
 

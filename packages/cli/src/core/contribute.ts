@@ -81,6 +81,12 @@ type UploadJob = {
   attachment: Attachment;
   state: AttachmentState;
   done: boolean;
+  /** The file has arrived. From here on only the server's scan decides the state. */
+  uploaded: boolean;
+  /** Name of the old file, if a limit forced its deletion before this upload. */
+  deletedFirst?: string;
+  deleteAfterReadyId?: string;
+  error?: string;
   activeIds: Set<string>;
   settled: Promise<void>;
   snapshot: () => UploadAttachmentResult;
@@ -347,13 +353,15 @@ function startBackgroundJob(
   submissionId: string,
   file: LocalFile,
   initial: PresignedAttachment,
-  deleteAfterReadyId?: string,
+  replaced: Pick<UploadJob, 'deletedFirst' | 'deleteAfterReadyId'>,
 ): UploadJob {
   const activeIds = new Set<string>([initial.attachment.id]);
   const job: UploadJob = {
     attachment: initial.attachment,
     state: statusToState(initial.attachment.status),
     done: false,
+    uploaded: false,
+    ...replaced,
     activeIds,
     settled: Promise.resolve(),
     snapshot() {
@@ -364,49 +372,84 @@ function startBackgroundJob(
 
   job.settled = (async () => {
     try {
-      let uploaded: Attachment;
-      try {
-        uploaded = await uploadWithRetry(api, submissionId, file, initial, (next, previousId) => {
+      job.attachment = await uploadWithRetry(
+        api,
+        submissionId,
+        file,
+        initial,
+        (next, previousId) => {
           activeIds.delete(previousId);
           activeIds.add(next.id);
           job.attachment = next;
           job.state = statusToState(next.status);
           rememberJob(next.id, job);
-        });
-      } finally {
-        await file.handle.close().catch(() => {});
-      }
-      job.attachment = uploaded;
-      job.state = statusToState(uploaded.status);
-
-      const { attachment, timedOut } = await pollAttachmentWindow(
-        api,
-        uploaded,
-        SCAN_TIMEOUT_MS,
-        (updated) => {
-          job.attachment = updated;
-          job.state = statusToState(updated.status);
         },
       );
-      job.attachment = attachment;
-      if (timedOut) {
-        job.state = 'failed';
-        return;
-      }
-      const finalState = statusToState(attachment.status);
-      if (finalState === 'ready' && deleteAfterReadyId) {
-        await deleteAttachmentSafe(api, deleteAfterReadyId);
-      }
-      job.state = finalState;
-    } catch {
-      job.state = job.attachment.status === 'rejected' ? 'rejected' : 'failed';
-    } finally {
+      job.uploaded = true;
+    } catch (error) {
+      job.state = 'failed';
+      job.error = error instanceof CliError ? error.message : undefined;
       job.done = true;
       activeIds.clear();
+      return;
+    } finally {
+      await file.handle.close().catch(() => {});
     }
+    await watchScan(api, job);
   })();
 
   return job;
+}
+
+// Runs again when the agent asks after a failed status request or a scan that took too long:
+// neither says anything about the file itself.
+async function watchScan(api: Api, job: UploadJob): Promise<void> {
+  job.done = false;
+  job.error = undefined;
+  job.state = statusToState(job.attachment.status);
+  try {
+    const { attachment } = await pollAttachmentWindow(
+      api,
+      job.attachment,
+      SCAN_TIMEOUT_MS,
+      (updated) => {
+        job.attachment = updated;
+      },
+    );
+    if (attachment.status === 'quarantined' && job.deleteAfterReadyId) {
+      // Reconciliation before submitting removes the old file if this request fails.
+      await deleteAttachmentSafe(api, job.deleteAfterReadyId).catch(() => {});
+      job.deleteAfterReadyId = undefined;
+    }
+    job.state = statusToState(attachment.status);
+  } catch (error) {
+    job.state = 'failed';
+    job.error = error instanceof CliError ? error.message : undefined;
+  } finally {
+    job.done = true;
+    job.activeIds.clear();
+  }
+}
+
+/** What the fixed result fields of scswiki_upload_attachment cannot say. */
+export function uploadHint({ attachmentId, state }: UploadAttachmentResult): string | undefined {
+  const job = jobs.get(attachmentId);
+  if (!job || state === 'ready') return;
+  const hints: string[] = [];
+  if (state === 'failed') {
+    hints.push(
+      (job.error ?? '文件未能就绪。') +
+        (job.uploaded && !['expired', 'deleted'].includes(job.attachment.status)
+          ? '文件已上传，请用同一 attachmentId 再次查询。'
+          : '请用 submissionId 和 filePath 重新上传。'),
+    );
+  }
+  if (job.deletedFirst) hints.push(deletedFirstMessage(job.deletedFirst));
+  return hints.join('') || undefined;
+}
+
+function deletedFirstMessage(name: string) {
+  return `因文件数量或容量上限，旧文件 ${name} 已在上传前删除。若新文件上传失败，旧文件不会恢复。`;
 }
 
 export async function uploadAttachment(
@@ -417,6 +460,8 @@ export async function uploadAttachment(
   if (input.attachmentId) {
     const existing = jobs.get(input.attachmentId);
     if (existing) {
+      if (existing.done && existing.uploaded && ['scanning', 'failed'].includes(existing.state))
+        existing.settled = watchScan(api, existing);
       await waitForJob(existing, UPLOAD_WINDOW_MS, api.signal);
       return existing.snapshot();
     }
@@ -478,6 +523,7 @@ export async function uploadAttachment(
     }
 
     let deleteAfterReadyId: string | undefined;
+    let deletedFirst: string | undefined;
     if (replaceId) {
       const bothCount = remaining.length + 1;
       const bothBytes =
@@ -487,14 +533,23 @@ export async function uploadAttachment(
         bothBytes > uploadPolicy.maxBytesPerSubmission;
       if (exceedsLimit) {
         await deleteAttachmentSafe(api, replaceId);
+        deletedFirst = remaining.find((item) => item.id === replaceId)?.fileName;
       } else {
         deleteAfterReadyId = replaceId;
       }
     }
 
-    const initial = await createPresigned(api, sub.id, file);
+    const initial = await createPresigned(api, sub.id, file).catch((error) => {
+      if (!deletedFirst || !(error instanceof CliError)) throw error;
+      const { code, message, exit, details, requestId } = error;
+      const text = message + deletedFirstMessage(deletedFirst);
+      throw new CliError(code, text, exit, details, requestId);
+    });
     handedOff = true;
-    const job = startBackgroundJob(api, sub.id, file, initial, deleteAfterReadyId);
+    const job = startBackgroundJob(api, sub.id, file, initial, {
+      deletedFirst,
+      deleteAfterReadyId,
+    });
     await waitForJob(job, UPLOAD_WINDOW_MS, api.signal);
     return job.snapshot();
   } finally {
@@ -570,6 +625,8 @@ export async function contribute(api: Api, options: ContributeOptions): Promise<
   const removedAttachments: string[] = [];
   let warnings: Warning[] = [];
   const openedFiles = new Map<number, LocalFile>();
+  // Set while uploads or scans can fail and leave a stored draft behind.
+  let unfinished: SubmissionDetail | undefined;
 
   try {
     let normalizedPayload: Record<string, unknown> | undefined;
@@ -661,16 +718,16 @@ export async function contribute(api: Api, options: ContributeOptions): Promise<
             payload: { type: 'course_material', courseKey: parsed.courseKey },
           },
         });
+        unfinished = draft;
 
-        const uploadedByIndex = new Map<number, Attachment>();
+        const uploads: Attachment[] = [];
         for (const [index, file] of [...openedFiles.entries()]) {
-          uploadedByIndex.set(index, await uploadCliFile(api, draft.id, openedFiles, index, file));
-        }
-        for (const [index, uploaded] of uploadedByIndex) {
-          const ready = await pollAttachmentForCli(api, uploaded);
-          parsed.files[index].attachmentId = ready.id;
+          const uploaded = await uploadCliFile(api, draft.id, openedFiles, index, file);
+          parsed.files[index].attachmentId = uploaded.id;
+          uploads.push(uploaded);
         }
 
+        // Store the whole draft before the scan, which can take minutes or reject a file.
         draft = await api.request(ROUTES.submission(draft.id), submissionResponseSchema, {
           method: 'PATCH',
           body: {
@@ -679,6 +736,8 @@ export async function contribute(api: Api, options: ContributeOptions): Promise<
             payload: parsed,
           },
         });
+        unfinished = draft;
+        for (const uploaded of uploads) await pollAttachmentForCli(api, uploaded);
       } else {
         draft = await api.request(
           ROUTES.submission(options.submissionId),
@@ -761,16 +820,19 @@ export async function contribute(api: Api, options: ContributeOptions): Promise<
           }
         }
 
-        for (const orphan of orphans) {
-          await deleteAttachmentSafe(api, orphan.id);
-        }
-        if (deleteFirst || openedFiles.size === 0) {
+        const removeOld = async () => {
           for (const old of toRemove) {
             await deleteAttachmentSafe(api, old.id);
             removedAttachments.push(old.fileName);
           }
+        };
+        unfinished = draft;
+        for (const orphan of orphans) {
+          await deleteAttachmentSafe(api, orphan.id);
         }
+        if (deleteFirst) await removeOld();
 
+        const pending = keptAttachments.filter((item) => item.status !== 'quarantined');
         if (openedFiles.size > 0) {
           if (draft.payload.courseKey !== parsed.courseKey) {
             draft = await api.request(ROUTES.submission(draft.id), submissionResponseSchema, {
@@ -786,28 +848,10 @@ export async function contribute(api: Api, options: ContributeOptions): Promise<
             });
           }
 
-          const uploadedByIndex = new Map<number, Attachment>();
           for (const [index, file] of [...openedFiles.entries()]) {
-            uploadedByIndex.set(
-              index,
-              await uploadCliFile(api, draft.id, openedFiles, index, file),
-            );
-          }
-          for (const [index, uploaded] of uploadedByIndex) {
-            const ready = await pollAttachmentForCli(api, uploaded);
-            parsed.files[index].attachmentId = ready.id;
-          }
-          if (!deleteFirst && toRemove.length > 0) {
-            for (const old of toRemove) {
-              await deleteAttachmentSafe(api, old.id);
-              removedAttachments.push(old.fileName);
-            }
-          }
-        }
-
-        for (const kept of keptAttachments) {
-          if (kept.status !== 'quarantined') {
-            await pollAttachmentForCli(api, kept);
+            const uploaded = await uploadCliFile(api, draft.id, openedFiles, index, file);
+            parsed.files[index].attachmentId = uploaded.id;
+            pending.push(uploaded);
           }
         }
 
@@ -819,7 +863,11 @@ export async function contribute(api: Api, options: ContributeOptions): Promise<
             payload: parsed,
           },
         });
+        unfinished = draft;
+        for (const attachment of pending) await pollAttachmentForCli(api, attachment);
+        if (!deleteFirst) await removeOld();
       }
+      unfinished = undefined;
     } else if (!options.submissionId) {
       if (!normalizedPayload) {
         throw new CliError('usage', '请提供稿件内容。', 2);
@@ -999,6 +1047,17 @@ export async function contribute(api: Api, options: ContributeOptions): Promise<
       warnings,
       removedAttachments,
     };
+  } catch (error) {
+    if (!unfinished || !(error instanceof CliError)) throw error;
+    const { id: submissionId, lockVersion } = unfinished;
+    const url = reviewUrl(submissionId);
+    throw new CliError(
+      error.code,
+      `${error.message}草稿已保留（${submissionId}）：${url}`,
+      error.exit,
+      { ...(error.details as object | undefined), submissionId, lockVersion, reviewUrl: url },
+      error.requestId,
+    );
   } finally {
     await closeOpenedFiles(openedFiles);
   }
