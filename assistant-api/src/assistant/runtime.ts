@@ -45,10 +45,17 @@ class PayloadTooLargeError extends Error {
   }
 }
 
+export type BotTimeoutOptions = {
+  embedTimeoutMs?: number;
+  generationBudgetMs?: number;
+  totalBudgetMs?: number;
+};
+
 export type AssistantApiServerOptions = {
   allowedOrigins?: Iterable<string>;
   trustedProxies?: readonly string[];
   overlay?: KnowledgeOverlay;
+  botTimeouts?: BotTimeoutOptions;
   chatApiKey?: string;
   chatEndpoint?: string;
   chatModel?: string;
@@ -174,18 +181,24 @@ export async function createAssistantRuntime(options: AssistantApiServerOptions 
       streamOptions?: ChatStreamCallOptions,
     ) => chatClient.completeStream(messages, onDelta, streamOptions));
 
+  const botTimeouts = {
+    embedTimeoutMs: options.botTimeouts?.embedTimeoutMs ?? 2_500,
+    generationBudgetMs: options.botTimeouts?.generationBudgetMs ?? 15_000,
+    totalBudgetMs: options.botTimeouts?.totalBudgetMs ?? 16_000,
+  };
   const botChat = createChatCompletionClient({
     apiKey: chatApiKey,
     endpoint: chatEndpoint,
     model: chatModel,
-    maxTokens: 220,
-    streamIdleTimeoutMs: 2200,
-    requestTimeoutMs: 2500,
+    maxTokens: 360,
+    streamIdleTimeoutMs: 14_000,
+    requestTimeoutMs: 16_000,
   });
   async function botComplete(
     messages: ModelMessage[],
     signal: AbortSignal,
     onDelta: (delta: string) => void,
+    maxTokens = 360,
   ) {
     if (options.complete && !options.completeStream) return options.complete(messages);
     let result = '';
@@ -195,7 +208,7 @@ export async function createAssistantRuntime(options: AssistantApiServerOptions 
         result += delta;
         onDelta(delta);
       },
-      { signal },
+      { maxTokens, signal },
     );
     return result;
   }
@@ -207,10 +220,13 @@ export async function createAssistantRuntime(options: AssistantApiServerOptions 
       model: embeddingModel,
       batchSize: 1,
       dimensions: embeddingDimensions,
-      timeoutMs: 700,
+      timeoutMs: botTimeouts.embedTimeoutMs,
       maxRetries: 0,
       fetchImpl: (url, init) =>
-        fetch(url, { ...init, signal: AbortSignal.any([signal, AbortSignal.timeout(700)]) }),
+        fetch(url, {
+          ...init,
+          signal: AbortSignal.any([signal, AbortSignal.timeout(botTimeouts.embedTimeoutMs)]),
+        }),
     });
     return client.embed(input);
   }
@@ -730,6 +746,7 @@ export async function createAssistantRuntime(options: AssistantApiServerOptions 
     complete: createCompletion,
     botEmbed,
     botComplete,
+    botTimeouts,
     indexInfo: (): AssistantIndexInfo | null => indexInfo,
     baseCount: () => runtimeChunks.length,
     consumeDailyCap: (time = now()) => consumeDailyCap(time),

@@ -14,6 +14,7 @@ export type ChatClientOptions = {
 };
 
 export type ChatStreamCallOptions = {
+  maxTokens?: number;
   signal?: AbortSignal;
   streamIdleTimeoutMs?: number;
 };
@@ -119,7 +120,7 @@ export function createChatCompletionClient(options: ChatClientOptions) {
     try {
       response = await fetchImpl(options.endpoint, {
         body: JSON.stringify({
-          max_tokens: options.maxTokens,
+          max_tokens: callOptions.maxTokens ?? options.maxTokens,
           messages,
           model: options.model,
           stream: true,

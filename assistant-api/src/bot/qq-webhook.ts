@@ -81,6 +81,7 @@ async function processEvent(
       }
       content = toQqSafeText(error.message);
     }
+    if (group) content = '\n' + content.trimStart();
     stage = 'delivery_failed';
     const code = await sendQq(
       client.qq_app_id!,

@@ -13,8 +13,17 @@ import { limit } from '../http/guards';
 import { sha256, hmac } from '../lib/hmac';
 import { catalog } from '../content/catalog';
 import { leaderboard } from '../modules/profiles/service';
-import { ask } from './ask';
-import { format, helpText, location, linkLine, serialize, type Result, type Reply } from './format';
+import { ask, BOT_ASK_BUDGET_MS } from './ask';
+import {
+  cleanQqPlainText,
+  format,
+  helpText,
+  location,
+  linkLine,
+  serialize,
+  type Result,
+  type Reply,
+} from './format';
 import { changeBinding, profile, notices } from './bindings';
 import type { Client } from './auth';
 
@@ -152,44 +161,61 @@ function structured(ctx: Context, c: Call, input: Input): Result {
   switch (input.command) {
     case 'events': {
       const found = db.events(q),
-        items = found.slice(0, n);
+        items = found.slice(0, n),
+        cleanQuery = cleanQqPlainText(q);
       return {
         items,
         total: found.length,
-        text: [
-          `🏆 活动 · 找到 ${found.length} 项`,
-          ...items.map(
-            (r, i) => `${i + 1}. ${r.title}｜${r.schedule}${r.needsReview ? '｜待核验' : ''}`,
-          ),
-        ].join('\n'),
+        text: items.length
+          ? [
+              `🏆 竞赛与活动${cleanQuery ? ` · ${cleanQuery}` : ''}（共 ${found.length} 项）`,
+              ...items.map(
+                (r, i) =>
+                  `${i + 1}. ${cleanQqPlainText(r.title)}\n• 安排：${cleanQqPlainText(r.schedule)}${r.needsReview ? '（待核验）' : ''}`,
+              ),
+            ].join('\n')
+          : `🏆 竞赛与活动\n暂未找到与「${cleanQuery}」相关的竞赛或活动，可发送 /events 查看全部常设赛事。`,
         link: linkLine(items[0], c.safe),
       };
     }
     case 'materials': {
       const found = db.materials(q),
-        items = found.slice(0, n);
+        items = found.slice(0, n),
+        cleanQuery = cleanQqPlainText(q);
       return {
         items,
         total: found.length,
-        text: [
-          `📚 ${items[0]?.course ?? '资料'} · 找到 ${found.length} 份资料`,
-          ...items.map(
-            (r, i) =>
-              `${i + 1}. ${r.title}（${[r.format, r.sizeLabel].filter(Boolean).join('，')}）`,
-          ),
-        ].join('\n'),
+        text: items.length
+          ? [
+              `📚 课程资料 · ${cleanQqPlainText(items[0]!.course)}（共 ${found.length} 份）`,
+              ...items.map(
+                (r, i) =>
+                  `${i + 1}. ${cleanQqPlainText(r.title)}（${[r.format, r.sizeLabel].filter(Boolean).join(' · ')}）`,
+              ),
+            ].join('\n')
+          : `📚 课程资料检索\n暂未找到与「${cleanQuery}」匹配的课程资料，换个课程名称或搜索码（如 #M-OS）再试吧。`,
         link: linkLine(items[0], c.safe),
       };
     }
     default: {
       const found = db.pages(q),
-        items = found.slice(0, n);
+        items = found.slice(0, n),
+        cleanQuery = cleanQqPlainText(q);
       return {
         items,
         total: found.length,
         text: items.length
-          ? [`🔎 ${q}`, ...items.map((r, i) => `${i + 1}. ${r.title}：${r.summary}`)].join('\n')
-          : '没有找到相关页面，换个关键词试试？',
+          ? [
+              `🧭 校园指南检索 · ${cleanQuery}（共 ${found.length} 篇）`,
+              ...items.map((r, i) => {
+                const title = cleanQqPlainText(r.title);
+                const summary = cleanQqPlainText(r.summary);
+                return summary && summary !== title
+                  ? `${i + 1}. ${title}\n• 摘要：${summary}`
+                  : `${i + 1}. ${title}`;
+              }),
+            ].join('\n')
+          : `🧭 校园指南检索\n暂未找到与「${cleanQuery}」匹配的指南页面，换个关键词或发送 /ask ${cleanQuery} 试试吧。`,
         link: linkLine(items[0], c.safe),
       };
     }
@@ -224,8 +250,10 @@ async function execute(
       return {
         items,
         text: [
-          '🏅 ' + title,
-          ...items.map((i) => `${i.rank}. ${i.displayName} ${i.points} 分`),
+          `🏅 共建贡献榜 · ${title}`,
+          ...(items.length
+            ? items.map((i) => `${i.rank}. ${i.displayName} · ${i.points} 分`)
+            : ['• 当前榜单暂无积分记录，欢迎到站内提交贡献赢取积分！']),
         ].join('\n'),
         link: linkLine(location('/leaderboard/', '贡献榜', ctx.env.siteOrigin), c.safe),
       };
@@ -333,7 +361,8 @@ export async function dispatch(
         result = { text: error.message };
       }
       let alerts: string[] = [];
-      if (!offline && (command !== 'ask' || Date.now() - start < 3350)) {
+      const askBudgetMs = ctx.assistant.botTimeouts?.totalBudgetMs ?? BOT_ASK_BUDGET_MS;
+      if (!offline && (command !== 'ask' || Date.now() - start < askBudgetMs + 500)) {
         try {
           alerts = await notices(tx, c);
         } catch (error) {

@@ -441,7 +441,7 @@ describe('G8 failure & resilience: unconfigured/unreachable PG+Redis+S3 boot, ca
     }
   });
 
-  it('bounds hung embedding & hung LLM stream (empty hang and >40-char partial sentence) on POST /bot/ask under <3500ms with degraded:true, <=180 code points & assertQqSafe', async () => {
+  it('bounds hung embedding & hung LLM stream (empty hang and >40-char partial sentence) on POST /bot/ask with degraded:true, <=600 code points & assertQqSafe', async () => {
     let embedMode: 'fast' | 'hang' = 'fast';
     let streamMode: 'empty_hang' | 'partial_sentence_hang' = 'empty_hang';
 
@@ -460,6 +460,11 @@ describe('G8 failure & resilience: unconfigured/unreachable PG+Redis+S3 boot, ca
         indexPath,
         embeddingModel: 'test-embed',
         embeddingDimensions: 4,
+        botTimeouts: {
+          totalBudgetMs: 260,
+          generationBudgetMs: 180,
+          embedTimeoutMs: 90,
+        },
         embed: () => {
           if (embedMode === 'hang') {
             return new Promise<number[]>(() => {});
@@ -557,17 +562,17 @@ describe('G8 failure & resilience: unconfigured/unreachable PG+Redis+S3 boot, ca
       });
       const embedElapsed = performance.now() - tEmbed0;
 
-      expect(embedElapsed).toBeLessThan(3500);
+      expect(embedElapsed).toBeLessThan(1500);
       expect(ask1Res.statusCode, ask1Res.body).toBe(200);
       expect(assertQqSafe(ask1Res.json())).toBe(ask1Res.body);
       const ask1 = botAskResponseSchema.parse(ask1Res.json());
       expect(ask1.meta.degraded).toBe(true);
-      expect(ask1.text).toContain('站内摘录：');
+      expect(ask1.text).toContain('📄 站内原文摘录');
       expect(ask1.meta.notices).toHaveLength(1);
       const mainText1 = ask1.text.split('\n\n🎉')[0];
-      expect([...mainText1].length).toBeLessThanOrEqual(180);
+      expect([...mainText1].length).toBeLessThanOrEqual(600);
 
-      // 2. Fast embedding + Hung LLM stream with empty output -> degrades to extract under < 3500ms!
+      // 2. Fast embedding + Hung LLM stream with empty output -> degrades to extract under budget!
       embedMode = 'fast';
       streamMode = 'empty_hang';
       const ask2Raw = JSON.stringify({
@@ -586,15 +591,15 @@ describe('G8 failure & resilience: unconfigured/unreachable PG+Redis+S3 boot, ca
       });
       const llmEmptyElapsed = performance.now() - tLlmEmpty0;
 
-      expect(llmEmptyElapsed).toBeLessThan(3500);
+      expect(llmEmptyElapsed).toBeLessThan(1500);
       expect(ask2Res.statusCode, ask2Res.body).toBe(200);
       expect(assertQqSafe(ask2Res.json())).toBe(ask2Res.body);
       const ask2 = botAskResponseSchema.parse(ask2Res.json());
       expect(ask2.meta.degraded).toBe(true);
-      expect(ask2.text).toContain('站内摘录：');
-      expect([...ask2.text].length).toBeLessThanOrEqual(180);
+      expect(ask2.text).toContain('📄 站内原文摘录');
+      expect([...ask2.text].length).toBeLessThanOrEqual(600);
 
-      // 3. Fast embedding + Hung LLM stream after >40-char complete sentence + unfinished tail -> cuts at full sentence, degraded: true, < 3500ms!
+      // 3. Fast embedding + Hung LLM stream after >40-char complete sentence + unfinished tail -> cuts at full sentence, degraded: true!
       embedMode = 'fast';
       streamMode = 'partial_sentence_hang';
       const ask3Raw = JSON.stringify({
@@ -613,15 +618,16 @@ describe('G8 failure & resilience: unconfigured/unreachable PG+Redis+S3 boot, ca
       });
       const llmPartialElapsed = performance.now() - tLlmPartial0;
 
-      expect(llmPartialElapsed).toBeLessThan(3500);
+      expect(llmPartialElapsed).toBeLessThan(1500);
       expect(ask3Res.statusCode, ask3Res.body).toBe(200);
       expect(assertQqSafe(ask3Res.json())).toBe(ask3Res.body);
       const ask3 = botAskResponseSchema.parse(ask3Res.json());
       expect(ask3.meta.degraded).toBe(true);
+      expect(ask3.text).toContain('💡 知识库解答');
       expect(ask3.text).toContain('死锁的四个必要条件分别是互斥条件');
       expect(ask3.text).not.toContain('此外银行家算法还正在继续输出未完半句');
-      expect(ask3.text).not.toContain('站内摘录：');
-      expect([...ask3.text].length).toBeLessThanOrEqual(180);
+      expect(ask3.text).not.toContain('📄 站内原文摘录');
+      expect([...ask3.text].length).toBeLessThanOrEqual(600);
     } finally {
       await app.close();
       await db.close();

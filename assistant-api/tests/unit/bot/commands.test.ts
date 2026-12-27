@@ -1,11 +1,38 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { performance } from 'node:perf_hooks';
 import { QqUnsafeError, assertQqSafe, botCommandRequestSchema } from '@scswiki/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  buildAssistantChunksForPage,
+  parseAssistantMarkdown,
+} from '../../../../scripts/assistant-index';
+import { createAssistantRuntime } from '../../../src/assistant/runtime';
+import {
+  BOT_ASK_BUDGET_MS,
+  BOT_ASK_MAX_TOKENS,
+  BOT_EMBED_TIMEOUT_MS,
+  BOT_GENERATION_BUDGET_MS,
+  ask,
+  botNoBasisText,
+  buildBotExtract,
+} from '../../../src/bot/ask';
 import { parseCommand, type Input } from '../../../src/bot/dispatcher';
-import { format, helpText } from '../../../src/bot/format';
+import {
+  ASK_TEXT_LIMIT,
+  cleanQqPlainText,
+  format,
+  helpText,
+  linkLine,
+  location,
+} from '../../../src/bot/format';
+import { createContext } from '../../../src/context';
 import { sendQq } from '../../../src/integrations/qq-official';
+import { toRuntimeChunks, type ModelMessage } from '../../../src/rag';
+import { testEnv } from '../../fixtures/app';
 
-describe('QQ Bot slash command parser, help output & assertQqSafe', () => {
+describe('QQ Bot slash command parser, sanitizer, layout, timeouts & assertQqSafe', () => {
   it('parses primary English slash commands, aliases, case-insensitivity, NFKC, and trim', () => {
     const cases: Array<[string, Input]> = [
       // 1. /help & aliases & fallbacks
@@ -137,15 +164,60 @@ describe('QQ Bot slash command parser, help output & assertQqSafe', () => {
     }
   });
 
-  it('formats standard and qq_official_safe help and hint messages and passes assertQqSafe', () => {
+  it('sanitizes KaTeX/LaTeX symbols, paired math delimiters, Markdown syntax & multi-line bullets without breaking currency', () => {
+    // 1. Live sh.md curfew/power-off excerpt with $30$, $23:00$, $06:00\sim 08:30$, **bold**, and nested `- ` bullets
+    const rawCurfewExcerpt = [
+      '### 其他时间',
+      '- 断电（熄灯）时间：**门禁时间往后推 $30$ 分钟，即冬季作息周一断电（熄灯）时间为 $23:00$。**',
+      '- 热水供应时间：$06:00\\sim 08:30$、$12:00\\sim 14:00$、$16:00\\sim 23:30$。',
+      '  * 早自习：周一至周五 $07:15\\sim 07:45$，固定教室点名。',
+    ].join('\n');
+
+    expect(cleanQqPlainText(rawCurfewExcerpt)).toBe(
+      [
+        '其他时间',
+        '• 断电（熄灯）时间：门禁时间往后推 30 分钟，即冬季作息周一断电（熄灯）时间为 23:00。',
+        '• 热水供应时间：06:00~08:30、12:00~14:00、16:00~23:30。',
+        '• 早自习：周一至周五 07:15~07:45，固定教室点名。',
+      ].join('\n'),
+    );
+
+    // 2. LaTeX command conversions inside and outside math mode
+    const rawMath = [
+      '$a \\approx b$，$2 \\times 3 \\div 6$，$x \\le 10$，$y \\leq 20$，$z \\ge 5$，$w \\geq 8$',
+      '$p \\neq q$，$m \\ne n$，$\\pm 5\\%$，$A \\to B \\rightarrow C$，$O(\\cdot)$，$\\text{平均查找长度}$',
+      '$$\\mathrm{ASL}_{\\text{unsuccessful}} = \\frac{1}{p}$$',
+    ].join('\n');
+    expect(cleanQqPlainText(rawMath)).toBe(
+      [
+        'a~b，2 × 3 ÷ 6，x ≤ 10，y ≤ 20，z ≥ 5，w ≥ 8',
+        'p ≠ q，m ≠ n，±5%，A → B → C，O(·)，平均查找长度',
+        'ASL_unsuccessful = 1/p',
+      ].join('\n'),
+    );
+
+    // 3. Preserves single `$` currency and multi-currency lines without stripping text between `$`
+    expect(cleanQqPlainText('报名费约 $100 左右')).toBe('报名费约 $100 左右');
+    expect(cleanQqPlainText('A 套餐 $100，B 套餐 $200')).toBe('A 套餐 $100，B 套餐 $200');
+    expect(cleanQqPlainText('A套餐$100，B套餐$200')).toBe('A套餐$100，B套餐$200');
+
+    // 4. Residual Markdown links, inline code, blockquotes, and <think> tags
+    const rawMd =
+      '<think>思考过程</think>\n> 详情参见 [转专业指南](/services/transfer-major) 与 `deadlock.py`（https://scswiki.com/test）。';
+    expect(cleanQqPlainText(rawMd)).toBe('详情参见 转专业指南 与 deadlock.py。');
+  });
+
+  it('formats crisp bubble layouts, 2-line › footers, 600-char ask clamp, and passes assertQqSafe across all commands', () => {
+    expect(ASK_TEXT_LIMIT).toBe(600);
     const reqId = randomUUID();
     const expectedSafeHelp = [
-      'SCSWiki 助手',
-      '/docs 操作系统',
-      '/events ICPC',
-      '/guide 转专业',
-      '/ask 死锁的必要条件',
-      '/rank ｜ /me ｜ /bind 6位码',
+      '📖 SCSWiki 助手指令',
+      '• /docs 操作系统 — 检索课程资料',
+      '• /events ICPC — 查询竞赛与活动',
+      '• /guide 转专业 — 检索校园办事指南',
+      '• /ask 门禁时间 — AI 知识库问答',
+      '• /rank — 查看共建贡献榜（总榜：/rank all）',
+      '• /me ｜ /bind 6位码 ｜ /unbind — 账号与积分',
     ].join('\n');
     expect(helpText).toBe(expectedSafeHelp);
 
@@ -153,7 +225,7 @@ describe('QQ Bot slash command parser, help output & assertQqSafe', () => {
       text: helpText,
       link: '👉 https://scswiki.com',
     });
-    expect(stdHelp.envelope.text).toBe(`${expectedSafeHelp}\n👉 https://scswiki.com`);
+    expect(stdHelp.envelope.text).toBe(`${expectedSafeHelp}\n\n👉 https://scswiki.com`);
 
     const safeHelp = format('help', 'qq_official_safe', reqId, {
       text: helpText,
@@ -162,18 +234,62 @@ describe('QQ Bot slash command parser, help output & assertQqSafe', () => {
     expect(safeHelp.envelope.text).toBe(expectedSafeHelp);
     expect(assertQqSafe(safeHelp.envelope)).toBe(safeHelp.body);
 
-    // Verify all user-facing hint & error messages pass assertQqSafe in qq_official_safe mode
+    // 2-line qq_official_safe footer with › breadcrumb separator
+    const osLoc = location('/materials/computer-os', '计算机操作系统', 'https://scswiki.com');
+    expect(linkLine(osLoc, true)).toBe('📍 来源：SCSWiki 资料库 › 操作系统\n🔎 站内搜索码：#M-OS');
+    expect(linkLine(osLoc, false)).toBe('👉 https://scswiki.com/materials/computer-os');
+
+    // A 320-char structured multi-line AI answer + footer MUST NOT be truncated (limit is 600, not 180!)
+    const fullCurfewAnswer = [
+      '💡 知识库解答',
+      '西华师范大学宿舍门禁按冬夏作息区分：',
+      '• 冬季作息（10月1日—4月30日）：周日至周四 06:00—22:30，周五至周六 06:00—23:00',
+      '• 夏季作息（5月1日—9月30日）：周日至周四 06:00—23:00，周五至周六 06:00—23:30',
+      '• 熄灯断电时间为当晚门禁时间顺延 30 分钟；晚归刷卡会自动记录并可能面临通报处分，请按时归寝。',
+    ].join('\n');
+    const shLoc = location('/start/sh', '新生作息生活', 'https://scswiki.com');
+    const askReply = format('ask', 'qq_official_safe', randomUUID(), {
+      text: fullCurfewAnswer,
+      items: [{ title: '新生作息生活', ...shLoc }],
+      link: linkLine(shLoc, true),
+    });
+    expect(askReply.envelope.meta.truncated).toBe(false);
+    expect([...askReply.envelope.text].length).toBeGreaterThan(180);
+    expect([...askReply.envelope.text].length).toBeLessThanOrEqual(600);
+    expect(askReply.envelope.text).toContain('06:00—22:30');
+    expect(askReply.envelope.text).toContain(
+      '\n\n📍 来源：SCSWiki 新生专题 › 新生作息生活\n🔎 站内搜索码：#P-START-SH',
+    );
+    expect(assertQqSafe(askReply.envelope)).toBe(askReply.body);
+
+    // Over-600-char ask response clamps cleanly at <= 600 code points
+    const over600Answer =
+      '💡 知识库解答\n' + '这是一段完整的知识点说明，包含详细的时间与流程要求。'.repeat(28);
+    const clampedReply = format('ask', 'qq_official_safe', randomUUID(), {
+      text: over600Answer,
+      items: [{ title: '新生作息生活', ...shLoc }],
+      link: linkLine(shLoc, true),
+    });
+    expect(clampedReply.envelope.meta.truncated).toBe(true);
+    expect([...clampedReply.envelope.text].length).toBeLessThanOrEqual(600);
+    expect(assertQqSafe(clampedReply.envelope)).toBe(clampedReply.body);
+
+    // Verify all user-facing hint, empty-state & error messages pass assertQqSafe in qq_official_safe mode
     const safeHints: Array<{
       command: 'qq_binding' | 'bind' | 'unbind' | 'ask' | 'page_lookup';
       text: string;
     }> = [
       {
+        command: 'ask',
+        text: botNoBasisText,
+      },
+      {
         command: 'qq_binding',
-        text: '还没有绑定 SCSWiki 账号。登录站点后在「账号 → QQ 绑定」获取绑定码，再发送：/bind 6位码',
+        text: '👤 我的共建名片\n还没有绑定 SCSWiki 账号。\n• 登录站点后在「账号 › QQ 绑定」获取 6 位绑定码\n• 在此处发送：/bind 6位码',
       },
       {
         command: 'bind',
-        text: '✅ 绑定成功，已关联到「林同学」。发送 /me 查看贡献。',
+        text: '✅ 账号绑定成功\n• 已关联到「林同学」\n• 发送 /me 查看贡献与名片，发送 /unbind 可随时解除绑定。',
       },
       {
         command: 'bind',
@@ -189,11 +305,11 @@ describe('QQ Bot slash command parser, help output & assertQqSafe', () => {
       },
       {
         command: 'unbind',
-        text: '已解除绑定。需要时可在站点「账号 → QQ 绑定」重新获取绑定码。',
+        text: '🔓 已解除绑定\n• 需要时可在站点「账号 › QQ 绑定」重新获取绑定码。',
       },
       {
         command: 'unbind',
-        text: '当前没有绑定的账号。',
+        text: '🔓 账号解绑提示\n• 当前没有绑定的账号。如需关联，请登录站点进入「账号 › QQ 绑定」获取 6 位码后发送：/bind 6位码',
       },
       {
         command: 'ask',
@@ -215,11 +331,108 @@ describe('QQ Bot slash command parser, help output & assertQqSafe', () => {
     }
   });
 
+  it('uses 16000/15000/2500ms default RAG budgets, retrieves exact 22:30/23:00 curfew chunks for 门禁时间, and supports fast test deadline overrides', async () => {
+    expect(BOT_ASK_BUDGET_MS).toBe(16_000);
+    expect(BOT_GENERATION_BUDGET_MS).toBe(15_000);
+    expect(BOT_EMBED_TIMEOUT_MS).toBe(2_500);
+    expect(BOT_ASK_MAX_TOKENS).toBe(360);
+
+    const defaultRuntime = await createAssistantRuntime({
+      indexPath: resolve('nonexistent-test-index.json'),
+    });
+    expect(defaultRuntime.botTimeouts).toEqual({
+      totalBudgetMs: 16_000,
+      generationBudgetMs: 15_000,
+      embedTimeoutMs: 2_500,
+    });
+
+    const shRaw = await readFile(resolve('docs/start/sh.md'), 'utf8');
+    const shPage = parseAssistantMarkdown(shRaw, resolve('docs/start/sh.md'))!;
+    const shChunks = toRuntimeChunks(
+      buildAssistantChunksForPage(shPage).map((c) => ({ ...c, embedding: [0.5, 0.5, 0.5, 0.5] })),
+    );
+
+    // Fallback extract on sh.md strips LaTeX ($30$, $23:00$, $06:00\sim 08:30$) and uses 📄 header
+    const fallbackExtract = buildBotExtract([shChunks[3]!]);
+    expect(fallbackExtract).toContain('📄 站内原文摘录\n');
+    expect(fallbackExtract).toContain('30 分钟');
+    expect(fallbackExtract).toContain('06:00~08:30');
+    expect(fallbackExtract).not.toContain('$');
+    expect(fallbackExtract).not.toContain('\\sim');
+
+    let capturedMessages: ModelMessage[] = [];
+    const ctx = await createContext({
+      env: testEnv(),
+      assistantOptions: {
+        indexPath: resolve('nonexistent-test-index.json'),
+        embed: async () => [0.5, 0.5, 0.5, 0.5],
+        completeStream: async (messages, onDelta) => {
+          capturedMessages = messages;
+          onDelta(
+            '宿舍门禁按冬夏作息执行：\n- 冬季（10月1日—4月30日）：周日至周四 $06:00\\sim 22:30$，周五至周六 $06:00\\sim 23:00$\n- 夏季（5月1日—9月30日）：周日至周四 $06:00\\sim 23:00$，周五至周六 $06:00\\sim 23:30$',
+          );
+        },
+      },
+    });
+    ctx.overlay.setBase(shChunks, null);
+
+    try {
+      const answered = await ask(ctx, '门禁时间', true, Date.now());
+      expect(answered.degraded).toBe(false);
+      // Prompt context fed to qwen3-8b contains both winter (22:30 / 23:00) and summer (23:00 / 23:30) curfew sections!
+      const userPrompt = capturedMessages.find((m) => m.role === 'user')?.content ?? '';
+      expect(userPrompt).toContain('22:30');
+      expect(userPrompt).toContain('23:00');
+      expect(userPrompt).toContain('23:30');
+      // LLM response is cleaned of LaTeX & `- ` bullets converted to `• ` with 💡 header
+      expect(answered.text).toBe(
+        [
+          '💡 知识库解答',
+          '宿舍门禁按冬夏作息执行：',
+          '• 冬季（10月1日—4月30日）：周日至周四 06:00~22:30，周五至周六 06:00~23:00',
+          '• 夏季（5月1日—9月30日）：周日至周四 06:00~23:00，周五至周六 06:00~23:30',
+        ].join('\n'),
+      );
+      expect(answered.link).toBe(
+        '📍 来源：SCSWiki 新生专题 › 新生作息生活\n🔎 站内搜索码：#P-START-SH',
+      );
+
+      // Optional budget override (`120 ms`) triggers fast deadline fallback instantaneously in unit tests
+      const slowCtx = await createContext({
+        env: testEnv(),
+        assistantOptions: {
+          indexPath: resolve('nonexistent-test-index.json'),
+          embed: async () => [0.5, 0.5, 0.5, 0.5],
+          completeStream: () => new Promise<void>(() => {}),
+        },
+      });
+      slowCtx.overlay.setBase(shChunks, null);
+      try {
+        const t0 = performance.now();
+        const degraded = await ask(slowCtx, '门禁时间', true, Date.now(), undefined, {
+          totalBudgetMs: 140,
+          generationBudgetMs: 100,
+          embedTimeoutMs: 60,
+        });
+        expect(performance.now() - t0).toBeLessThan(500);
+        expect(degraded.degraded).toBe(true);
+        expect(degraded.text).toContain('📄 站内原文摘录\n');
+        expect(degraded.text).not.toContain('$30$');
+      } finally {
+        slowCtx.redis.close();
+        await slowCtx.db.close();
+      }
+    } finally {
+      ctx.redis.close();
+      await ctx.db.close();
+    }
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it('validates only human-visible { content } in sendQq and allows 140+ char Tencent msg_id containing .ab', async () => {
+  it('validates only human-visible { content } in sendQq, allows leading group newline, and allows 140+ char Tencent msg_id containing .ab', async () => {
     const longMsgId = 'ROBOT1.ab_' + 'X'.repeat(130);
     expect(longMsgId).toHaveLength(140);
 
@@ -250,11 +463,12 @@ describe('QQ Bot slash command parser, help output & assertQqSafe', () => {
       });
     });
 
+    const groupContent = '\n' + helpText;
     const code = await sendQq(
       'app-unit-140',
       'secret-unit-140',
       { kind: 'groups', id: 'GROUP_OPENID_1', messageId: longMsgId },
-      helpText,
+      groupContent,
     );
     expect(code).toBe(0);
     expect(capturedBodies).toHaveLength(1);
@@ -266,7 +480,7 @@ describe('QQ Bot slash command parser, help output & assertQqSafe', () => {
     };
     expect(bodyJson).toEqual({
       msg_type: 0,
-      content: helpText,
+      content: groupContent,
       msg_id: longMsgId,
       msg_seq: 1,
     });

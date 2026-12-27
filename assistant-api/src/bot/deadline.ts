@@ -28,14 +28,22 @@ export async function withDeadline<T>(
   }
 }
 
-export function clampText(input: string, max = 180) {
+export function clampText(input: string, max = 600) {
   const points = [...input.trim()];
   if (points.length <= max) return { text: points.join(''), truncated: false };
   if (max <= 0) return { text: '', truncated: true };
   const head = points.slice(0, max - 1).join('');
+  const threshold = Math.floor(head.length * 0.6);
   const sentence = Math.max(head.lastIndexOf('。'), head.lastIndexOf('！'), head.lastIndexOf('？'));
+  const lineBreak = head.lastIndexOf('\n');
+  const cut =
+    sentence >= threshold
+      ? head.slice(0, sentence + 1)
+      : lineBreak >= threshold
+        ? head.slice(0, lineBreak).trimEnd()
+        : head.trimEnd();
   return {
-    text: (sentence >= Math.floor(head.length * 0.6) ? head.slice(0, sentence + 1) : head) + '…',
+    text: cut + '…',
     truncated: true,
   };
 }

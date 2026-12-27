@@ -7,7 +7,7 @@ import { limit } from '../http/guards';
 import { seal } from '../lib/crypto-box';
 import { hmac } from '../lib/hmac';
 import type { Call } from './dispatcher';
-import type { Result } from './format';
+import { linkLine, type Result } from './format';
 
 function masked(id: string, number: boolean) {
   if (id.length <= 5) return '***' + id.slice(-1);
@@ -43,12 +43,16 @@ export async function changeBinding(
    WHERE bot_client_id=$1 AND external_user_hmac=$2 AND unbound_at IS NULL RETURNING id`,
       [client.id, user],
     );
-    if (!old) return { text: '当前没有绑定的账号。' };
+    if (!old) {
+      return {
+        text: '🔓 账号解绑提示\n• 当前没有绑定的账号。如需关联，请登录站点进入「账号 › QQ 绑定」获取 6 位码后发送：/bind 6位码',
+      };
+    }
     await audit(old.id, 'qq.unbind');
     return {
       text: c.safe
-        ? '已解除绑定。需要时可在站点「账号 → QQ 绑定」重新获取绑定码。'
-        : '已解除绑定。需要时可在站点重新获取绑定码：' + ctx.env.siteOrigin + '/account/',
+        ? '🔓 已解除绑定\n• 需要时可在站点「账号 › QQ 绑定」重新获取绑定码。'
+        : '🔓 已解除绑定\n• 需要时可在站点重新获取绑定码：' + ctx.env.siteOrigin + '/account/',
     };
   }
   if (!bindCodeSchema.safeParse(code).success) return invalidCode(ctx, c);
@@ -88,7 +92,11 @@ export async function changeBinding(
   );
   await audit(id, 'qq.bind');
   return {
-    text: `✅ 绑定成功，已关联到「${live.display_name}」。发送 /me 查看贡献。`,
+    text: [
+      '✅ 账号绑定成功',
+      `• 已关联到「${live.display_name}」`,
+      '• 发送 /me 查看贡献与名片，发送 /unbind 可随时解除绑定。',
+    ].join('\n'),
     items: [{ displayName: live.display_name }],
   };
 }
@@ -116,20 +124,34 @@ export async function profile(ctx: Context, c: Call): Promise<Result> {
   );
   if (!row)
     return {
-      text: '还没有绑定 SCSWiki 账号。登录站点后在「账号 → QQ 绑定」获取绑定码，再发送：/bind 6位码',
+      text: [
+        '👤 我的共建名片',
+        '还没有绑定 SCSWiki 账号。',
+        '• 登录站点后在「账号 › QQ 绑定」获取 6 位绑定码',
+        '• 在此处发送：/bind 6位码',
+      ].join('\n'),
     };
-  const text = `👤 ${row.displayName}\n本学期 ${row.semesterPoints} 分`;
   // A group response cannot include the private pending count or account location.
-  if (c.caller.externalGroupId) return { text: `${text}，累计 ${row.totalPoints} 分` };
+  if (c.caller.externalGroupId) {
+    return {
+      text: [
+        `👤 我的共建名片 · ${row.displayName}`,
+        `• 本学期贡献：${row.semesterPoints} 分`,
+        `• 累计总贡献：${row.totalPoints} 分`,
+      ].join('\n'),
+    };
+  }
   const url = ctx.env.siteOrigin + '/account/',
     breadcrumb = 'SCSWiki → 账号 → 我的贡献';
   return {
-    text:
-      text +
-      (row.semesterRank ? `（第 ${row.semesterRank} 名）` : '') +
-      `，累计 ${row.totalPoints} 分`,
+    text: [
+      `👤 我的共建名片 · ${row.displayName}`,
+      `• 本学期贡献：${row.semesterPoints} 分${row.semesterRank ? `（第 ${row.semesterRank} 名）` : ''}`,
+      `• 累计总贡献：${row.totalPoints} 分`,
+      `• 待审投稿：${row.pendingSubmissions} 篇`,
+    ].join('\n'),
     items: [{ ...row, semester, ...(c.safe ? { breadcrumb } : { url }) }],
-    link: c.safe ? '📍 站内直达：' + breadcrumb : '👉 ' + url,
+    link: linkLine({ url, breadcrumb, searchCode: '' }, c.safe),
   };
 }
 
