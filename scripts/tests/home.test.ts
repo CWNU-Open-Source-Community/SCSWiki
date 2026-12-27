@@ -114,6 +114,7 @@ describe('home search', () => {
   it.each([
     ['计网题库', '/materials/computer-network/question-bank.pdf'],
     ['高数', '/guide/courses/advanced-math'],
+    ['形势与政策第二学期', '/materials/situation-and-policy/exam-2026-spring-cohort-2025-a.pdf'],
     ['Ｃ 语言实训', '/materials/c/programming-practicum-1-task-book-2026.pdf'],
     ['行署地图', '/start/xingshu-campus-map'],
     ['保研', '/services/postgraduate'],
