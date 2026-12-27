@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { QqUnsafeError, assertQqSafe, type BotCommandResponse } from '@scswiki/shared';
+import MarkdownIt from 'markdown-it';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { botNoBasisText } from '../../../src/bot/ask';
 import { blocked, format, helpText, linkLine, location } from '../../../src/bot/format';
@@ -22,71 +23,43 @@ import {
 
 const SITE_ORIGIN = 'https://scswiki.com';
 
-/**
- * Validates Tencent's official QQ Bot Markdown rules:
- * - Non-empty and never starts with whitespace (50041 prevention)
- * - Starts with `# ` primary title
- * - Zero backticks (`) or code fences (```)
- * - Zero Markdown table rows (`| a | b |`)
- * - Blank line (`\n\n`) before every `### ` subheading, top-level `- ` / `1. ` list, `***` divider, and `> ` blockquote
- * - 4 leading spaces (`    - `) for nested sub-items immediately following a list item
- * - Never leaks literal `undefined`, `null`, or `NaN`
- */
+const commonMark = new MarkdownIt('commonmark');
+
 function assertTencentMarkdownSyntax(markdown: string, label: string) {
-  expect(markdown.length, `${label}: non-empty`).toBeGreaterThan(0);
-  expect(/^\s/.test(markdown), `${label}: must not start with whitespace (50041)`).toBe(false);
-  expect(markdown.startsWith('# '), `${label}: starts with # primary title`).toBe(true);
-  expect(markdown.includes('`'), `${label}: must contain zero backticks`).toBe(false);
-  expect(/^\s*\|.+\|\s*$/m.test(markdown), `${label}: must contain zero Markdown tables`).toBe(
-    false,
-  );
-  expect(/\b(?:undefined|NaN)\b/.test(markdown), `${label}: must not contain undefined/NaN`).toBe(
-    false,
-  );
+  expect(markdown, label).toMatch(/^### [^\n]+\n\n/u);
+  expect(markdown, label).not.toContain('`');
+  expect(markdown, label).not.toMatch(/^\s*\|.+\|\s*$/m);
+  expect(markdown, label).not.toMatch(/\b(?:undefined|null|NaN)\b/);
+  expect(markdown, label).not.toContain('\n\n***\n\n');
+  expect(markdown, label).not.toMatch(/^\s*(?:[-*+]|\d+[.)])\s+/m);
+  expect(commonMark.render(markdown), label).not.toMatch(/<(?:ul|ol|li|hr)\b/);
 
+  const listLine = /^(?:• |\d+、|   _日程状态_)/u;
   const lines = markdown.split('\n');
-  for (let i = 0; i < lines.length; i++) {
+  for (let i = 1; i < lines.length; i++) {
     const line = lines[i]!;
-    const prev = i > 0 ? lines[i - 1]! : '';
-    const next = i + 1 < lines.length ? lines[i + 1]! : '';
-
-    if (line.startsWith('### ')) {
-      expect(prev, `${label} line ${i + 1}: ### subheading must be preceded by blank line`).toBe(
-        '',
-      );
-      expect(next, `${label} line ${i + 1}: ### subheading must be followed by blank line`).toBe(
-        '',
-      );
+    const prev = lines[i - 1]!;
+    const context = `${label} line ${i + 1}`;
+    if (/^#+ /.test(line)) {
+      expect(line, context).toMatch(/^#### /);
+      expect(prev, context).toBe('');
+      expect(lines[i + 1], context).toBe('');
     }
-    if (line.startsWith('- ')) {
-      expect(
-        prev === '' || prev.startsWith('- ') || prev.startsWith('    - '),
-        `${label} line ${i + 1}: unordered list item "${line}" must be preceded by blank line or list item, got "${prev}"`,
-      ).toBe(true);
-    }
-    if (/^\d+\. /.test(line)) {
-      expect(
-        prev === '' || /^\d+\. /.test(prev) || prev.startsWith('    - '),
-        `${label} line ${i + 1}: ordered list item "${line}" must be preceded by blank line, ordered item, or 4-space sub-item, got "${prev}"`,
-      ).toBe(true);
-    }
-    if (line.startsWith('    - ')) {
-      expect(
-        /^\d+\. /.test(prev) || prev.startsWith('- ') || prev.startsWith('    - '),
-        `${label} line ${i + 1}: 4-space nested sub-item "${line}" must follow a parent list item, got "${prev}"`,
-      ).toBe(true);
-    }
-    if (line === '***') {
-      expect(prev, `${label} line ${i + 1}: *** must be preceded by blank line`).toBe('');
-      expect(next, `${label} line ${i + 1}: *** must be followed by blank line`).toBe('');
+    if (listLine.test(line)) {
+      if (prev === '') {
+        expect(listLine.test(lines[i - 2] ?? ''), `${context}: split list`).toBe(false);
+      } else {
+        expect(prev, `${context}: hard break before item`).toMatch(/  $/);
+      }
     }
     if (line.startsWith('> ')) {
-      expect(
-        prev === '' || prev.startsWith('> '),
-        `${label} line ${i + 1}: blockquote "${line}" must be preceded by blank line or "> ", got "${prev}"`,
-      ).toBe(true);
+      expect(prev === '' || prev.startsWith('> '), `${context}: blockquote`).toBe(true);
     }
   }
+}
+
+function buttonLabels(keyboard: QqKeyboard) {
+  return keyboard.content.rows.map((row) => row.buttons.map((btn) => btn.render_data.label));
 }
 
 function assertValidTier1Links(markdownWithLinks: string, label: string) {
@@ -117,21 +90,18 @@ function assertKeyboardConstraints(
   for (let r = 0; r < rows.length; r++) {
     const row = rows[r]!;
     expect(row.buttons.length, `${options.label} row ${r}: >= 1 button`).toBeGreaterThanOrEqual(1);
-    expect(
-      row.buttons.length,
-      `${options.label} row ${r}: <= 3 buttons (40034029 guard)`,
-    ).toBeLessThanOrEqual(3);
+    expect(row.buttons.length, `${options.label} row ${r}: <= 2 buttons`).toBeLessThanOrEqual(2);
 
     for (const btn of row.buttons) {
       expect(ids.has(btn.id), `${options.label}: unique button id ${btn.id}`).toBe(false);
       ids.add(btn.id);
 
       const { label, visited_label, style } = btn.render_data;
-      expect([...label].length, `${options.label} "${label}": <= 10 chars`).toBeLessThanOrEqual(10);
-      expect(
-        Buffer.byteLength(label, 'utf8'),
-        `${options.label} "${label}": <= 24 UTF-8 bytes`,
-      ).toBeLessThanOrEqual(24);
+      expect(label, options.label).not.toBe('');
+      const hanCount = label.match(/\p{Script=Han}/gu)?.length ?? 0;
+      expect(hanCount, options.label).toBeLessThanOrEqual(4);
+      expect([...label].length, options.label).toBeLessThanOrEqual(8);
+      expect(Buffer.byteLength(label, 'utf8'), options.label).toBeLessThanOrEqual(12);
       expect(visited_label).toBe(label);
       expect([0, 1, 3, 4]).toContain(style);
       if (style === 4) primaryCount += 1;
@@ -203,26 +173,26 @@ describe('Bespoke QQ Markdown & Inline Keyboard templates (qq-markdown.ts) acros
       isC2C: false,
     });
     assertCard(helpGroup, 'help [group]', false);
-    expect(helpGroup.markdownWithLinks).toContain('# 📖 SCSWiki 知识库助手');
+    expect(helpGroup.markdownWithLinks).toContain('### 📖 SCSWiki 知识库助手');
     expect(helpGroup.markdownWithLinks).toContain('_西华师大计算机学院共建知识库 · 群聊快捷导航_');
-    expect(helpGroup.markdownWithLinks).toContain('### 📚 课程与办事');
-    expect(helpGroup.markdownWithLinks).toContain('### 🏆 赛事与问答');
-    expect(helpGroup.markdownWithLinks).toContain('### 👤 共建与积分');
+    expect(helpGroup.markdownWithLinks).toContain('#### 📚 课程与办事');
+    expect(helpGroup.markdownWithLinks).toContain('#### 🏆 赛事与问答');
+    expect(helpGroup.markdownWithLinks).toContain('#### 👤 共建与积分');
     expect(helpGroup.markdownWithLinks).toContain('[🔗打开 SCSWiki 首页](https://scswiki.com)');
     expect(helpGroup.markdownWithLinks).toContain(
       '[🔗参与知识共建](https://scswiki.com/contribute/)',
     );
     expect(helpGroup.markdownWithLinks).toContain('\n\n> 🎉 恭喜！');
-    expect(
-      helpGroup.keyboardWithLinks.content.rows.flatMap((r) =>
-        r.buttons.map((b) => b.render_data.label),
-      ),
-    ).toEqual(['课程资料', '校园指南', '竞赛活动', '贡献排行', '我的贡献', '打开知识库']);
-    expect(
-      helpGroup.keyboardCommandsOnly.content.rows.flatMap((r) =>
-        r.buttons.map((b) => b.render_data.label),
-      ),
-    ).toEqual(['课程资料', '校园指南', '竞赛活动', '贡献排行', '我的贡献']);
+    expect(buttonLabels(helpGroup.keyboardWithLinks)).toEqual([
+      ['课程资料', '校园指南'],
+      ['竞赛活动', '贡献排行'],
+      ['我的贡献', '站内首页'],
+    ]);
+    expect(buttonLabels(helpGroup.keyboardCommandsOnly)).toEqual([
+      ['课程资料', '校园指南'],
+      ['竞赛活动', '贡献排行'],
+      ['我的贡献'],
+    ]);
 
     const helpC2c = buildQqMarkdown(helpEnv, {
       siteOrigin: SITE_ORIGIN,
@@ -239,11 +209,11 @@ describe('Bespoke QQ Markdown & Inline Keyboard templates (qq-markdown.ts) acros
         isC2C: false,
       });
       assertCard(bareDocs, `bare ${rawDocs}`, false);
-      expect(bareDocs.markdownWithLinks.startsWith('# 📚 课程资料快捷检索\n\n')).toBe(true);
+      expect(bareDocs.markdownWithLinks.startsWith('### 📚 课程资料快捷检索\n\n')).toBe(true);
       const labels = bareDocs.keyboardCommandsOnly.content.rows.flatMap((r) =>
         r.buttons.map((b) => b.render_data.label),
       );
-      expect(labels).toEqual(['操作系统', '计算机网络', '数据结构', 'Web前端', 'C语言']);
+      expect(labels).toEqual(['操作系统', '计网资料', '数据结构', 'Web前端', 'C语言']);
     }
 
     for (const rawGuide of ['/guide', '/服务']) {
@@ -253,11 +223,11 @@ describe('Bespoke QQ Markdown & Inline Keyboard templates (qq-markdown.ts) acros
         isC2C: true,
       });
       assertCard(bareGuide, `bare ${rawGuide}`, true);
-      expect(bareGuide.markdownWithLinks.startsWith('# 🧭 校园办事与生活指南\n\n')).toBe(true);
+      expect(bareGuide.markdownWithLinks.startsWith('### 🧭 校园办事与生活指南\n\n')).toBe(true);
       const labels = bareGuide.keyboardCommandsOnly.content.rows.flatMap((r) =>
         r.buttons.map((b) => b.render_data.label),
       );
-      expect(labels).toEqual(['本科转专业', '通识选课', '新生作息', '校园地图']);
+      expect(labels).toEqual(['转专业', '通识选课', '新生作息', '校园地图']);
     }
 
     for (const rawAsk of ['/ask', '/问', '@机器人']) {
@@ -267,12 +237,12 @@ describe('Bespoke QQ Markdown & Inline Keyboard templates (qq-markdown.ts) acros
         isC2C: false,
       });
       assertCard(bareAsk, `bare ${rawAsk}`, false);
-      expect(bareAsk.markdownWithLinks.startsWith('# 💡 AI 知识库问答\n\n')).toBe(true);
+      expect(bareAsk.markdownWithLinks.startsWith('### 💡 AI 知识库问答\n\n')).toBe(true);
       const labels = bareAsk.keyboardCommandsOnly.content.rows.flatMap((r) =>
         r.buttons.map((b) => b.render_data.label),
       );
       expect(labels).toContain('宿舍门禁');
-      expect(labels).toContain('转专业条件');
+      expect(labels).toContain('转专业');
       expect(labels).toContain('怎么选课');
     }
 
@@ -283,15 +253,15 @@ describe('Bespoke QQ Markdown & Inline Keyboard templates (qq-markdown.ts) acros
         isC2C: true,
       });
       assertCard(bareBind, `bare ${rawBind}`, true);
-      expect(bareBind.markdownWithLinks.startsWith('# 🔗 绑定 SCSWiki 网站账号\n\n')).toBe(true);
-      expect(bareBind.markdownWithLinks).toContain('1. **登录网站** — 进入个人中心「QQ 绑定」');
-      expect(bareBind.markdownWithLinks).toContain('2. **生成绑定码** — 获取 10 分钟有效的 6 位码');
+      expect(bareBind.markdownWithLinks.startsWith('### 🔗 绑定 SCSWiki 网站账号\n\n')).toBe(true);
+      expect(bareBind.markdownWithLinks).toContain('1、**登录网站** — 进入个人中心「QQ 绑定」');
+      expect(bareBind.markdownWithLinks).toContain('2、**生成绑定码** — 获取 10 分钟有效的 6 位码');
       expect(bareBind.markdownWithLinks).toContain(
-        '3. **发送指令** — 在群内或私聊发送 **/bind 6位码**',
+        '3、**发送指令** — 在群内或私聊发送 **/bind 6位码**',
       );
       expect(
         bareBind.keyboardWithLinks.content.rows[0]!.buttons.map((b) => b.render_data.label),
-      ).toContain('获取绑定码');
+      ).toContain('领绑定码');
     }
 
     // 3. /docs <课程> (materials) — deduplicated single source footer, italic format/size badge
@@ -334,10 +304,10 @@ describe('Bespoke QQ Markdown & Inline Keyboard templates (qq-markdown.ts) acros
       isC2C: false,
     });
     assertCard(matCard, 'materials found', false);
-    expect(matCard.markdownWithLinks).toContain('# 📚 课程资料 · 计算机操作系统');
+    expect(matCard.markdownWithLinks).toContain('### 📚 课程资料 · 计算机操作系统');
     expect(matCard.markdownWithLinks).toContain('_共收录 **5** 份资料');
     expect(matCard.markdownWithLinks).toContain(
-      '1. **计算机操作系统考点重点 2026** _（PDF · 3.2 MB）_',
+      '1、**计算机操作系统考点重点 2026** _（PDF · 3.2 MB）_',
     );
     expect(matCard.markdownWithLinks).toContain(
       '> 📍 课程主页：[🔗SCSWiki 资料库 › 操作系统](https://scswiki.com/materials/computer-os)（搜索码 **#M-OS**）',
@@ -346,9 +316,10 @@ describe('Bespoke QQ Markdown & Inline Keyboard templates (qq-markdown.ts) acros
     const osUrlOccurrences =
       matCard.markdownWithLinks.match(/https:\/\/scswiki\.com\/materials\/computer-os/g) ?? [];
     expect(osUrlOccurrences).toHaveLength(1);
-    expect(
-      matCard.keyboardWithLinks.content.rows[0]!.buttons.map((b) => b.render_data.label),
-    ).toEqual(['打开资料页', '换门课程', '贡献排行']);
+    expect(buttonLabels(matCard.keyboardWithLinks)).toEqual([
+      ['看资料页', '换门课程'],
+      ['贡献排行'],
+    ]);
 
     const matEmptyEnv = format('materials', 'qq_official_safe', randomUUID(), {
       total: 0,
@@ -364,7 +335,7 @@ describe('Bespoke QQ Markdown & Inline Keyboard templates (qq-markdown.ts) acros
     }).envelope;
     assertCard(buildQqMarkdown(matInvalidEnv, { siteOrigin: SITE_ORIGIN }), 'materials invalid');
 
-    // 4. /events [关键词] (events) — 2-line nested items with 4 leading spaces
+    // 4. /events [关键词] (events) — hard break between title and schedule
     const icpcLoc = location('/events/icpc', '国际大学生程序设计竞赛（ICPC）', SITE_ORIGIN);
     const evtEnv = format('events', 'qq_official_safe', randomUUID(), {
       total: 3,
@@ -377,6 +348,14 @@ describe('Bespoke QQ Markdown & Inline Keyboard templates (qq-markdown.ts) acros
           needsReview: true,
           ...icpcLoc,
         },
+        {
+          title: 'CCPC',
+          kind: 'competition',
+          topic: '算法竞赛',
+          schedule: '以通知为准',
+          needsReview: false,
+          ...location('/events/ccpc', 'CCPC', SITE_ORIGIN),
+        },
       ],
       text: '🏆 竞赛与活动 · ICPC（共 3 项）\n1. 国际大学生程序设计竞赛（ICPC）\n• 安排：每年 9—12 月区域赛（待核验）',
       link: linkLine(icpcLoc, true),
@@ -387,16 +366,21 @@ describe('Bespoke QQ Markdown & Inline Keyboard templates (qq-markdown.ts) acros
       isC2C: false,
     });
     assertCard(evtCard, 'events found', false);
-    expect(evtCard.markdownWithLinks).toContain('# 🏆 竞赛与校园活动');
-    expect(evtCard.markdownWithLinks).toContain('_共匹配 **3** 项赛事（当前展示前 1 项）_');
+    expect(evtCard.markdownWithLinks).toContain('### 🏆 竞赛与校园活动');
+    expect(evtCard.markdownWithLinks).toContain('_共匹配 **3** 项赛事（当前展示前 2 项）_');
     expect(evtCard.markdownWithLinks).toContain(
-      '1. **国际大学生程序设计竞赛（ICPC）**\n    - _日程状态_：每年 9—12 月区域赛（待核验） · [🔗详情](https://scswiki.com/events/icpc)',
+      '1、**国际大学生程序设计竞赛（ICPC）**  \n   _日程状态_：每年 9—12 月区域赛（待核验） · [🔗详情](https://scswiki.com/events/icpc)',
     );
-    expect(
-      evtCard.keyboardWithLinks.content.rows.flatMap((r) =>
-        r.buttons.map((b) => b.render_data.label),
-      ),
-    ).toEqual(['ICPC赛事', '蓝桥杯', '全部赛事', '赛事总览']);
+    for (const markdown of [evtCard.markdownWithLinks, evtCard.markdownSafe]) {
+      expect(markdown).toContain('  \n2、**CCPC**  \n   _日程状态_：以通知为准');
+      expect(commonMark.render(markdown)).toContain(
+        '<strong>CCPC</strong><br />\n<em>日程状态</em>',
+      );
+    }
+    expect(buttonLabels(evtCard.keyboardWithLinks)).toEqual([
+      ['ICPC赛事', '蓝桥杯'],
+      ['全部赛事', '赛事总览'],
+    ]);
 
     const evtEmptyEnv = format('events', 'qq_official_safe', randomUUID(), {
       total: 0,
@@ -415,6 +399,11 @@ describe('Bespoke QQ Markdown & Inline Keyboard templates (qq-markdown.ts) acros
           summary: '宿舍门禁、熄灯断电与热水供应时间说明',
           ...shLoc,
         },
+        {
+          title: '常见问题',
+          summary: '常见问题',
+          ...location('/start/faq', '常见问题', SITE_ORIGIN),
+        },
       ],
       text: '🧭 校园指南检索 · 作息（共 2 篇）\n1. 新生作息生活\n• 摘要：宿舍门禁、熄灯断电与热水供应时间说明',
       link: linkLine(shLoc, true),
@@ -425,13 +414,14 @@ describe('Bespoke QQ Markdown & Inline Keyboard templates (qq-markdown.ts) acros
       isC2C: false,
     });
     assertCard(pageCard, 'page_lookup found', false);
-    expect(pageCard.markdownWithLinks).toContain('# 🧭 校园指南 · 作息');
+    expect(pageCard.markdownWithLinks).toContain('### 🧭 校园指南 · 作息');
     expect(pageCard.markdownWithLinks).toContain('_共找到 **2** 篇相关词条_');
     expect(pageCard.markdownWithLinks).toContain('[🔗阅读全文](https://scswiki.com/start/sh)');
-    expect(pageCard.markdownSafe).toContain('（**#P-START-SH**）');
-    expect(
-      pageCard.keyboardWithLinks.content.rows[0]!.buttons.map((b) => b.render_data.label),
-    ).toEqual(['阅读首篇', '换个词查', 'AI提问']);
+    expect(pageCard.markdownSafe).toContain('（**#P-START-SH**）  \n2、**常见问题**');
+    expect(buttonLabels(pageCard.keyboardWithLinks)).toEqual([
+      ['阅读首篇', '换个词查'],
+      ['AI提问'],
+    ]);
 
     const pageEmptyEnv = format('page_lookup', 'qq_official_safe', randomUUID(), {
       total: 0,
@@ -458,14 +448,14 @@ describe('Bespoke QQ Markdown & Inline Keyboard templates (qq-markdown.ts) acros
       isC2C: false,
     });
     assertCard(rankSemCard, 'leaderboard semester', false);
-    expect(rankSemCard.markdownWithLinks).toContain('# 🏅 共建贡献值排行榜');
+    expect(rankSemCard.markdownWithLinks).toContain('### 🏅 共建贡献值排行榜');
     expect(rankSemCard.markdownWithLinks).toContain('_榜单范围：**2026 秋季学期榜**_');
-    expect(rankSemCard.markdownSafe).toContain('1. 🥇 **');
-    expect(rankSemCard.markdownSafe).toContain('2. 🥈 **陈同学** — **85** 贡献值');
-    expect(rankSemCard.markdownSafe).toContain('3. 🥉 **张同学** — **55** 贡献值');
-    expect(rankSemCard.markdownSafe).toContain('4. **王同学** — **30** 贡献值');
+    expect(rankSemCard.markdownSafe).toContain('1、🥇 **');
+    expect(rankSemCard.markdownSafe).toContain('2、🥈 **陈同学** — **85** 贡献值');
+    expect(rankSemCard.markdownSafe).toContain('3、🥉 **张同学** — **55** 贡献值');
+    expect(rankSemCard.markdownSafe).toContain('4、**王同学** — **30** 贡献值');
     const semToggle = rankSemCard.keyboardCommandsOnly.content.rows[0]!.buttons[0]!;
-    expect(semToggle.render_data.label).toBe('看历史总榜');
+    expect(semToggle.render_data.label).toBe('历史总榜');
     expect(semToggle.action.data).toBe('/rank all');
 
     const rankAllEnv = format('leaderboard', 'qq_official_safe', randomUUID(), {
@@ -481,7 +471,7 @@ describe('Bespoke QQ Markdown & Inline Keyboard templates (qq-markdown.ts) acros
     assertCard(rankAllCard, 'leaderboard all-time', true);
     expect(rankAllCard.markdownWithLinks).toContain('_榜单范围：**历史总榜**_');
     const allToggle = rankAllCard.keyboardCommandsOnly.content.rows[0]!.buttons[0]!;
-    expect(allToggle.render_data.label).toBe('看本学期榜');
+    expect(allToggle.render_data.label).toBe('本学期榜');
     expect(allToggle.action.data).toBe('/rank');
 
     const rankEmptyEnv = format('leaderboard', 'qq_official_safe', randomUUID(), {
@@ -524,10 +514,10 @@ describe('Bespoke QQ Markdown & Inline Keyboard templates (qq-markdown.ts) acros
       isC2C: true,
     });
     assertCard(mePrivateCard, 'qq_binding private bound', true);
-    expect(mePrivateCard.markdownWithLinks).toContain('# 👤 我的共建名片');
+    expect(mePrivateCard.markdownWithLinks).toContain('### 👤 我的共建名片');
     expect(mePrivateCard.markdownWithLinks).toContain('_绑定账号：**林同学**_');
-    expect(mePrivateCard.markdownWithLinks).toContain('- **本学期贡献**：**120** 分 _（第 1 名）_');
-    expect(mePrivateCard.markdownWithLinks).toContain('- **待审投稿**：**2** 篇');
+    expect(mePrivateCard.markdownWithLinks).toContain('• **本学期贡献**：**120** 分 _（第 1 名）_');
+    expect(mePrivateCard.markdownWithLinks).toContain('• **待审投稿**：**2** 篇');
 
     // Regression: bound item missing pendingSubmissions / pendingCount / approvedCount / semesterRank
     const partialBoundEnv = {
@@ -554,8 +544,8 @@ describe('Bespoke QQ Markdown & Inline Keyboard templates (qq-markdown.ts) acros
     expect(partialBoundCard.markdownWithLinks).not.toContain('待审投稿');
     expect(partialBoundCard.markdownSafe).not.toContain('undefined');
     expect(partialBoundCard.markdownSafe).not.toContain('待审投稿');
-    expect(partialBoundCard.markdownWithLinks).toContain('- **本学期贡献**：**45** 分');
-    expect(partialBoundCard.markdownWithLinks).toContain('- **累计总贡献**：**80** 分');
+    expect(partialBoundCard.markdownWithLinks).toContain('• **本学期贡献**：**45** 分');
+    expect(partialBoundCard.markdownWithLinks).toContain('• **累计总贡献**：**80** 分');
 
     const meGroupEnv = format('qq_binding', 'qq_official_safe', randomUUID(), {
       text: '👤 我的共建名片 · 林同学\n• 本学期贡献：120 分\n• 累计总贡献：155 分',
@@ -563,7 +553,7 @@ describe('Bespoke QQ Markdown & Inline Keyboard templates (qq-markdown.ts) acros
     const meGroupCard = buildQqMarkdown(meGroupEnv, { siteOrigin: SITE_ORIGIN, isC2C: false });
     assertCard(meGroupCard, 'qq_binding group bound', false);
     expect(meGroupCard.markdownWithLinks).not.toContain('待审投稿');
-    expect(meGroupCard.markdownWithLinks).toContain('- **本学期贡献**：**120** 分');
+    expect(meGroupCard.markdownWithLinks).toContain('• **本学期贡献**：**120** 分');
 
     const meUnboundEnv = format('qq_binding', 'qq_official_safe', randomUUID(), {
       text: [
@@ -576,9 +566,10 @@ describe('Bespoke QQ Markdown & Inline Keyboard templates (qq-markdown.ts) acros
     const meUnboundCard = buildQqMarkdown(meUnboundEnv, { siteOrigin: SITE_ORIGIN, isC2C: false });
     assertCard(meUnboundCard, 'qq_binding unbound', false);
     expect(meUnboundCard.markdownWithLinks).toContain('**/bind 6位码**');
-    expect(
-      meUnboundCard.keyboardWithLinks.content.rows[0]!.buttons.map((b) => b.render_data.label),
-    ).toEqual(['如何绑定', '贡献排行', '去拿绑定码']);
+    expect(buttonLabels(meUnboundCard.keyboardWithLinks)).toEqual([
+      ['如何绑定', '贡献排行'],
+      ['领绑定码'],
+    ]);
 
     // 8. /bind & /unbind
     const bindOkEnv = format('bind', 'qq_official_safe', randomUUID(), {
@@ -635,20 +626,23 @@ describe('Bespoke QQ Markdown & Inline Keyboard templates (qq-markdown.ts) acros
       isC2C: false,
     });
     assertCard(askAiCard, 'ask AI answer', false);
-    expect(askAiCard.markdownWithLinks).toContain('# 💡 知识库解答');
+    expect(askAiCard.markdownWithLinks).toContain('### 💡 知识库解答');
     const qMatch = /> ❓ \*\*提问\*\*：_([^_]+)_/.exec(askAiCard.markdownWithLinks);
     expect(qMatch).not.toBeNull();
     expect([...qMatch![1]!].length).toBeLessThanOrEqual(36);
-    expect(askAiCard.markdownWithLinks).toContain('- **冬季作息（10月1日—4月30日）**：');
+    expect(askAiCard.markdownWithLinks).toContain('• **冬季作息（10月1日—4月30日）**：');
     expect(askAiCard.markdownWithLinks).toContain(
-      '- 06:00 开门，熄灯断电时间为当晚门禁时间顺延 30 分钟。',
+      '• 06:00 开门，熄灯断电时间为当晚门禁时间顺延 30 分钟。',
     );
     expect(askAiCard.markdownWithLinks).toContain(
       '> 📍 参考来源：[🔗SCSWiki 新生专题 › 新生作息生活](https://scswiki.com/start/sh)（搜索码 **#P-START-SH**）',
     );
-    expect(
-      askAiCard.keyboardWithLinks.content.rows[0]!.buttons.map((b) => b.render_data.label),
-    ).toEqual(['查看原文', '查课程资料', '查办事指南']);
+    expect(buttonLabels(askAiCard.keyboardWithLinks)).toEqual([['查看原文', '课程资料']]);
+    expect(buttonLabels(askAiCard.keyboardCommandsOnly)).toEqual([['课程资料']]);
+    expect(askAiCard.keyboardWithLinks.content.rows[0]!.buttons).toMatchObject([
+      { render_data: { style: 4 }, action: { type: 0, data: shLoc.url } },
+      { render_data: { style: 1 }, action: { type: 2, data: '/docs' } },
+    ]);
 
     const askExtractEnv = format('ask', 'qq_official_safe', randomUUID(), {
       text: '📄 站内原文摘录\n• 断电（熄灯）时间：门禁时间往后推 30 分钟。',
@@ -661,8 +655,9 @@ describe('Bespoke QQ Markdown & Inline Keyboard templates (qq-markdown.ts) acros
       rawText: '熄灯时间是什么时候',
     });
     assertCard(askExtractCard, 'ask degraded extract');
-    expect(askExtractCard.markdownWithLinks).toContain('# 📄 站内原文摘录');
+    expect(askExtractCard.markdownWithLinks).toContain('### 📄 站内原文摘录');
     expect(askExtractCard.markdownWithLinks).toContain('> ❓ **提问**：_熄灯时间是什么时候_');
+    expect(buttonLabels(askExtractCard.keyboardWithLinks)).toEqual([['查看原文', '课程资料']]);
 
     const askEmptyEnv = format('ask', 'qq_official_safe', randomUUID(), {
       text: botNoBasisText,
@@ -673,7 +668,10 @@ describe('Bespoke QQ Markdown & Inline Keyboard templates (qq-markdown.ts) acros
       rawText: '/ask 量子引力实验课',
     });
     assertCard(askEmptyCard, 'ask empty');
-    expect(askEmptyCard.markdownWithLinks.startsWith('# 🔎 暂未收录相关词条\n\n')).toBe(true);
+    expect(askEmptyCard.markdownWithLinks.startsWith('### 🔎 暂未收录相关词条\n\n')).toBe(true);
+    expect(askEmptyCard.markdownWithLinks).toContain(
+      '[🔗提交补充词条](https://scswiki.com/contribute/)',
+    );
 
     const askPrivacyEnv = format('ask', 'qq_official_safe', randomUUID(), {
       text: '🛡️ 隐私与安全提醒\n本站不收录任何个人隐私信息、联系方式或内部系统地址。',
@@ -684,11 +682,23 @@ describe('Bespoke QQ Markdown & Inline Keyboard templates (qq-markdown.ts) acros
     });
     assertCard(askPrivacyCard, 'ask privacy');
     expect(askPrivacyCard.markdownWithLinks).not.toContain('某某老师');
+    expect(askPrivacyCard.markdownWithLinks).toContain(
+      '(https://scswiki.com/about/privacy-boundary)',
+    );
 
     const askInvalidEnv = format('ask', 'qq_official_safe', randomUUID(), {
       text: '问题长度应为 2 到 200 字。',
     }).envelope;
-    assertCard(buildQqMarkdown(askInvalidEnv, { siteOrigin: SITE_ORIGIN }), 'ask invalid length');
+    const askInvalidCard = buildQqMarkdown(askInvalidEnv, { siteOrigin: SITE_ORIGIN });
+    assertCard(askInvalidCard, 'ask invalid length');
+    for (const card of [askEmptyCard, askPrivacyCard, askInvalidCard]) {
+      expect(buttonLabels(card.keyboardWithLinks)).toEqual([['课程资料', '办事指南']]);
+      expect(card.keyboardWithLinks.content.rows[0]!.buttons.map((b) => b.action.data)).toEqual([
+        '/docs',
+        '/guide',
+      ]);
+      expect(card.keyboardWithLinks).toEqual(card.keyboardCommandsOnly);
+    }
 
     // Error card, blocked card, and adversarial ensureSafeMarkdown / ensureSafeKeyboard
     assertCard(
@@ -702,6 +712,16 @@ describe('Bespoke QQ Markdown & Inline Keyboard templates (qq-markdown.ts) acros
       text: blocked,
     }).envelope;
     assertCard(buildQqMarkdown(blockedEnv, { siteOrigin: SITE_ORIGIN }), 'blocked card');
+
+    for (const command of ['events', 'page_lookup', 'bind'] as const) {
+      const { envelope } = format(command, 'qq_official_safe', randomUUID(), {
+        text: '请检查输入内容后重试。',
+      });
+      assertCard(buildQqMarkdown(envelope), `${command} invalid input`);
+    }
+    const fallback = ensureSafeMarkdown('');
+    assertTencentMarkdownSyntax(fallback, 'empty markdown fallback');
+    expect(() => assertQqSafe(fallback)).not.toThrow();
 
     const sanitizedAdversarial = ensureSafeMarkdown(
       '# 测试\n\n访问 https://evil.example/a 与 www.foo.cn、192.168.1.1、admin@test.cn、`code`\n| A | B |\n|---|---|\n| 1 | 2 |',
@@ -753,7 +773,70 @@ describe('Bespoke QQ Markdown & Inline Keyboard templates (qq-markdown.ts) acros
       commandsOnly: true,
       label: 'ensureSafeKeyboard',
     });
+    expect(buttonLabels(sanitizedKb)).toEqual([['超长按钮']]);
     expect(() => assertQqSafe(sanitizedKb)).not.toThrow();
+
+    const fallbackKb = ensureSafeKeyboard({ content: { rows: [] } });
+    assertKeyboardConstraints(fallbackKb, {
+      isC2C: false,
+      commandsOnly: true,
+      label: 'empty keyboard fallback',
+    });
+    expect(() => assertQqSafe(fallbackKb)).not.toThrow();
+  });
+
+  it('repacks oversized command rows and clamps mixed labels without splitting characters', () => {
+    const sample =
+      buildQqErrorMarkdown('请稍后重试').keyboardCommandsOnly.content.rows[0]!.buttons[0]!;
+    const labels = [
+      'ICPC赛事报名',
+      'Web前端',
+      'AI提问',
+      '123456789',
+      '课程资料库',
+      '📚📚📚📚',
+      '多余',
+    ];
+    const buttons = labels.map((label, id) => ({
+      ...sample,
+      id: String(id),
+      render_data: { ...sample.render_data, label },
+    }));
+    const keyboard = ensureSafeKeyboard({ content: { rows: [{ buttons }] } });
+    assertKeyboardConstraints(keyboard, { isC2C: false, commandsOnly: true, label: 'oversized' });
+    expect(buttonLabels(keyboard)).toEqual([
+      ['ICPC赛事', 'Web前端'],
+      ['AI提问', '12345678'],
+      ['课程资料', '📚📚📚'],
+    ]);
+    expect(() => assertQqSafe(keyboard)).not.toThrow();
+  });
+
+  it('keeps AI lists together across blank lines and separates prose without changing the REST reply', () => {
+    const { envelope, body } = format('ask', 'qq_official_safe', randomUUID(), {
+      text: [
+        '💡 知识库解答',
+        '• 技能实训：Web前端设计、程序设计技能 I/II',
+        '- 专业实训：专业实训 1、专业实训 2',
+        '操作步骤如下。',
+        '1. 检索: /docs 操作系统',
+        '-',
+        '2. 阅读：_资料页_',
+      ].join('\n\n'),
+    });
+    const card = buildQqMarkdown(envelope, { rawText: '/ask 实训有哪些' });
+    assertCard(card, 'ask without source');
+    for (const markdown of [card.markdownWithLinks, card.markdownSafe]) {
+      expect(markdown).toContain(
+        '• **技能实训**：Web前端设计、程序设计技能 I/II  \n• **专业实训**：专业实训 1、专业实训 2\n\n操作步骤如下。\n\n1、**检索**：**/docs 操作系统**  \n2、**阅读**：_资料页_',
+      );
+      expect(commonMark.render(markdown)).toContain(
+        '<p>1、<strong>检索</strong>：<strong>/docs 操作系统</strong><br />\n2、<strong>阅读</strong>：<em>资料页</em></p>',
+      );
+    }
+    expect(buttonLabels(card.keyboardWithLinks)).toEqual([['课程资料', '办事指南']]);
+    expect(card.keyboardWithLinks).toEqual(card.keyboardCommandsOnly);
+    expect(JSON.stringify(envelope)).toBe(body);
   });
 
   it('extracts valid REFIDX_ tokens from message_scene.ext and rejects ROBOT1.0_ / malformed tokens', () => {

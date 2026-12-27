@@ -32,7 +32,10 @@ export type BuildQqMarkdownOptions = {
 const DEFAULT_SITE_ORIGIN = 'https://scswiki.com';
 const UNSUPPORT_TIPS = '请升级最新版QQ体验';
 const MAX_BUTTON_ROWS = 3;
-const MAX_BUTTONS_PER_ROW = 3;
+const MAX_BUTTONS_PER_ROW = 2;
+
+// QQ Mobile adds margins around native list items. Keep each list in one paragraph.
+const HARD_BREAK = '  \n';
 
 const tableSeparatorPattern = /^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$/;
 const horizontalRulePattern = /^\s*(?:---+|\*\*\*+|___+)\s*$/;
@@ -103,77 +106,37 @@ export function mdLink(label: string, url: string): string {
 function clampButtonLabel(rawLabel: string, safe: boolean): string {
   const cleaned = cleanInline(rawLabel, safe);
   let out = '';
-  let count = 0;
+  let width = 0;
+  let bytes = 0;
   for (const ch of cleaned) {
-    const next = out + ch;
-    if (count + 1 > 10 || Buffer.byteLength(next, 'utf8') > 18) break;
-    out = next;
-    count += 1;
+    const size = Buffer.byteLength(ch, 'utf8');
+    // Reserve one full character cell per non-ASCII code point.
+    width += size === 1 ? 1 : 2;
+    bytes += size;
+    if (width > 8 || bytes > 12) break;
+    out += ch;
   }
   return out || '快捷操作';
 }
 
-function packRows(specs: readonly ButtonSpec[]): ButtonSpec[][] {
-  if (specs.length === 0) return [];
-  const capped = specs.slice(0, MAX_BUTTON_ROWS * MAX_BUTTONS_PER_ROW);
-  if (capped.length <= 3) return [capped];
-  if (capped.length === 4) return [capped.slice(0, 2), capped.slice(2, 4)];
-  const rows: ButtonSpec[][] = [];
-  for (let i = 0; i < capped.length && rows.length < MAX_BUTTON_ROWS; i += MAX_BUTTONS_PER_ROW) {
-    rows.push(capped.slice(i, i + MAX_BUTTONS_PER_ROW));
+function packRows<T>(buttons: readonly T[]): T[][] {
+  const rows: T[][] = [];
+  for (let i = 0; i < buttons.length && rows.length < MAX_BUTTON_ROWS; i += MAX_BUTTONS_PER_ROW) {
+    rows.push(buttons.slice(i, i + MAX_BUTTONS_PER_ROW));
   }
   return rows;
 }
 
-function buildKeyboardFromRows(
-  specRows: readonly (readonly ButtonSpec[])[],
+function buildKeyboard(
+  specs: readonly ButtonSpec[],
   isC2C: boolean,
   safeCommandsOnly: boolean,
 ): QqKeyboard {
-  const flatFiltered: ButtonSpec[] = [];
-  let primarySeen = false;
-
-  for (const row of specRows) {
-    for (const spec of row) {
-      if (safeCommandsOnly && spec.kind !== 'cmd') continue;
-      if (spec.style === 4) {
-        if (primarySeen) {
-          flatFiltered.push({ ...spec, style: 1 });
-        } else {
-          primarySeen = true;
-          flatFiltered.push(spec);
-        }
-      } else {
-        flatFiltered.push(spec);
-      }
-    }
-  }
-
-  // Preserve caller's explicit row grouping when valid (1..3 rows, 1..3 buttons each); otherwise pack balanced rows
-  let effectiveRows: readonly (readonly ButtonSpec[])[];
-  if (!safeCommandsOnly) {
-    const nonEmpty = specRows.filter((r) => r.length > 0);
-    const validExplicit =
-      nonEmpty.length >= 1 &&
-      nonEmpty.length <= MAX_BUTTON_ROWS &&
-      nonEmpty.every((r) => r.length >= 1 && r.length <= MAX_BUTTONS_PER_ROW);
-    effectiveRows = validExplicit ? nonEmpty : packRows(flatFiltered);
-  } else {
-    const filteredExplicit = specRows
-      .map((r) => r.filter((s) => s.kind === 'cmd'))
-      .filter((r) => r.length > 0);
-    const validFiltered =
-      filteredExplicit.length >= 1 &&
-      filteredExplicit.length <= MAX_BUTTON_ROWS &&
-      filteredExplicit.every((r) => r.length >= 1 && r.length <= MAX_BUTTONS_PER_ROW) &&
-      !(filteredExplicit.length >= 2 && filteredExplicit.every((r) => r.length === 1));
-    effectiveRows = validFiltered ? filteredExplicit : packRows(flatFiltered);
-  }
-
+  const buttons = safeCommandsOnly ? specs.filter((spec) => spec.kind === 'cmd') : specs;
   let seqId = 1;
   let usedPrimary = false;
-  const rows: QqKeyboardRow[] = effectiveRows.slice(0, MAX_BUTTON_ROWS).map((rowSpecs) => ({
-    buttons: rowSpecs.slice(0, MAX_BUTTONS_PER_ROW).map((spec): QqKeyboardButton => {
+  const rows: QqKeyboardRow[] = packRows(buttons).map((rowSpecs) => ({
+    buttons: rowSpecs.map((spec): QqKeyboardButton => {
       const id = `btn_${seqId++}`;
       const label = clampButtonLabel(spec.label, safeCommandsOnly || spec.kind === 'cmd');
       let style: QqButtonStyle = spec.style ?? 1;
@@ -221,62 +184,54 @@ function buildKeyboardFromRows(
 }
 
 function buildKeyboardPair(
-  specRows: readonly (readonly ButtonSpec[])[],
+  specs: readonly ButtonSpec[],
   isC2C: boolean,
 ): { keyboardWithLinks: QqKeyboard; keyboardCommandsOnly: QqKeyboard } {
-  const keyboardWithLinks = buildKeyboardFromRows(specRows, isC2C, false);
-  const keyboardCommandsOnly = ensureSafeKeyboard(
-    buildKeyboardFromRows(specRows, isC2C, true),
-    isC2C,
-  );
+  const keyboardWithLinks = buildKeyboard(specs, isC2C, false);
+  const keyboardCommandsOnly = ensureSafeKeyboard(buildKeyboard(specs, isC2C, true), isC2C);
   return { keyboardWithLinks, keyboardCommandsOnly };
 }
 
 export function ensureSafeKeyboard(keyboard: QqKeyboard, isC2C = false): QqKeyboard {
-  const fallbackSpecs: ButtonSpec[][] = [
-    [
-      { kind: 'cmd', label: '查看指令', data: '/help', style: 1 },
-      { kind: 'cmd', label: '课程资料', data: '/docs', style: 0 },
-    ],
+  const fallbackSpecs: ButtonSpec[] = [
+    { kind: 'cmd', label: '查看指令', data: '/help', style: 1 },
+    { kind: 'cmd', label: '课程资料', data: '/docs', style: 0 },
   ];
-  const onlyCommands: QqKeyboardRow[] = keyboard.content.rows
-    .slice(0, MAX_BUTTON_ROWS)
-    .map((row) => ({
-      buttons: row.buttons
-        .filter((btn) => btn.action.type === 2)
-        .slice(0, MAX_BUTTONS_PER_ROW)
-        .map((btn) => {
-          const label = clampButtonLabel(btn.render_data.label, true);
-          return {
-            id: toQqSafeText(btn.id).trim() || 'btn_1',
-            render_data: {
-              label,
-              visited_label: label,
-              style: btn.render_data.style,
-            },
-            action: {
-              type: 2 as const,
-              permission: { type: 2 as const },
-              data: toQqSafeText(btn.action.data).trim() || '/help',
-              reply: false,
-              enter: isC2C,
-              unsupport_tips: UNSUPPORT_TIPS,
-            },
-          };
-        }),
-    }))
-    .filter((row) => row.buttons.length > 0);
+  const commands = keyboard.content.rows.flatMap((row) =>
+    row.buttons.filter((btn) => btn.action.type === 2),
+  );
+  const onlyCommands: QqKeyboardRow[] = packRows(commands).map((buttons) => ({
+    buttons: buttons.map((btn) => {
+      const label = clampButtonLabel(btn.render_data.label, true);
+      return {
+        id: toQqSafeText(btn.id).trim() || 'btn_1',
+        render_data: {
+          label,
+          visited_label: label,
+          style: btn.render_data.style,
+        },
+        action: {
+          type: 2 as const,
+          permission: { type: 2 as const },
+          data: toQqSafeText(btn.action.data).trim() || '/help',
+          reply: false,
+          enter: isC2C,
+          unsupport_tips: UNSUPPORT_TIPS,
+        },
+      };
+    }),
+  }));
 
   const candidate: QqKeyboard =
     onlyCommands.length > 0
       ? { content: { rows: onlyCommands } }
-      : buildKeyboardFromRows(fallbackSpecs, isC2C, true);
+      : buildKeyboard(fallbackSpecs, isC2C, true);
 
   try {
     assertQqSafe(candidate);
     return candidate;
   } catch {
-    return buildKeyboardFromRows(fallbackSpecs, isC2C, true);
+    return buildKeyboard(fallbackSpecs, isC2C, true);
   }
 }
 
@@ -321,40 +276,31 @@ function formatKeyValueLine(raw: string): string {
 function renderBodyBlocks(rawBody: string, safe: boolean): string[] {
   const cleaned = stripBackticksAndTables(rawBody);
   const blocks: string[] = [];
-  let list: { kind: 'ul' | 'ol'; lines: string[] } | null = null;
+  const list: string[] = [];
 
   const flush = () => {
-    if (list && list.lines.length > 0) {
-      blocks.push(list.lines.join('\n'));
+    if (list.length) {
+      blocks.push(list.join(HARD_BREAK));
+      list.length = 0;
     }
-    list = null;
   };
 
   for (const rawLine of cleaned.split('\n')) {
     const line = (safe ? toQqSafeText(rawLine) : rawLine).replace(/[ \t]+/g, ' ').trim();
-    if (!line || horizontalRulePattern.test(line)) {
-      flush();
-      continue;
-    }
-
     const strippedLine = line.replace(/^(?:>\s*)+/, '').replace(/^#{1,6}\s+/, '');
+    if (!strippedLine || horizontalRulePattern.test(strippedLine)) continue;
+    // A marker left after content sanitization would still create an empty native list.
+    if (/^(?:[-*+•·▪▸]|\d+[.)、])$/u.test(strippedLine)) continue;
+
     const bulletMatch = /^(?:[•·▪▸]\s*|[-*+]\s+)(.+)$/u.exec(strippedLine);
     if (bulletMatch) {
-      if (list?.kind !== 'ul') {
-        flush();
-        list = { kind: 'ul', lines: [] };
-      }
-      list.lines.push(`- ${formatKeyValueLine(bulletMatch[1]!)}`);
+      list.push(`• ${formatKeyValueLine(bulletMatch[1]!)}`);
       continue;
     }
 
-    const orderedMatch = /^(\d+)\.\s+(.+)$/u.exec(strippedLine);
+    const orderedMatch = /^(\d+)(?:[.)]\s+|、\s*)(.+)$/u.exec(strippedLine);
     if (orderedMatch) {
-      if (list?.kind !== 'ol') {
-        flush();
-        list = { kind: 'ol', lines: [] };
-      }
-      list.lines.push(`${orderedMatch[1]!}. ${formatKeyValueLine(orderedMatch[2]!)}`);
+      list.push(`${orderedMatch[1]!}、${formatKeyValueLine(orderedMatch[2]!)}`);
       continue;
     }
 
@@ -412,19 +358,12 @@ function assembleCard(
   footerQuote: string,
   noticesQuote: string,
 ): string {
-  const parts = [...blocks.filter(Boolean)];
-  if (footerQuote) {
-    parts.push('***', footerQuote);
-  }
-  if (noticesQuote) {
-    parts.push(noticesQuote);
-  }
-  return parts.join('\n\n').trim();
+  return [...blocks, footerQuote, noticesQuote].filter(Boolean).join('\n\n').trim();
 }
 
 export function ensureSafeMarkdown(markdown: string): string {
   const candidate = stripBackticksAndTables(markdown).trim();
-  if (!candidate) return `# 📢 内容展示提示\n\n${blocked}`;
+  if (!candidate) return `### 📢 内容展示提示\n\n${blocked}`;
   try {
     assertQqSafe({ text: candidate });
     return candidate;
@@ -435,7 +374,7 @@ export function ensureSafeMarkdown(markdown: string): string {
       assertQqSafe({ text: sanitized });
       return sanitized;
     } catch {
-      return `# 📢 内容展示提示\n\n${blocked}`;
+      return `### 📢 内容展示提示\n\n${blocked}`;
     }
   }
 }
@@ -446,7 +385,7 @@ function finalizeCard(
   blocksSafe: string[],
   footerSafe: string,
   notices: readonly string[],
-  buttonRows: readonly (readonly ButtonSpec[])[],
+  buttons: readonly ButtonSpec[],
   isC2C: boolean,
 ): QqMarkdownPair {
   const noticesLinks = renderNoticesQuote(notices, false);
@@ -455,7 +394,7 @@ function finalizeCard(
     assembleCard(blocksLinks, footerLinks, noticesLinks),
   ).trim();
   const markdownSafe = ensureSafeMarkdown(assembleCard(blocksSafe, footerSafe, noticesSafe));
-  const { keyboardWithLinks, keyboardCommandsOnly } = buildKeyboardPair(buttonRows, isC2C);
+  const { keyboardWithLinks, keyboardCommandsOnly } = buildKeyboardPair(buttons, isC2C);
   assertQqSafe({ markdown: markdownSafe, keyboard: keyboardCommandsOnly });
   return {
     markdownWithLinks,
@@ -516,19 +455,15 @@ export function buildQqErrorMarkdown(
   const siteOrigin = normalizeSiteOrigin(opts.siteOrigin);
   const isC2C = Boolean(opts.isC2C);
   const rootUrl = buildSiteUrl('/', siteOrigin);
-  const cleanLinks = boldCommandsAndCodes(cleanInline(message, false));
-  const cleanSafe = boldCommandsAndCodes(cleanInline(message, true));
-  const buttons: ButtonSpec[][] = [
-    [
-      { kind: 'cmd', label: '查看指令', data: '/help', style: 1 },
-      { kind: 'cmd', label: '课程资料', data: '/docs', style: 0 },
-      { kind: 'url', label: '打开知识库', url: rootUrl, style: 4 },
-    ],
+  const buttons: ButtonSpec[] = [
+    { kind: 'cmd', label: '查看指令', data: '/help', style: 1 },
+    { kind: 'cmd', label: '课程资料', data: '/docs', style: 0 },
+    { kind: 'url', label: '站内首页', url: rootUrl, style: 4 },
   ];
   return finalizeCard(
-    ['# ⚠️ 服务提示', cleanLinks],
+    ['### ⚠️ 服务提示', ...renderBodyBlocks(message, false)],
     `> 🌐 站点导航：${mdLink('打开 SCSWiki 首页', rootUrl)}`,
-    ['# ⚠️ 服务提示', cleanSafe],
+    ['### ⚠️ 服务提示', ...renderBodyBlocks(message, true)],
     '> 💡 提示：发送 **/help** 查看可用指令与查询示例',
     [],
     buttons,
@@ -555,17 +490,15 @@ export function buildQqMarkdown(
 
   if (coreBody === blocked) {
     return finalizeCard(
-      ['# 📢 内容展示提示', blocked],
+      ['### 📢 内容展示提示', blocked],
       `> 🌐 站点导航：${mdLink('打开 SCSWiki 首页', rootUrl)}`,
-      ['# 📢 内容展示提示', blocked],
+      ['### 📢 内容展示提示', blocked],
       '> 💡 提示：发送 **/help** 查看全部指令',
       notices,
       [
-        [
-          { kind: 'cmd', label: '查看指令', data: '/help', style: 1 },
-          { kind: 'cmd', label: '课程资料', data: '/docs', style: 0 },
-          { kind: 'url', label: '打开知识库', url: rootUrl, style: 4 },
-        ],
+        { kind: 'cmd', label: '查看指令', data: '/help', style: 1 },
+        { kind: 'cmd', label: '课程资料', data: '/docs', style: 0 },
+        { kind: 'url', label: '站内首页', url: rootUrl, style: 4 },
       ],
       isC2C,
     );
@@ -577,25 +510,21 @@ export function buildQqMarkdown(
 
       if (bareKind === 'docs') {
         const blocks = [
-          '# 📚 课程资料快捷检索',
+          '### 📚 课程资料快捷检索',
           '_点击下方热门课程按钮，或输入 **/docs 课程名** 查询：_',
           [
-            '- **专业核心课**：支持查询 **操作系统**、**计算机网络**、**数据结构** 等历年资料',
-            '- **编程与开发**：支持查询 **C语言**、**Web前端**、**数据库** 等讲义与实验包',
-            '- **搜索码直达**：可直接发送如 **#M-OS**、**#M-CN** 的站内搜索码',
-          ].join('\n'),
+            '• **专业核心课**：支持查询 **操作系统**、**计算机网络**、**数据结构** 等历年资料',
+            '• **编程与开发**：支持查询 **C语言**、**Web前端**、**数据库** 等讲义与实验包',
+            '• **搜索码直达**：可直接发送如 **#M-OS**、**#M-CN** 的站内搜索码',
+          ].join(HARD_BREAK),
         ];
-        const buttons: ButtonSpec[][] = [
-          [
-            { kind: 'cmd', label: '操作系统', data: '/docs 操作系统', style: 1 },
-            { kind: 'cmd', label: '计算机网络', data: '/docs 计算机网络', style: 1 },
-            { kind: 'cmd', label: '数据结构', data: '/docs 数据结构', style: 1 },
-          ],
-          [
-            { kind: 'cmd', label: 'Web前端', data: '/docs Web前端', style: 1 },
-            { kind: 'cmd', label: 'C语言', data: '/docs C语言', style: 1 },
-            { kind: 'url', label: '全部资料库', url: materialsIndexUrl, style: 4 },
-          ],
+        const buttons: ButtonSpec[] = [
+          { kind: 'cmd', label: '操作系统', data: '/docs 操作系统', style: 1 },
+          { kind: 'cmd', label: '计网资料', data: '/docs 计算机网络', style: 1 },
+          { kind: 'cmd', label: '数据结构', data: '/docs 数据结构', style: 1 },
+          { kind: 'cmd', label: 'Web前端', data: '/docs Web前端', style: 1 },
+          { kind: 'cmd', label: 'C语言', data: '/docs C语言', style: 1 },
+          { kind: 'url', label: '全部资料', url: materialsIndexUrl, style: 4 },
         ];
         return finalizeCard(
           blocks,
@@ -610,24 +539,20 @@ export function buildQqMarkdown(
 
       if (bareKind === 'guide') {
         const blocks = [
-          '# 🧭 校园办事与生活指南',
+          '### 🧭 校园办事与生活指南',
           '_点击下方高频指南按钮，或输入 **/guide 关键词** 查询：_',
           [
-            '- **学业与教务**：快速查询 **转专业**、**选课**、**奖助学金**、**保研** 等政策流程',
-            '- **校园与生活**：快速查询 **作息**、**地图**、**校园网**、**缴费** 等实用指南',
-            '- **搜索码直达**：可直接发送如 **#P-START-SH**、**#P-SERVICES-TRANSFER-MAJOR**',
-          ].join('\n'),
+            '• **学业与教务**：快速查询 **转专业**、**选课**、**奖助学金**、**保研** 等政策流程',
+            '• **校园与生活**：快速查询 **作息**、**地图**、**校园网**、**缴费** 等实用指南',
+            '• **搜索码直达**：可直接发送如 **#P-START-SH**、**#P-SERVICES-TRANSFER-MAJOR**',
+          ].join(HARD_BREAK),
         ];
-        const buttons: ButtonSpec[][] = [
-          [
-            { kind: 'cmd', label: '本科转专业', data: '/guide 转专业', style: 1 },
-            { kind: 'cmd', label: '通识选课', data: '/guide 选课', style: 1 },
-          ],
-          [
-            { kind: 'cmd', label: '新生作息', data: '/guide 作息', style: 1 },
-            { kind: 'cmd', label: '校园地图', data: '/guide 地图', style: 1 },
-            { kind: 'url', label: '办事指南页', url: servicesIndexUrl, style: 4 },
-          ],
+        const buttons: ButtonSpec[] = [
+          { kind: 'cmd', label: '转专业', data: '/guide 转专业', style: 1 },
+          { kind: 'cmd', label: '通识选课', data: '/guide 选课', style: 1 },
+          { kind: 'cmd', label: '新生作息', data: '/guide 作息', style: 1 },
+          { kind: 'cmd', label: '校园地图', data: '/guide 地图', style: 1 },
+          { kind: 'url', label: '办事指南', url: servicesIndexUrl, style: 4 },
         ];
         return finalizeCard(
           blocks,
@@ -642,25 +567,21 @@ export function buildQqMarkdown(
 
       if (bareKind === 'ask') {
         const blocks = [
-          '# 💡 AI 知识库问答',
+          '### 💡 AI 知识库问答',
           '_直接 @机器人 提问，或点击下方常见问题一键试问：_',
           [
-            '- **提问方式**：发送 **/ask 问题**，或在群聊中直接 **@机器人 提问**',
-            '- **有据可查**：严格依据 SCSWiki 站内词条与办事指南作答并附出处',
-            '- **推荐字数**：单次提问请保持在 **2—200 字** 以内，关键词越明确越精准',
-          ].join('\n'),
+            '• **提问方式**：发送 **/ask 问题**，或在群聊中直接 **@机器人 提问**',
+            '• **有据可查**：严格依据 SCSWiki 站内词条与办事指南作答并附出处',
+            '• **推荐字数**：单次提问请保持在 **2—200 字** 以内，关键词越明确越精准',
+          ].join(HARD_BREAK),
         ];
-        const buttons: ButtonSpec[][] = [
-          [
-            { kind: 'cmd', label: '宿舍门禁', data: '/ask 宿舍门禁与熄灯时间', style: 1 },
-            { kind: 'cmd', label: '转专业条件', data: '/ask 转专业需要什么条件', style: 1 },
-            { kind: 'cmd', label: '怎么选课', data: '/ask 通识课怎么选', style: 1 },
-          ],
-          [
-            { kind: 'cmd', label: '查课程资料', data: '/docs', style: 0 },
-            { kind: 'cmd', label: '查办事指南', data: '/guide', style: 0 },
-            { kind: 'url', label: '常见问题页', url: faqUrl, style: 4 },
-          ],
+        const buttons: ButtonSpec[] = [
+          { kind: 'cmd', label: '宿舍门禁', data: '/ask 宿舍门禁与熄灯时间', style: 1 },
+          { kind: 'cmd', label: '转专业', data: '/ask 转专业需要什么条件', style: 1 },
+          { kind: 'cmd', label: '怎么选课', data: '/ask 通识课怎么选', style: 1 },
+          { kind: 'cmd', label: '课程资料', data: '/docs', style: 0 },
+          { kind: 'cmd', label: '办事指南', data: '/guide', style: 0 },
+          { kind: 'url', label: '常见问答', url: faqUrl, style: 4 },
         ];
         return finalizeCard(
           blocks,
@@ -677,20 +598,18 @@ export function buildQqMarkdown(
         const acctCode = quickCodeOf('/account/');
         const acctSearchCode = acctCode ? `#${acctCode.code}` : '#P-ACCOUNT';
         const blocks = [
-          '# 🔗 绑定 SCSWiki 网站账号',
+          '### 🔗 绑定 SCSWiki 网站账号',
           '_绑定后即可在 QQ 查看个人贡献积分、榜单名次与投稿审核进度：_',
           [
-            '1. **登录网站** — 进入个人中心「QQ 绑定」',
-            '2. **生成绑定码** — 获取 10 分钟有效的 6 位码',
-            '3. **发送指令** — 在群内或私聊发送 **/bind 6位码**',
-          ].join('\n'),
+            '1、**登录网站** — 进入个人中心「QQ 绑定」',
+            '2、**生成绑定码** — 获取 10 分钟有效的 6 位码',
+            '3、**发送指令** — 在群内或私聊发送 **/bind 6位码**',
+          ].join(HARD_BREAK),
         ];
-        const buttons: ButtonSpec[][] = [
-          [
-            { kind: 'url', label: '获取绑定码', url: accountUrl, style: 4 },
-            { kind: 'cmd', label: '我的贡献', data: '/me', style: 1 },
-            { kind: 'cmd', label: '贡献排行', data: '/rank', style: 0 },
-          ],
+        const buttons: ButtonSpec[] = [
+          { kind: 'url', label: '领绑定码', url: accountUrl, style: 4 },
+          { kind: 'cmd', label: '我的贡献', data: '/me', style: 1 },
+          { kind: 'cmd', label: '贡献排行', data: '/rank', style: 0 },
         ];
         return finalizeCard(
           blocks,
@@ -704,35 +623,31 @@ export function buildQqMarkdown(
       }
 
       const blocks = [
-        '# 📖 SCSWiki 知识库助手',
+        '### 📖 SCSWiki 知识库助手',
         '_西华师大计算机学院共建知识库 · 群聊快捷导航_',
-        '### 📚 课程与办事',
+        '#### 📚 课程与办事',
         [
-          '- **/docs 课程名** — 检索试卷、笔记与实训包',
-          '- **/guide 关键词** — 查询转专业、选课与校园服务',
-        ].join('\n'),
-        '### 🏆 赛事与问答',
+          '• **/docs 课程名** — 检索试卷、笔记与实训包',
+          '• **/guide 关键词** — 查询转专业、选课与校园服务',
+        ].join(HARD_BREAK),
+        '#### 🏆 赛事与问答',
         [
-          '- **/events [关键词]** — 查看学科竞赛与活动日程',
-          '- **/ask 问题** — 基于站内资料的 AI 解答（也可直接 @提问）',
-        ].join('\n'),
-        '### 👤 共建与积分',
+          '• **/events [关键词]** — 查看学科竞赛与活动日程',
+          '• **/ask 问题** — 基于站内资料的 AI 解答（也可直接 @提问）',
+        ].join(HARD_BREAK),
+        '#### 👤 共建与积分',
         [
-          '- **/rank [all]** — 查看本学期或历史总贡献榜',
-          '- **/me** ｜ **/bind 6位码** ｜ **/unbind** — 账号绑定与个人积分',
-        ].join('\n'),
+          '• **/rank [all]** — 查看本学期或历史总贡献榜',
+          '• **/me** ｜ **/bind 6位码** ｜ **/unbind** — 账号绑定与个人积分',
+        ].join(HARD_BREAK),
       ];
-      const buttons: ButtonSpec[][] = [
-        [
-          { kind: 'cmd', label: '课程资料', data: '/docs', style: 1 },
-          { kind: 'cmd', label: '校园指南', data: '/guide', style: 1 },
-          { kind: 'cmd', label: '竞赛活动', data: '/events', style: 1 },
-        ],
-        [
-          { kind: 'cmd', label: '贡献排行', data: '/rank', style: 1 },
-          { kind: 'cmd', label: '我的贡献', data: '/me', style: 0 },
-          { kind: 'url', label: '打开知识库', url: rootUrl, style: 4 },
-        ],
+      const buttons: ButtonSpec[] = [
+        { kind: 'cmd', label: '课程资料', data: '/docs', style: 1 },
+        { kind: 'cmd', label: '校园指南', data: '/guide', style: 1 },
+        { kind: 'cmd', label: '竞赛活动', data: '/events', style: 1 },
+        { kind: 'cmd', label: '贡献排行', data: '/rank', style: 1 },
+        { kind: 'cmd', label: '我的贡献', data: '/me', style: 0 },
+        { kind: 'url', label: '站内首页', url: rootUrl, style: 4 },
       ];
       return finalizeCard(
         blocks,
@@ -747,22 +662,18 @@ export function buildQqMarkdown(
 
     case 'materials': {
       if (envelope.items.length === 0) {
-        const emptyButtons: ButtonSpec[][] = [
-          [
-            { kind: 'cmd', label: '操作系统', data: '/docs 操作系统', style: 1 },
-            { kind: 'cmd', label: '计算机网络', data: '/docs 计算机网络', style: 1 },
-            { kind: 'cmd', label: '数据结构', data: '/docs 数据结构', style: 1 },
-          ],
-          [
-            { kind: 'cmd', label: '换门课程', data: '/docs', style: 0 },
-            { kind: 'url', label: '全部资料库', url: materialsIndexUrl, style: 4 },
-          ],
+        const emptyButtons: ButtonSpec[] = [
+          { kind: 'cmd', label: '操作系统', data: '/docs 操作系统', style: 1 },
+          { kind: 'cmd', label: '计网资料', data: '/docs 计算机网络', style: 1 },
+          { kind: 'cmd', label: '数据结构', data: '/docs 数据结构', style: 1 },
+          { kind: 'cmd', label: '换门课程', data: '/docs', style: 0 },
+          { kind: 'url', label: '全部资料', url: materialsIndexUrl, style: 4 },
         ];
         if (!coreBody.startsWith('📚')) {
           return finalizeCard(
-            ['# ⚠️ 检索输入提示', ...renderBodyBlocks(coreBody, false)],
+            ['### ⚠️ 检索输入提示', ...renderBodyBlocks(coreBody, false)],
             `> 📂 资料总览：${mdLink('浏览全部课程资料', materialsIndexUrl)} ｜ ${mdLink('打开 SCSWiki 首页', rootUrl)}`,
-            ['# ⚠️ 检索输入提示', ...renderBodyBlocks(coreBody, true)],
+            ['### ⚠️ 检索输入提示', ...renderBodyBlocks(coreBody, true)],
             '> 💡 示例：发送 **/docs 操作系统** 或 **#M-OS** 检索课程资料',
             notices,
             emptyButtons,
@@ -771,9 +682,9 @@ export function buildQqMarkdown(
         }
         const rest = coreBody.replace(/^📚[^\n]*\n?/u, '').trim();
         return finalizeCard(
-          ['# 📚 课程资料检索', ...renderBodyBlocks(rest, false)],
+          ['### 📚 课程资料检索', ...renderBodyBlocks(rest, false)],
           `> 📂 资料总览：${mdLink('浏览全部课程资料', materialsIndexUrl)} ｜ ${mdLink('打开 SCSWiki 首页', rootUrl)}`,
-          ['# 📚 课程资料检索', ...renderBodyBlocks(rest, true)],
+          ['### 📚 课程资料检索', ...renderBodyBlocks(rest, true)],
           '> 💡 提示：可换个课程简称或发送如 **#M-OS** 的站内搜索码重试',
           notices,
           emptyButtons,
@@ -796,18 +707,18 @@ export function buildQqMarkdown(
             item.searchCode !== first.searchCode
               ? ` · ${mdLink(`打开${cleanInline(item.course, false)}资料页`, itemUrl)}`
               : '';
-          return `${idx + 1}. **${cleanInline(item.title, false)}**${meta ? ` _（${meta}）_` : ''}${suffix}`;
+          return `${idx + 1}、**${cleanInline(item.title, false)}**${meta ? ` _（${meta}）_` : ''}${suffix}`;
         })
-        .join('\n');
+        .join(HARD_BREAK);
 
       const listSafe = envelope.items
         .map((item, idx) => {
           const meta = [cleanInline(item.format, true), cleanInline(item.sizeLabel, true)]
             .filter(Boolean)
             .join(' · ');
-          return `${idx + 1}. **${cleanInline(item.title, true)}**${meta ? ` _（${meta}）_` : ''}`;
+          return `${idx + 1}、**${cleanInline(item.title, true)}**${meta ? ` _（${meta}）_` : ''}`;
         })
-        .join('\n');
+        .join(HARD_BREAK);
 
       const footerLinks = renderConciseSourceFooter(
         '课程主页',
@@ -824,23 +735,21 @@ export function buildQqMarkdown(
         '/materials/',
       );
 
-      const buttons: ButtonSpec[][] = [
-        [
-          { kind: 'url', label: '打开资料页', url: firstUrl, style: 4 },
-          { kind: 'cmd', label: '换门课程', data: '/docs', style: 1 },
-          { kind: 'cmd', label: '贡献排行', data: '/rank', style: 0 },
-        ],
+      const buttons: ButtonSpec[] = [
+        { kind: 'url', label: '看资料页', url: firstUrl, style: 4 },
+        { kind: 'cmd', label: '换门课程', data: '/docs', style: 1 },
+        { kind: 'cmd', label: '贡献排行', data: '/rank', style: 0 },
       ];
 
       return finalizeCard(
         [
-          `# 📚 课程资料 · ${courseLinks}`,
+          `### 📚 课程资料 · ${courseLinks}`,
           `_共收录 **${envelope.meta.total}** 份资料（点击链接或用搜索码直达下载）_`,
           listLinks,
         ],
         footerLinks,
         [
-          `# 📚 课程资料 · ${courseSafe}`,
+          `### 📚 课程资料 · ${courseSafe}`,
           `_共收录 **${envelope.meta.total}** 份资料（可在站内用搜索码直达下载）_`,
           listSafe,
         ],
@@ -852,23 +761,19 @@ export function buildQqMarkdown(
     }
 
     case 'events': {
-      const eventButtons: ButtonSpec[][] = [
-        [
-          { kind: 'cmd', label: 'ICPC赛事', data: '/events ICPC', style: 1 },
-          { kind: 'cmd', label: '蓝桥杯', data: '/events 蓝桥杯', style: 1 },
-        ],
-        [
-          { kind: 'cmd', label: '全部赛事', data: '/events', style: 0 },
-          { kind: 'url', label: '赛事总览', url: eventsIndexUrl, style: 4 },
-        ],
+      const eventButtons: ButtonSpec[] = [
+        { kind: 'cmd', label: 'ICPC赛事', data: '/events ICPC', style: 1 },
+        { kind: 'cmd', label: '蓝桥杯', data: '/events 蓝桥杯', style: 1 },
+        { kind: 'cmd', label: '全部赛事', data: '/events', style: 0 },
+        { kind: 'url', label: '赛事总览', url: eventsIndexUrl, style: 4 },
       ];
 
       if (envelope.items.length === 0) {
         if (!coreBody.startsWith('🏆')) {
           return finalizeCard(
-            ['# ⚠️ 检索输入提示', ...renderBodyBlocks(coreBody, false)],
+            ['### ⚠️ 检索输入提示', ...renderBodyBlocks(coreBody, false)],
             `> 🌐 赛事导航：${mdLink('浏览全部竞赛与活动', eventsIndexUrl)} ｜ ${mdLink('打开 SCSWiki 首页', rootUrl)}`,
-            ['# ⚠️ 检索输入提示', ...renderBodyBlocks(coreBody, true)],
+            ['### ⚠️ 检索输入提示', ...renderBodyBlocks(coreBody, true)],
             '> 💡 示例：发送 **/events ICPC** 或 **/events** 查看常设赛事',
             notices,
             eventButtons,
@@ -877,9 +782,9 @@ export function buildQqMarkdown(
         }
         const rest = coreBody.replace(/^🏆[^\n]*\n?/u, '').trim();
         return finalizeCard(
-          ['# 🏆 竞赛与校园活动', ...renderBodyBlocks(rest, false)],
+          ['### 🏆 竞赛与校园活动', ...renderBodyBlocks(rest, false)],
           `> 🌐 赛事导航：${mdLink('浏览全部竞赛与活动', eventsIndexUrl)} ｜ ${mdLink('打开 SCSWiki 首页', rootUrl)}`,
-          ['# 🏆 竞赛与校园活动', ...renderBodyBlocks(rest, true)],
+          ['### 🏆 竞赛与校园活动', ...renderBodyBlocks(rest, true)],
           '> 💡 提示：发送 **/events** 查看全部常设赛事，或发送如 **#E-ICPC** 的搜索码直达赛事页',
           notices,
           eventButtons,
@@ -896,11 +801,11 @@ export function buildQqMarkdown(
           const itemUrl = resolvePlaceUrl(item, siteOrigin, '/events/');
           const review = item.needsReview ? '（待核验）' : '';
           return [
-            `${idx + 1}. **${cleanInline(item.title, false)}**`,
-            `    - _日程状态_：${cleanInline(item.schedule, false)}${review} · ${mdLink('详情', itemUrl)}`,
-          ].join('\n');
+            `${idx + 1}、**${cleanInline(item.title, false)}**`,
+            `   _日程状态_：${cleanInline(item.schedule, false)}${review} · ${mdLink('详情', itemUrl)}`,
+          ].join(HARD_BREAK);
         })
-        .join('\n');
+        .join(HARD_BREAK);
 
       const listSafe = envelope.items
         .map((item, idx) => {
@@ -908,16 +813,16 @@ export function buildQqMarkdown(
           const code = cleanInline(item.searchCode, true);
           const codePart = code ? `（**${code}**）` : '';
           return [
-            `${idx + 1}. **${cleanInline(item.title, true)}**`,
-            `    - _日程状态_：${cleanInline(item.schedule, true)}${review}${codePart}`,
-          ].join('\n');
+            `${idx + 1}、**${cleanInline(item.title, true)}**`,
+            `   _日程状态_：${cleanInline(item.schedule, true)}${review}${codePart}`,
+          ].join(HARD_BREAK);
         })
-        .join('\n');
+        .join(HARD_BREAK);
 
       return finalizeCard(
-        ['# 🏆 竞赛与校园活动', subtitle, listLinks],
+        ['### 🏆 竞赛与校园活动', subtitle, listLinks],
         renderConciseSourceFooter('赛事主页', first, siteOrigin, false, '/events/'),
-        ['# 🏆 竞赛与校园活动', subtitle, listSafe],
+        ['### 🏆 竞赛与校园活动', subtitle, listSafe],
         renderConciseSourceFooter('赛事主页', first, siteOrigin, true, '/events/'),
         notices,
         eventButtons,
@@ -927,22 +832,18 @@ export function buildQqMarkdown(
 
     case 'page_lookup': {
       if (envelope.items.length === 0) {
-        const emptyButtons: ButtonSpec[][] = [
-          [
-            { kind: 'cmd', label: '本科转专业', data: '/guide 转专业', style: 1 },
-            { kind: 'cmd', label: '新生作息', data: '/guide 作息', style: 1 },
-          ],
-          [
-            { kind: 'cmd', label: '换个词查', data: '/guide', style: 0 },
-            { kind: 'cmd', label: 'AI提问', data: '/ask', style: 1 },
-            { kind: 'url', label: '打开知识库', url: rootUrl, style: 4 },
-          ],
+        const emptyButtons: ButtonSpec[] = [
+          { kind: 'cmd', label: '转专业', data: '/guide 转专业', style: 1 },
+          { kind: 'cmd', label: '新生作息', data: '/guide 作息', style: 1 },
+          { kind: 'cmd', label: '换个词查', data: '/guide', style: 0 },
+          { kind: 'cmd', label: 'AI提问', data: '/ask', style: 1 },
+          { kind: 'url', label: '站内首页', url: rootUrl, style: 4 },
         ];
         if (!coreBody.startsWith('🧭')) {
           return finalizeCard(
-            ['# ⚠️ 检索输入提示', ...renderBodyBlocks(coreBody, false)],
+            ['### ⚠️ 检索输入提示', ...renderBodyBlocks(coreBody, false)],
             `> 🌐 站点导航：${mdLink('打开 SCSWiki 首页', rootUrl)}`,
-            ['# ⚠️ 检索输入提示', ...renderBodyBlocks(coreBody, true)],
+            ['### ⚠️ 检索输入提示', ...renderBodyBlocks(coreBody, true)],
             '> 💡 示例：发送 **/guide 转专业** 或 **#P-START-SH** 检索校园指南',
             notices,
             emptyButtons,
@@ -951,9 +852,9 @@ export function buildQqMarkdown(
         }
         const rest = coreBody.replace(/^🧭[^\n]*\n?/u, '').trim();
         return finalizeCard(
-          ['# 🧭 校园指南检索', ...renderBodyBlocks(rest, false)],
+          ['### 🧭 校园指南检索', ...renderBodyBlocks(rest, false)],
           `> 🌐 站点导航：${mdLink('打开 SCSWiki 首页', rootUrl)}`,
-          ['# 🧭 校园指南检索', ...renderBodyBlocks(rest, true)],
+          ['### 🧭 校园指南检索', ...renderBodyBlocks(rest, true)],
           '> 💡 提示：可换个关键词，或发送 **/ask 你的问题** 获取 AI 知识库解答',
           notices,
           emptyButtons,
@@ -982,9 +883,9 @@ export function buildQqMarkdown(
           const summary = cleanInline(item.summary, false);
           const itemUrl = resolvePlaceUrl(item, siteOrigin, '/');
           const desc = summary && summary !== title ? ` — ${summary}` : '';
-          return `${idx + 1}. **${title}**${desc} · ${mdLink('阅读全文', itemUrl)}`;
+          return `${idx + 1}、**${title}**${desc} · ${mdLink('阅读全文', itemUrl)}`;
         })
-        .join('\n');
+        .join(HARD_BREAK);
 
       const listSafe = envelope.items
         .map((item, idx) => {
@@ -993,22 +894,20 @@ export function buildQqMarkdown(
           const code = cleanInline(item.searchCode, true);
           const desc = summary && summary !== title ? ` — ${summary}` : '';
           const codePart = code ? `（**${code}**）` : '';
-          return `${idx + 1}. **${title}**${desc}${codePart}`;
+          return `${idx + 1}、**${title}**${desc}${codePart}`;
         })
-        .join('\n');
+        .join(HARD_BREAK);
 
-      const buttons: ButtonSpec[][] = [
-        [
-          { kind: 'url', label: '阅读首篇', url: firstUrl, style: 4 },
-          { kind: 'cmd', label: '换个词查', data: '/guide', style: 1 },
-          { kind: 'cmd', label: 'AI提问', data: '/ask', style: 1 },
-        ],
+      const buttons: ButtonSpec[] = [
+        { kind: 'url', label: '阅读首篇', url: firstUrl, style: 4 },
+        { kind: 'cmd', label: '换个词查', data: '/guide', style: 1 },
+        { kind: 'cmd', label: 'AI提问', data: '/ask', style: 1 },
       ];
 
       return finalizeCard(
-        [kwLinks ? `# 🧭 校园指南 · ${kwLinks}` : '# 🧭 校园指南', subtitle, listLinks],
+        [kwLinks ? `### 🧭 校园指南 · ${kwLinks}` : '### 🧭 校园指南', subtitle, listLinks],
         renderConciseSourceFooter('指南来源', first, siteOrigin, false, '/'),
-        [kwSafe ? `# 🧭 校园指南 · ${kwSafe}` : '# 🧭 校园指南', subtitle, listSafe],
+        [kwSafe ? `### 🧭 校园指南 · ${kwSafe}` : '### 🧭 校园指南', subtitle, listSafe],
         renderConciseSourceFooter('指南来源', first, siteOrigin, true, '/'),
         notices,
         buttons,
@@ -1043,23 +942,21 @@ export function buildQqMarkdown(
       };
 
       const toggleButton: ButtonSpec = isAllTime
-        ? { kind: 'cmd', label: '看本学期榜', data: '/rank', style: 1 }
-        : { kind: 'cmd', label: '看历史总榜', data: '/rank all', style: 1 };
+        ? { kind: 'cmd', label: '本学期榜', data: '/rank', style: 1 }
+        : { kind: 'cmd', label: '历史总榜', data: '/rank all', style: 1 };
 
-      const buttons: ButtonSpec[][] = [
-        [
-          toggleButton,
-          { kind: 'cmd', label: '我的贡献', data: '/me', style: 1 },
-          { kind: 'url', label: '完整排行榜', url: leaderboardUrl, style: 4 },
-        ],
+      const buttons: ButtonSpec[] = [
+        toggleButton,
+        { kind: 'cmd', label: '我的贡献', data: '/me', style: 1 },
+        { kind: 'url', label: '完整榜单', url: leaderboardUrl, style: 4 },
       ];
 
       if (envelope.items.length === 0) {
-        const emptyMsg = '- 当前榜单暂无积分记录，欢迎到站内提交贡献赢取积分！';
+        const emptyMsg = '• 当前榜单暂无积分记录，欢迎到站内提交贡献赢取积分！';
         return finalizeCard(
-          ['# 🏅 共建贡献值排行榜', `_榜单范围：**${scopeLinks}**_`, emptyMsg],
+          ['### 🏅 共建贡献值排行榜', `_榜单范围：**${scopeLinks}**_`, emptyMsg],
           renderConciseSourceFooter('完整榜单', lbPlace, siteOrigin, false, '/leaderboard/'),
-          ['# 🏅 共建贡献值排行榜', `_榜单范围：**${scopeSafe}**_`, emptyMsg],
+          ['### 🏅 共建贡献值排行榜', `_榜单范围：**${scopeSafe}**_`, emptyMsg],
           renderConciseSourceFooter('完整榜单', lbPlace, siteOrigin, true, '/leaderboard/'),
           notices,
           buttons,
@@ -1073,20 +970,20 @@ export function buildQqMarkdown(
       const listLinks = envelope.items
         .map(
           (item) =>
-            `${item.rank}. ${medalOf(item.rank)}**${cleanInline(item.displayName, false)}** — **${item.points}** 贡献值`,
+            `${item.rank}、${medalOf(item.rank)}**${cleanInline(item.displayName, false)}** — **${item.points}** 贡献值`,
         )
-        .join('\n');
+        .join(HARD_BREAK);
       const listSafe = envelope.items
         .map(
           (item) =>
-            `${item.rank}. ${medalOf(item.rank)}**${cleanInline(item.displayName, true)}** — **${item.points}** 贡献值`,
+            `${item.rank}、${medalOf(item.rank)}**${cleanInline(item.displayName, true)}** — **${item.points}** 贡献值`,
         )
-        .join('\n');
+        .join(HARD_BREAK);
 
       return finalizeCard(
-        ['# 🏅 共建贡献值排行榜', `_榜单范围：**${scopeLinks}**_`, listLinks],
+        ['### 🏅 共建贡献值排行榜', `_榜单范围：**${scopeLinks}**_`, listLinks],
         renderConciseSourceFooter('完整榜单', lbPlace, siteOrigin, false, '/leaderboard/'),
-        ['# 🏅 共建贡献值排行榜', `_榜单范围：**${scopeSafe}**_`, listSafe],
+        ['### 🏅 共建贡献值排行榜', `_榜单范围：**${scopeSafe}**_`, listSafe],
         renderConciseSourceFooter('完整榜单', lbPlace, siteOrigin, true, '/leaderboard/'),
         notices,
         buttons,
@@ -1119,16 +1016,16 @@ export function buildQqMarkdown(
         const metrics: string[] = [];
         if (isFiniteNumber(row.semesterPoints)) {
           const rankSuffix = rankVal !== null ? ` _（第 ${rankVal} 名）_` : '';
-          metrics.push(`- **本学期贡献**：**${row.semesterPoints}** 分${rankSuffix}`);
+          metrics.push(`• **本学期贡献**：**${row.semesterPoints}** 分${rankSuffix}`);
         }
         if (isFiniteNumber(row.totalPoints)) {
-          metrics.push(`- **累计总贡献**：**${row.totalPoints}** 分`);
+          metrics.push(`• **累计总贡献**：**${row.totalPoints}** 分`);
         }
         if (approvedVal !== null) {
-          metrics.push(`- **已录用投稿**：**${approvedVal}** 篇`);
+          metrics.push(`• **已录用投稿**：**${approvedVal}** 篇`);
         }
         if (pendingVal !== null) {
-          metrics.push(`- **待审投稿**：**${pendingVal}** 篇`);
+          metrics.push(`• **待审投稿**：**${pendingVal}** 篇`);
         }
 
         const place = {
@@ -1136,23 +1033,21 @@ export function buildQqMarkdown(
           breadcrumb: 'SCSWiki › 账号 › 我的贡献',
           searchCode: acctSearchCode,
         };
-        const boundButtons: ButtonSpec[][] = [
-          [
-            { kind: 'cmd', label: '贡献排行', data: '/rank', style: 1 },
-            { kind: 'cmd', label: '课程资料', data: '/docs', style: 0 },
-            { kind: 'url', label: '个人中心', url: accountUrl, style: 4 },
-          ],
+        const boundButtons: ButtonSpec[] = [
+          { kind: 'cmd', label: '贡献排行', data: '/rank', style: 1 },
+          { kind: 'cmd', label: '课程资料', data: '/docs', style: 0 },
+          { kind: 'url', label: '个人中心', url: accountUrl, style: 4 },
         ];
-        const listBlock = metrics.join('\n');
+        const listBlock = metrics.join(HARD_BREAK);
         return finalizeCard(
           [
-            '# 👤 我的共建名片',
+            '### 👤 我的共建名片',
             ...(nameLinks ? [`_绑定账号：**${nameLinks}**_`] : []),
             ...(listBlock ? [listBlock] : renderBodyBlocks(coreBody, false)),
           ],
           renderConciseSourceFooter('账号中心', place, siteOrigin, false, '/account/'),
           [
-            '# 👤 我的共建名片',
+            '### 👤 我的共建名片',
             ...(nameSafe ? [`_绑定账号：**${nameSafe}**_`] : []),
             ...(listBlock ? [listBlock] : renderBodyBlocks(coreBody, true)),
           ],
@@ -1165,21 +1060,19 @@ export function buildQqMarkdown(
 
       if (coreBody.includes('还没有绑定')) {
         const steps = [
-          '1. **登录网站** — 进入个人中心「QQ 绑定」',
-          '2. **获取绑定码** — 生成 10 分钟有效的 6 位码',
-          '3. **发送指令** — 在此处发送 **/bind 6位码** 完成关联',
-        ].join('\n');
-        const unboundButtons: ButtonSpec[][] = [
-          [
-            { kind: 'cmd', label: '如何绑定', data: '/bind', style: 1 },
-            { kind: 'cmd', label: '贡献排行', data: '/rank', style: 0 },
-            { kind: 'url', label: '去拿绑定码', url: accountUrl, style: 4 },
-          ],
+          '1、**登录网站** — 进入个人中心「QQ 绑定」',
+          '2、**获取绑定码** — 生成 10 分钟有效的 6 位码',
+          '3、**发送指令** — 在此处发送 **/bind 6位码** 完成关联',
+        ].join(HARD_BREAK);
+        const unboundButtons: ButtonSpec[] = [
+          { kind: 'cmd', label: '如何绑定', data: '/bind', style: 1 },
+          { kind: 'cmd', label: '贡献排行', data: '/rank', style: 0 },
+          { kind: 'url', label: '领绑定码', url: accountUrl, style: 4 },
         ];
         return finalizeCard(
-          ['# 👤 我的共建名片', '_还没有绑定 SCSWiki 网站账号_', steps],
+          ['### 👤 我的共建名片', '_还没有绑定 SCSWiki 网站账号_', steps],
           `> 🔐 账号中心：${mdLink('前往个人中心获取绑定码', accountUrl)}（搜索码 **${acctSearchCode}**）`,
-          ['# 👤 我的共建名片', '_还没有绑定 SCSWiki 网站账号_', steps],
+          ['### 👤 我的共建名片', '_还没有绑定 SCSWiki 网站账号_', steps],
           `> 🔎 站内搜索码：**${acctSearchCode}**（进入「个人中心 › QQ 绑定」获取绑定码）`,
           notices,
           unboundButtons,
@@ -1195,22 +1088,20 @@ export function buildQqMarkdown(
         .slice(1)
         .join('\n')
         .replace(/：\s*(\d+)\s*(分|篇|贡献值)/gu, '：**$1** $2');
-      const groupBoundButtons: ButtonSpec[][] = [
-        [
-          { kind: 'cmd', label: '贡献排行', data: '/rank', style: 1 },
-          { kind: 'cmd', label: '课程资料', data: '/docs', style: 0 },
-          { kind: 'url', label: '个人中心', url: accountUrl, style: 4 },
-        ],
+      const groupBoundButtons: ButtonSpec[] = [
+        { kind: 'cmd', label: '贡献排行', data: '/rank', style: 1 },
+        { kind: 'cmd', label: '课程资料', data: '/docs', style: 0 },
+        { kind: 'url', label: '个人中心', url: accountUrl, style: 4 },
       ];
       return finalizeCard(
         [
-          '# 👤 我的共建名片',
+          '### 👤 我的共建名片',
           ...(parsedName ? [`_绑定账号：**${cleanInline(parsedName, false)}**_`] : []),
           ...renderBodyBlocks(rest, false),
         ],
         `> 🌐 共建导航：${mdLink('查看共建贡献榜', leaderboardUrl)} ｜ ${mdLink('打开 SCSWiki 首页', rootUrl)}`,
         [
-          '# 👤 我的共建名片',
+          '### 👤 我的共建名片',
           ...(parsedName ? [`_绑定账号：**${cleanInline(parsedName, true)}**_`] : []),
           ...renderBodyBlocks(rest, true),
         ],
@@ -1230,20 +1121,18 @@ export function buildQqMarkdown(
         const displayNameSafe = cleanInline(envelope.items[0]!.displayName, true);
         const listOf = (name: string) =>
           [
-            `- **绑定账号**：已关联到「**${name}**」`,
-            '- **后续操作**：发送 **/me** 查看贡献与名片，发送 **/unbind** 可随时解除绑定',
-          ].join('\n');
-        const okButtons: ButtonSpec[][] = [
-          [
-            { kind: 'cmd', label: '我的贡献', data: '/me', style: 1 },
-            { kind: 'cmd', label: '贡献排行', data: '/rank', style: 1 },
-            { kind: 'url', label: '个人中心', url: accountUrl, style: 4 },
-          ],
+            `• **绑定账号**：已关联到「**${name}**」`,
+            '• **后续操作**：发送 **/me** 查看贡献与名片，发送 **/unbind** 可随时解除绑定',
+          ].join(HARD_BREAK);
+        const okButtons: ButtonSpec[] = [
+          { kind: 'cmd', label: '我的贡献', data: '/me', style: 1 },
+          { kind: 'cmd', label: '贡献排行', data: '/rank', style: 1 },
+          { kind: 'url', label: '个人中心', url: accountUrl, style: 4 },
         ];
         return finalizeCard(
-          ['# ✅ 账号绑定成功', '_已成功关联 SCSWiki 网站账号_', listOf(displayNameLinks)],
+          ['### ✅ 账号绑定成功', '_已成功关联 SCSWiki 网站账号_', listOf(displayNameLinks)],
           `> 🌐 站点导航：${mdLink('前往我的贡献主页', accountUrl)} ｜ ${mdLink('参与站内共建', contributeUrl)}`,
-          ['# ✅ 账号绑定成功', '_已成功关联 SCSWiki 网站账号_', listOf(displayNameSafe)],
+          ['### ✅ 账号绑定成功', '_已成功关联 SCSWiki 网站账号_', listOf(displayNameSafe)],
           '> 💡 提示：私聊发送 **/me** 可查看待审投稿进度与审核通过通知',
           notices,
           okButtons,
@@ -1252,26 +1141,22 @@ export function buildQqMarkdown(
       }
 
       const needsUnbind = coreBody.includes('/unbind');
-      const errButtons: ButtonSpec[][] = needsUnbind
+      const errButtons: ButtonSpec[] = needsUnbind
         ? [
-            [
-              { kind: 'cmd', label: '我的贡献', data: '/me', style: 1 },
-              { kind: 'cmd', label: '解除绑定', data: '/unbind', style: 3 },
-              { kind: 'url', label: '个人中心', url: accountUrl, style: 4 },
-            ],
+            { kind: 'cmd', label: '我的贡献', data: '/me', style: 1 },
+            { kind: 'cmd', label: '解除绑定', data: '/unbind', style: 3 },
+            { kind: 'url', label: '个人中心', url: accountUrl, style: 4 },
           ]
         : [
-            [
-              { kind: 'url', label: '获取绑定码', url: accountUrl, style: 4 },
-              { kind: 'cmd', label: '绑定步骤', data: '/bind', style: 1 },
-              { kind: 'cmd', label: '我的贡献', data: '/me', style: 0 },
-            ],
+            { kind: 'url', label: '领绑定码', url: accountUrl, style: 4 },
+            { kind: 'cmd', label: '绑定步骤', data: '/bind', style: 1 },
+            { kind: 'cmd', label: '我的贡献', data: '/me', style: 0 },
           ];
 
       return finalizeCard(
-        ['# ⚠️ 账号绑定提示', ...renderBodyBlocks(coreBody, false)],
+        ['### ⚠️ 账号绑定提示', ...renderBodyBlocks(coreBody, false)],
         `> 🔐 获取绑定码：${mdLink('前往 SCSWiki 个人中心', accountUrl)}（搜索码 **${acctSearchCode}**）`,
-        ['# ⚠️ 账号绑定提示', ...renderBodyBlocks(coreBody, true)],
+        ['### ⚠️ 账号绑定提示', ...renderBodyBlocks(coreBody, true)],
         `> 🔎 站内搜索码：**${acctSearchCode}**（登录网站进入「个人中心 › QQ 绑定」获取 6 位绑定码）`,
         notices,
         errButtons,
@@ -1283,14 +1168,12 @@ export function buildQqMarkdown(
       const acctCode = quickCodeOf('/account/');
       const acctSearchCode = acctCode ? `#${acctCode.code}` : '#P-ACCOUNT';
       const isUnbound = coreBody.includes('已解除绑定');
-      const heading = isUnbound ? '# 🔓 已解除绑定' : '# 🔓 账号解绑提示';
+      const heading = isUnbound ? '### 🔓 已解除绑定' : '### 🔓 账号解绑提示';
       const rest = coreBody.replace(/^🔓[^\n]*\n?/u, '').trim();
-      const buttons: ButtonSpec[][] = [
-        [
-          { kind: 'cmd', label: '如何绑定', data: '/bind', style: 1 },
-          { kind: 'cmd', label: '贡献排行', data: '/rank', style: 0 },
-          { kind: 'url', label: '个人中心', url: accountUrl, style: 4 },
-        ],
+      const buttons: ButtonSpec[] = [
+        { kind: 'cmd', label: '如何绑定', data: '/bind', style: 1 },
+        { kind: 'cmd', label: '贡献排行', data: '/rank', style: 0 },
+        { kind: 'url', label: '个人中心', url: accountUrl, style: 4 },
       ];
       return finalizeCard(
         [heading, ...renderBodyBlocks(rest || coreBody, false)],
@@ -1304,6 +1187,11 @@ export function buildQqMarkdown(
     }
 
     case 'ask': {
+      const docsButton: ButtonSpec = { kind: 'cmd', label: '课程资料', data: '/docs', style: 1 };
+      const noSourceButtons: ButtonSpec[] = [
+        docsButton,
+        { kind: 'cmd', label: '办事指南', data: '/guide', style: 1 },
+      ];
       if (coreBody.startsWith('🛡️')) {
         const rest = coreBody.replace(/^🛡️[^\n]*\n?/u, '').trim();
         const privacyUrl = buildSiteUrl('/about/privacy-boundary', siteOrigin);
@@ -1313,15 +1201,8 @@ export function buildQqMarkdown(
           breadcrumb: privacyCode?.breadcrumb ?? 'SCSWiki 关于与贡献 › 隐私与内容边界',
           searchCode: privacyCode ? `#${privacyCode.code}` : '#P-ABOUT-PRIVACY-BOUNDARY',
         };
-        const privacyButtons: ButtonSpec[][] = [
-          [
-            { kind: 'url', label: '隐私说明', url: privacyUrl, style: 4 },
-            { kind: 'cmd', label: '查课程资料', data: '/docs', style: 1 },
-            { kind: 'cmd', label: '查办事指南', data: '/guide', style: 1 },
-          ],
-        ];
         return finalizeCard(
-          ['# 🛡️ 隐私与安全提醒', ...renderBodyBlocks(rest, false)],
+          ['### 🛡️ 隐私与安全提醒', ...renderBodyBlocks(rest, false)],
           renderConciseSourceFooter(
             '参考来源',
             privacyPlace,
@@ -1329,7 +1210,7 @@ export function buildQqMarkdown(
             false,
             '/about/privacy-boundary',
           ),
-          ['# 🛡️ 隐私与安全提醒', ...renderBodyBlocks(rest, true)],
+          ['### 🛡️ 隐私与安全提醒', ...renderBodyBlocks(rest, true)],
           renderConciseSourceFooter(
             '参考来源',
             privacyPlace,
@@ -1338,7 +1219,7 @@ export function buildQqMarkdown(
             '/about/privacy-boundary',
           ),
           notices,
-          privacyButtons,
+          noSourceButtons,
           isC2C,
         );
       }
@@ -1351,53 +1232,39 @@ export function buildQqMarkdown(
         const bodyText =
           rest ||
           '你可以换个具体关键词再试（如：**/ask 转专业条件**），或到 SCSWiki 站内提交补充词条赢取贡献值！';
-        const emptyButtons: ButtonSpec[][] = [
-          [
-            { kind: 'url', label: '参与共建', url: contributeUrl, style: 4 },
-            { kind: 'cmd', label: '查课程资料', data: '/docs', style: 1 },
-            { kind: 'cmd', label: '查办事指南', data: '/guide', style: 1 },
-          ],
-        ];
         return finalizeCard(
           [
-            '# 🔎 暂未收录相关词条',
+            '### 🔎 暂未收录相关词条',
             ...(questionLinks ? [questionLinks] : []),
             ...renderBodyBlocks(bodyText, false),
           ],
           `> 🌐 参与共建：${mdLink('打开 SCSWiki 首页', rootUrl)} ｜ ${mdLink('提交补充词条', contributeUrl)}`,
           [
-            '# 🔎 暂未收录相关词条',
+            '### 🔎 暂未收录相关词条',
             ...(questionSafe ? [questionSafe] : []),
             ...renderBodyBlocks(bodyText, true),
           ],
           '> 💡 提示：发送 **/guide 关键词** 检索指南，或到站内「参与共建」补充词条（搜索码 **#P-CONTRIBUTE**）',
           notices,
-          emptyButtons,
+          noSourceButtons,
           isC2C,
         );
       }
 
       if (!coreBody.startsWith('💡') && !coreBody.startsWith('📄') && envelope.items.length === 0) {
-        const invalidButtons: ButtonSpec[][] = [
-          [
-            { kind: 'cmd', label: '宿舍门禁', data: '/ask 宿舍门禁与熄灯时间', style: 1 },
-            { kind: 'cmd', label: '查课程资料', data: '/docs', style: 1 },
-            { kind: 'cmd', label: '查办事指南', data: '/guide', style: 1 },
-          ],
-        ];
         return finalizeCard(
-          ['# ⚠️ 提问格式提示', ...renderBodyBlocks(coreBody, false)],
+          ['### ⚠️ 提问格式提示', ...renderBodyBlocks(coreBody, false)],
           `> 🌐 站点导航：${mdLink('打开 SCSWiki 首页', rootUrl)}`,
-          ['# ⚠️ 提问格式提示', ...renderBodyBlocks(coreBody, true)],
+          ['### ⚠️ 提问格式提示', ...renderBodyBlocks(coreBody, true)],
           '> 💡 示例：发送 **/ask 宿舍门禁时间** 获取 AI 知识库解答',
           notices,
-          invalidButtons,
+          noSourceButtons,
           isC2C,
         );
       }
 
       const isExtract = envelope.meta.degraded && coreBody.startsWith('📄');
-      const heading = isExtract ? '# 📄 站内原文摘录' : '# 💡 知识库解答';
+      const heading = isExtract ? '### 📄 站内原文摘录' : '### 💡 知识库解答';
       const rest = coreBody.replace(/^(?:💡\s*知识库解答|📄\s*站内原文摘录)\s*\n?/u, '').trim();
 
       const source = envelope.items[0];
@@ -1409,15 +1276,9 @@ export function buildQqMarkdown(
         ? renderConciseSourceFooter('参考来源', source, siteOrigin, true, '/')
         : '> 💡 提示：发送 **/help** 查看全部指令';
 
-      const askButtons: ButtonSpec[][] = [
-        [
-          ...(sourceUrl
-            ? [{ kind: 'url' as const, label: '查看原文', url: sourceUrl, style: 4 as const }]
-            : []),
-          { kind: 'cmd', label: '查课程资料', data: '/docs', style: 1 },
-          { kind: 'cmd', label: '查办事指南', data: '/guide', style: 1 },
-        ],
-      ];
+      const askButtons: ButtonSpec[] = sourceUrl
+        ? [{ kind: 'url', label: '查看原文', url: sourceUrl, style: 4 }, docsButton]
+        : noSourceButtons;
 
       return finalizeCard(
         [heading, ...(questionLinks ? [questionLinks] : []), ...renderBodyBlocks(rest, false)],
