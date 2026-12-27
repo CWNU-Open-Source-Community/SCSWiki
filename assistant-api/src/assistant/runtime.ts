@@ -57,8 +57,10 @@ export type AssistantApiServerOptions = {
   overlay?: KnowledgeOverlay;
   botTimeouts?: BotTimeoutOptions;
   chatApiKey?: string;
+  chatDisableThinking?: boolean;
   chatEndpoint?: string;
   chatModel?: string;
+  chatReasoningEffort?: string;
   complete?: (messages: ModelMessage[]) => Promise<string>;
   completeStream?: (
     messages: ModelMessage[],
@@ -96,6 +98,11 @@ export async function createAssistantRuntime(options: AssistantApiServerOptions 
     'deepseek-v4-flash';
   const chatApiKey =
     options.chatApiKey ?? (process.env.SCS_ASSISTANT_CHAT_API_KEY?.trim() || undefined) ?? '';
+  const chatDisableThinking =
+    options.chatDisableThinking ?? readOptionalBooleanEnv('SCS_ASSISTANT_CHAT_DISABLE_THINKING');
+  const chatReasoningEffort =
+    options.chatReasoningEffort ??
+    (process.env.SCS_ASSISTANT_CHAT_REASONING_EFFORT?.trim() || undefined);
   const embeddingEndpoint =
     options.embeddingEndpoint ??
     (process.env.SCS_ASSISTANT_EMBEDDING_URL?.trim() || undefined) ??
@@ -155,9 +162,11 @@ export async function createAssistantRuntime(options: AssistantApiServerOptions 
 
   const chatClient = createChatCompletionClient({
     apiKey: chatApiKey,
+    disableThinking: chatDisableThinking,
     endpoint: chatEndpoint,
     maxTokens,
     model: chatModel,
+    reasoningEffort: chatReasoningEffort,
     streamIdleTimeoutMs,
   });
   const embeddingClient = createEmbeddingClient({
@@ -188,9 +197,11 @@ export async function createAssistantRuntime(options: AssistantApiServerOptions 
   };
   const botChat = createChatCompletionClient({
     apiKey: chatApiKey,
+    disableThinking: chatDisableThinking,
     endpoint: chatEndpoint,
     model: chatModel,
     maxTokens: 360,
+    reasoningEffort: chatReasoningEffort,
     streamIdleTimeoutMs: 14_000,
     requestTimeoutMs: 16_000,
   });
@@ -842,6 +853,23 @@ function readNumberEnv(name: string, fallback: number) {
 function readNonNegativeNumberEnv(name: string, fallback: number) {
   const value = Number(process.env[name]?.trim() || undefined);
   return Number.isInteger(value) && value >= 0 ? value : fallback;
+}
+
+export function readOptionalBooleanEnv(
+  name: string,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean | undefined {
+  const value = env[name]?.trim().toLowerCase();
+
+  if (value === 'true' || value === '1') {
+    return true;
+  }
+
+  if (value === 'false' || value === '0') {
+    return false;
+  }
+
+  return undefined;
 }
 
 function getBodyProperty(body: unknown, key: string) {

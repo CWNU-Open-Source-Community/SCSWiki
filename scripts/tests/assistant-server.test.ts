@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { createAssistantRuntime } from '../../assistant-api/src/assistant/runtime';
 import type { AssistantIndexFile } from '../../assistant-api/src/index-file';
 import {
   createAssistantApiServer,
@@ -385,5 +386,113 @@ describe('assistant HTTP server (P1-6, P2-1 ~ P2-6)', () => {
     });
     expect(nextDayCall.status).toBe(200);
     expect(getDailyUsageCount()).toBe(1);
+  });
+
+  it('wires SCS_ASSISTANT_CHAT_DISABLE_THINKING and SCS_ASSISTANT_CHAT_REASONING_EFFORT into chat and bot clients', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'scswiki-assistant-chat-env-'));
+    const indexPath = path.join(tmpDir, 'index.json');
+    fs.writeFileSync(indexPath, JSON.stringify(makeIndexFile()), 'utf8');
+
+    const upstreamBodies: Array<Record<string, unknown>> = [];
+    const upstreamServer = http.createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      }
+      const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
+      upstreamBodies.push(parsed);
+
+      if (parsed.stream) {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.end('data: {"choices":[{"delta":{"content":"软件工程 25 人。"}}]}\n\ndata: [DONE]\n\n');
+        return;
+      }
+
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          choices: [
+            { message: { content: '软件工程 25 人 [本科生转专业](/services/transfer-major)。' } },
+          ],
+        }),
+      );
+    });
+
+    await new Promise<void>((resolve) => {
+      upstreamServer.listen(0, '127.0.0.1', () => resolve());
+    });
+    activeServers.push(upstreamServer);
+    const upstreamAddress = upstreamServer.address() as AddressInfo;
+    const chatEndpoint = `http://127.0.0.1:${upstreamAddress.port}/v1beta/openai/chat/completions`;
+
+    const prevDisableThinking = process.env.SCS_ASSISTANT_CHAT_DISABLE_THINKING;
+    const prevReasoningEffort = process.env.SCS_ASSISTANT_CHAT_REASONING_EFFORT;
+
+    try {
+      process.env.SCS_ASSISTANT_CHAT_DISABLE_THINKING = 'false';
+      process.env.SCS_ASSISTANT_CHAT_REASONING_EFFORT = ' minimal ';
+
+      const runtime = await createAssistantRuntime({
+        chatApiKey: 'test-gemini-key',
+        chatEndpoint,
+        chatModel: 'gemini-3.5-flash-lite',
+        embed: async () => [1, 0],
+        embeddingDimensions: 2,
+        embeddingModel: 'text-embedding-v4',
+        indexPath,
+      });
+
+      const apiServer = http.createServer(runtime.handleRequest);
+      await new Promise<void>((resolve) => {
+        apiServer.listen(0, '127.0.0.1', () => resolve());
+      });
+      activeServers.push(apiServer);
+      const apiAddress = apiServer.address() as AddressInfo;
+      const baseUrl = `http://127.0.0.1:${apiAddress.port}`;
+
+      const nonStreamRes = await fetch(`${baseUrl}/api/assistant/chat`, {
+        body: JSON.stringify({ message: '怎么转到软件工程' }),
+        headers: { 'content-type': 'application/json' },
+        method: 'POST',
+      });
+      expect(nonStreamRes.status).toBe(200);
+
+      const streamRes = await fetch(`${baseUrl}/api/assistant/chat`, {
+        body: JSON.stringify({ message: '怎么转到软件工程', stream: true }),
+        headers: { accept: 'text/event-stream', 'content-type': 'application/json' },
+        method: 'POST',
+      });
+      expect(streamRes.status).toBe(200);
+      await streamRes.text();
+
+      const botAnswer = await runtime.botComplete(
+        [{ content: '怎么转到软件工程', role: 'user' }],
+        new AbortController().signal,
+        () => {},
+      );
+      expect(botAnswer).toContain('25 人');
+
+      expect(upstreamBodies).toHaveLength(3);
+      for (const body of upstreamBodies) {
+        expect(body).not.toHaveProperty('thinking');
+        expect(body.reasoning_effort).toBe('minimal');
+        expect(body.model).toBe('gemini-3.5-flash-lite');
+      }
+      expect(upstreamBodies[0]).not.toHaveProperty('stream');
+      expect(upstreamBodies[1]?.stream).toBe(true);
+      expect(upstreamBodies[2]?.stream).toBe(true);
+    } finally {
+      if (prevDisableThinking === undefined) {
+        delete process.env.SCS_ASSISTANT_CHAT_DISABLE_THINKING;
+      } else {
+        process.env.SCS_ASSISTANT_CHAT_DISABLE_THINKING = prevDisableThinking;
+      }
+      if (prevReasoningEffort === undefined) {
+        delete process.env.SCS_ASSISTANT_CHAT_REASONING_EFFORT;
+      } else {
+        process.env.SCS_ASSISTANT_CHAT_REASONING_EFFORT = prevReasoningEffort;
+      }
+      fs.rmSync(tmpDir, { force: true, recursive: true });
+    }
   });
 });
