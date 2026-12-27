@@ -50,8 +50,8 @@ SCSWiki 试图把散落在学生之间的学习经验、工具入门、资料索
 
 环境要求：
 
-- Node.js `>=20.11.0`
-- pnpm `>=9`
+- Node.js `>=24.0.0`，CI 使用 24.x
+- pnpm `9.15.4`，与 `package.json` 的 `packageManager` 一致
 
 常用命令：
 
@@ -64,6 +64,21 @@ pnpm preview
 ```
 
 `pnpm check` 会依次运行类型检查、Markdown 检查、格式检查、内容校验、资料合规检查、内部链接检查、单元测试和生产构建。提交前请优先保证该命令通过。
+
+## 持续集成
+
+每个 PR 都并行运行下列检查。同一 PR 推送新提交后，GitHub Actions 会取消旧提交仍在进行的检查。
+
+| 任务              | 本地复现方式                                                                                                                            |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `check`           | 运行 `pnpm install --frozen-lockfile` 后执行 `pnpm check`。                                                                             |
+| `pg`              | 将 `SCS_TEST_DATABASE_URL` 指向独立的 PostgreSQL 17 测试实例，再运行 `pnpm test:pg`。测试账号需能创建数据库和角色。                     |
+| `e2e`             | 先运行 `pnpm exec playwright install chromium`，再运行 `pnpm test:e2e`。设置 `SCS_CAPTURE_SHOTS_DIR` 为截图输出目录可一并运行截图用例。 |
+| `cli-pack`        | 在 Linux、macOS 和 Windows 上运行 `node packages/cli/scripts/smoke-pack.mjs`，再用 Node.js 20 检查打好的安装包。                        |
+| `mcp-conformance` | 运行 `node packages/cli/test/conformance/run.mjs`，用两个官方 MCP 客户端连接安装包。                                                    |
+| `cli-e2e`         | 按 `pg` 的方式准备数据库，再运行 `pnpm test:cli`。                                                                                      |
+
+可在 Actions 的 CI 页面手动运行检查。浏览器测试失败时，可在该次运行的产物中下载 Playwright 跟踪文件，保留 3 天。
 
 ## 目录结构
 
@@ -89,7 +104,7 @@ pnpm preview
 scswiki.com
 ```
 
-部署流水线会安装依赖、生成贡献者信息、运行 `pnpm check`，并上传 `docs/.vitepress/dist` 作为 Pages 产物。默认 `VITEPRESS_BASE=/`，适用于自定义域名部署。
+推送到 `main` 或在 `main` 上手动运行 Deploy Pages 时，流水线会复用上述检查。`check` 在构建前生成贡献者信息并设置线上 API 地址，构建一次后上传 `docs/.vitepress/dist`。全部检查通过后，部署任务才会发布这份产物。默认 `VITEPRESS_BASE=/`，适用于自定义域名部署。
 
 ## 贡献
 

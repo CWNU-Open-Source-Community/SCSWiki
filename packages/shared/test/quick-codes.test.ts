@@ -31,6 +31,7 @@ const courseCodes = {
   microcontroller: 'M-MCU',
   xjp: 'M-XJP',
   'situation-and-policy': 'M-POLICY',
+  'military-theory': 'M-MIL',
   'algorithm-design': 'M-ALGO',
   'probability-and-statistics': 'M-PROB',
   'postgraduate-408': 'M-408',

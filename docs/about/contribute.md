@@ -58,7 +58,7 @@ sources:
 本项目需要：
 
 - Git，安装和首次设置见 [Git 入门](/development/git-basics)；
-- Node.js `>=20.11.0`，可从 [Node.js 官方下载页](https://nodejs.org/en/download) 安装；
+- Node.js `>=24.0.0`，可从 [Node.js 官方下载页](https://nodejs.org/en/download) 安装；
 - 一个文本编辑器，下面以 [VS Code](https://code.visualstudio.com/Download) 为例，也可以使用其他编辑器。
 
 安装 Node.js 后请重新打开终端；如果使用 VS Code，也请重启 VS Code，再检查版本：
