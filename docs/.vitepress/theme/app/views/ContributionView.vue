@@ -12,6 +12,7 @@ import { formatInternalHref, isExternalHttpHref, isInternalSiteHref } from '../.
 import { useQueryParams } from '../composables/useQueryParams';
 import { useSession } from '../composables/useSession';
 import ConfirmDialog from '../ui/ConfirmDialog.vue';
+import { channelBadge } from '../ui/ReviewShell.vue';
 import StateBlock from '../ui/StateBlock.vue';
 
 type TimelineStepState = 'done' | 'current' | 'todo' | 'warn' | 'fail';
@@ -614,6 +615,13 @@ onMounted(() => {
             <div class="scs-sub-detail-head__main">
               <div class="scs-sub-row__badges">
                 <span class="scs-tag scs-tag--indigo">{{ formatSubmissionType(detail.type) }}</span>
+                <span
+                  v-if="channelBadge(detail.submittedVia)"
+                  class="scs-tag scs-tag--indigo scs-mono"
+                  :title="channelBadge(detail.submittedVia)!.hint"
+                >
+                  {{ channelBadge(detail.submittedVia)!.label }}
+                </span>
                 <span class="scs-tag" :class="statusBadge.tagClass">{{ statusBadge.label }}</span>
                 <span class="scs-tag scs-mono">#{{ detail.id.slice(0, 8) }}</span>
                 <span class="scs-tag">
