@@ -915,9 +915,14 @@ export const builtinCourseMaterials = {
               },
               {
                 title: '仿白宫网站（The White House）源码',
-                href: '/materials/web-frontend/web-frontend-white-house-project-2025-cohort.zip',
+                href: 'https://files.scswiki.com/public/materials/web-frontend/bbe14b5e536c-web-frontend-white-house-project-2025-cohort.zip',
                 format: 'ZIP',
                 role: '小组项目源码',
+                size: 91195122,
+                sha256: 'bbe14b5e536c7863f3b573988f97c3a16e8160be7779345a4780438180471bd1',
+                legacyHrefs: [
+                  '/materials/web-frontend/web-frontend-white-house-project-2025-cohort.zip',
+                ],
               },
             ],
           },
