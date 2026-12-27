@@ -550,8 +550,10 @@ defineExpose({
     <!-- Right Card: Token-Free Quick Setup for MCP Hosts & CLI -->
     <div class="scs-card scs-account-section scs-mcp-card">
       <div class="scs-account-section__head">
-        <h3 class="scs-account-section__title">AI 客户端与终端接入</h3>
-        <p class="scs-account-section__sub">配置片段不含任何密钥，先在终端运行一次登录即可连接。</p>
+        <h2 class="scs-account-section__title">AI 客户端与终端接入</h2>
+        <p class="scs-account-section__sub">
+          先在终端运行一次登录接入，再复制下方提示词发给 AI 即可快速投稿。
+        </p>
       </div>
 
       <McpSetupPanel />
@@ -585,10 +587,12 @@ defineExpose({
 
 .scs-tokens-card,
 .scs-mcp-card {
+  margin: 0 !important;
   height: 100%;
   min-width: 0;
   max-width: 100%;
   overflow-x: clip;
+  box-sizing: border-box;
 }
 
 .scs-tokens-card > .scs-account-section__head--split > div:first-child {
@@ -777,6 +781,11 @@ defineExpose({
   border-bottom: 0;
 }
 
+.scs-token-row > .scs-session-item__main {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
 .scs-token-row .scs-session-item__meta {
   display: flex;
   align-items: center;
@@ -785,6 +794,7 @@ defineExpose({
 }
 
 .scs-token-row__revoke {
+  flex: none;
   min-height: 34px;
   padding: 5px 13px;
 }
@@ -823,9 +833,14 @@ defineExpose({
   margin-top: 10px !important;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 959.98px) {
   .scs-tokens-split {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .scs-tokens-card,
+  .scs-mcp-card {
+    height: auto;
   }
 }
 
