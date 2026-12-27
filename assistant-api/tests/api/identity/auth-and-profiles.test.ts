@@ -58,7 +58,7 @@ import { SignJWT, exportJWK, generateKeyPair, type JWK } from 'jose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { z } from 'zod';
 
-const sentMails: Array<{ to: string; subject: string; text: string }> = [];
+const sentMails: Array<{ to: string; subject: string; text: string; html?: string }> = [];
 
 type OauthMockHandler = (
   url: string,
@@ -68,11 +68,17 @@ type OauthMockHandler = (
 let currentOauthHandler: OauthMockHandler | null = null;
 
 vi.mock('../../../src/lib/mailer', () => ({
-  sendMail: vi.fn(async (_env: unknown, mail: { to: string; subject: string; text: string }) => {
-    sentMails.push(mail);
-  }),
+  sendMail: vi.fn(
+    async (_env: unknown, mail: { to: string; subject: string; text: string; html?: string }) => {
+      sentMails.push(mail);
+    },
+  ),
   afterResponse: vi.fn(
-    (_reply: unknown, _env: unknown, mail: { to: string; subject: string; text: string }) => {
+    (
+      _reply: unknown,
+      _env: unknown,
+      mail: { to: string; subject: string; text: string; html?: string },
+    ) => {
       sentMails.push(mail);
     },
   ),
@@ -575,7 +581,9 @@ describe('G5 + G12 identity, auth, OAuth PKCE, linking/merge rules, Git claims, 
     expect(preauthCookieMeta?.secure).toBe(true);
     expect(sentMails).toHaveLength(1);
     expect(sentMails[0].text).toContain('如果不是你本人操作，请忽略本邮件');
+    expect(sentMails[0].html).toContain('邮箱登录验证');
     const firstCode = extractOtpCode(email);
+    expect(sentMails[0].html).toContain(`>${firstCode}</div>`);
 
     // 2. Same browser within 60s gets the EXACT same challengeId and sends no extra email
     const { data: sameBrowserReq } = await apiSuccess(
@@ -740,6 +748,8 @@ describe('G5 + G12 identity, auth, OAuth PKCE, linking/merge rules, Git claims, 
       jar1,
     );
     const stepCode = extractOtpCode(primaryEmail);
+    expect(sentMails.at(-1)?.html).toContain('安全操作验证');
+    expect(sentMails.at(-1)?.html).toContain(`>${stepCode}</div>`);
     const { data: stepVerified } = await apiSuccess(
       {
         method: 'POST',
@@ -875,6 +885,8 @@ describe('G5 + G12 identity, auth, OAuth PKCE, linking/merge rules, Git claims, 
       jar1,
     );
     const linkCode = extractOtpCode(secondaryEmail);
+    expect(sentMails.at(-1)?.html).toContain('绑定邮箱验证');
+    expect(sentMails.at(-1)?.html).toContain(`>${linkCode}</div>`);
     const { data: linkedIdentity } = await apiSuccess(
       {
         method: 'POST',
