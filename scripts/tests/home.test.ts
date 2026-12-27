@@ -120,6 +120,8 @@ describe('home search', () => {
     ['保研', '/services/postgraduate'],
     ['通识选课', '/course/xk#elective-course-title'],
     ['计组', '/guide/courses/computer-organization'],
+    ['军理', '/guide/courses/military-theory'],
+    ['军事理论第一学期', '/materials/military-theory/exam-2025-autumn-cohort-2025-a.pdf'],
     ['408', '/guide/courses/postgraduate-408'],
   ])('finds %s directly', (query, href) => {
     expect(searchCatalog(query)[0]?.href).toBe(href);

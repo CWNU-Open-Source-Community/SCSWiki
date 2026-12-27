@@ -23,6 +23,7 @@ export const covers = {
   javaweb: ['Java Web', ...glacier, 'wave'],
   microcontroller: ['Microcontrollers', ...silver, 'circuit'],
   'situation-and-policy': ['Current Affairs', ...midnight, 'globe'],
+  'military-theory': ['Military Theory', ...graphite, 'grid'],
   xjp: ['Political Theory', ...lilac, 'pages'],
   'algorithm-design': ['Algorithms', ...silver, 'tree'],
   'probability-and-statistics': ['Probability & Statistics', ...midnight, 'bell'],

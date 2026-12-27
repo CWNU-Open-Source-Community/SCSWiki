@@ -1106,6 +1106,31 @@ export const builtinCourseMaterials = {
       },
     ],
   },
+  'military-theory': {
+    title: '军事理论',
+    directory: '/materials/military-theory/',
+    categories: [
+      {
+        title: '试题资料',
+        description: '课程试题与复习资料。',
+        resources: [
+          {
+            title: '2025 级军事理论试题 A 卷（2025—2026 学年第一学期）',
+            description: '学生整理版，共 20 题，不含答案。部分判断题采用订正后的表述。',
+            status: '待核验',
+            files: [
+              {
+                title: '2025—2026 学年第一学期 A 卷',
+                href: '/materials/military-theory/exam-2025-autumn-cohort-2025-a.pdf',
+                format: 'PDF',
+                role: '试卷',
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
   xjp: {
     title: '习近平新时代中国特色社会主义思想',
     directory: '/materials/xjp/',

@@ -188,6 +188,7 @@ const baseSidebar: Record<string, DefaultTheme.SidebarItem[]> = {
         { text: '单片机原理及应用', link: '/materials/microcontroller' },
         { text: '习近平新时代中国特色社会主义思想', link: '/materials/xjp' },
         { text: '形势与政策', link: '/materials/situation-and-policy' },
+        { text: '军事理论', link: '/materials/military-theory' },
         { text: '算法分析与设计', link: '/materials/algorithm-design' },
         { text: '概率论与数理统计', link: '/materials/probability-and-statistics' },
         { text: '考研 408', link: '/materials/postgraduate-408' },
