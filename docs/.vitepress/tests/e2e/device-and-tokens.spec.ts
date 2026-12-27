@@ -293,15 +293,18 @@ test.describe('Track F G8: Device auth, scoped tokens, MCP setup, SKILL.md, revi
     await seedSession(page, { role: 'student', hint: true, theme: 'dark' });
 
     const mobileRoutes = [
-      '/account/device',
-      '/account/device?code=NNNN-NNNN',
-      '/account/#tokens',
-      '/contribute/',
+      ['/account/device', 'input[name="userCode"]'],
+      ['/account/device?code=NNNN-NNNN', '.scs-device-net-warn'],
+      ['/account/#tokens', '#tokens'],
+      ['/contribute/', '#cli-mcp'],
     ] as const;
 
     await page.setViewportSize({ width: 320, height: 740 });
-    for (const url of mobileRoutes) {
+    for (const [url, content] of mobileRoutes) {
       await page.goto(url);
+      // An unrendered page has no loading block either, so wait for the view itself.
+      await expect(page.locator(content)).toBeVisible();
+      await expect(page).toHaveTitle(/SCSWiki/);
       await expect(page.locator('html')).toHaveClass(/dark/);
       await expect(page.locator('.scs-state-block--loading')).toHaveCount(0);
 
@@ -353,6 +356,11 @@ test.describe('Track F G8: Device auth, scoped tokens, MCP setup, SKILL.md, revi
     await confirmBox.focus();
     await page.keyboard.press('Space');
     await expect(confirmBox).toBeChecked();
+    // Checking the box enables 允许, which fades to its final colours. Measure those.
+    await expect(page.getByRole('button', { name: '允许', exact: true })).toBeEnabled();
+    await page.waitForFunction(
+      () => !document.getAnimations().some((animation) => animation instanceof CSSTransition),
+    );
 
     const deviceAxe = await new AxeBuilder({ page }).exclude('.scs-floating-actions').analyze();
     expect(deviceAxe.violations).toEqual([]);
