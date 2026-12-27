@@ -64,7 +64,8 @@ async function access(appId: string, clientSecret: string, refresh: boolean) {
 }
 export type Destination = { kind: 'groups' | 'users'; id: string; messageId?: string };
 export async function sendQq(appId: string, secret: string, to: Destination, content: string) {
-  const body = assertQqSafe({
+  assertQqSafe({ content });
+  const body = JSON.stringify({
     msg_type: 0,
     content,
     ...(to.messageId ? { msg_id: to.messageId, msg_seq: 1 } : {}),

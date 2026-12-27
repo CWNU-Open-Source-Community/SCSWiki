@@ -282,7 +282,7 @@ export const mockNotificationsResponse: z.infer<typeof notificationsResponseSche
 
 export const mockBindCodeResponse: z.infer<typeof createBindCodeResponseSchema> = {
   code: '7KX2QM',
-  command: '/绑定 7KX2QM',
+  command: '/bind 7KX2QM',
   expiresAt: '2026-10-18T06:40:00.000Z',
 };
 

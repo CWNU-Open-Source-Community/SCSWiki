@@ -32,10 +32,10 @@ export type BotLinkFields =
 export const botCommandRequestSchema = z
   .object({
     text: z.string().min(1).max(600),
-    messageId: z.string().min(8).max(128), // OneBot adapters send `onebot:<self_id>:<message_id>`
-    externalUserId: z.string().min(1).max(128),
+    messageId: z.string().min(8).max(512), // OneBot adapters send `onebot:<self_id>:<message_id>`; QQ Official msg_id can be 137+ chars
+    externalUserId: z.string().min(1).max(512),
     externalUserKind: z.enum(['qq_number', 'user_openid', 'member_openid']).default('qq_number'),
-    externalGroupId: z.string().min(1).max(128).nullable().default(null), // null = private chat
+    externalGroupId: z.string().min(1).max(512).nullable().default(null), // null = private chat
     outputMode: z.enum(['standard', 'qq_official_safe']).optional(),
   })
   .strict();

@@ -42,12 +42,14 @@ import {
   useSession,
 } from '../theme/app/composables/useSession';
 import AsyncButton from '../theme/app/ui/AsyncButton.vue';
+import QqBindingView from '../theme/app/views/QqBindingView.vue';
 import AccountMenu from '../theme/components/AccountMenu.vue';
 import {
   mockAnonymousSession,
   mockStudentSession,
   mockStudentUser,
 } from '../theme/mock/fixtures/auth';
+import { mockBindCodeResponse, mockQqBindingsResponse } from '../theme/mock/fixtures/profile';
 
 function jsonResponse(body: unknown, status = 200, headers?: Record<string, string>): Response {
   return new Response(JSON.stringify(body), {
@@ -392,6 +394,50 @@ describe('api client, session state, AsyncButton countdown & AccountMenu', () =>
       expect(String(requestedUrl)).toBe('https://api.scswiki.local/api/v1/auth/session');
       expect(wrapper.text()).toContain('林知行');
       expect(wrapper.text()).toContain('185 贡献值');
+
+      wrapper.unmount();
+    });
+  });
+
+  describe('QqBindingView.vue /bind command display', () => {
+    it('renders /bind <6位码> command returned by POST /api/v1/me/qq/bind-code', async () => {
+      setAuthenticatedSession({
+        csrfToken: mockStudentSession.csrfToken,
+        user: mockStudentUser,
+      });
+
+      const fetchMock = vi.fn<typeof fetch>(async (input) => {
+        const url = String(input);
+        if (url.endsWith('/api/v1/me/qq/bindings')) {
+          return jsonResponse(mockQqBindingsResponse, 200);
+        }
+        if (url.endsWith('/api/v1/me/qq/bind-code')) {
+          return jsonResponse(
+            {
+              ...mockBindCodeResponse,
+              expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+            },
+            201,
+          );
+        }
+        return jsonResponse(mockStudentSession, 200);
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const wrapper = mount(QqBindingView);
+      await flushPromises();
+      await nextTick();
+
+      const generateBtn = wrapper
+        .findAll('button')
+        .find((btn) => btn.text().includes('获取 6 位绑定码'));
+      expect(generateBtn).toBeDefined();
+      await generateBtn!.trigger('click');
+      await flushPromises();
+      await nextTick();
+
+      expect(wrapper.find('.scs-qq-code-card__cmd').text()).toBe('/bind 7KX2QM');
+      expect(wrapper.find('.scs-qq-steps').text()).toContain('/bind 7KX2QM');
 
       wrapper.unmount();
     });

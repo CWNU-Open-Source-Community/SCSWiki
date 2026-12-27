@@ -789,6 +789,7 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
     );
     expect(unboundMe.items).toEqual([]);
     expect(unboundMe.text).toContain('还没有绑定 SCSWiki 账号');
+    expect(unboundMe.text).toContain('/bind 6位码');
 
     // Generate bind code on web for unsafeStudent
     const bindCodeWeb = await app.inject({
@@ -797,7 +798,10 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
       headers: unsafeStudent.headers,
       payload: {},
     });
-    const { code } = createBindCodeResponseSchema.parse(bindCodeWeb.json());
+    const { code, command: webBindCommand } = createBindCodeResponseSchema.parse(
+      bindCodeWeb.json(),
+    );
+    expect(webBindCommand).toBe(`/bind ${code}`);
 
     // Bind via alias POST /api/v1/bot/qq/bind with lowercase code & unsafe displayName -> passes assertQqSafe!
     const bindMsgId = `qq-bind-msg-${randomUUID()}`;
@@ -818,6 +822,7 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
     );
     expect(boundRes.command).toBe('bind');
     expect(boundRes.items).toHaveLength(1);
+    expect(boundRes.text).toContain('发送 /me 查看贡献');
 
     // Idempotent replay with same messageId & payload returns identical bound response; different payload -> 409 idempotency_key_reused
     const { data: boundReplay } = await botRequest(
@@ -1061,7 +1066,32 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
     );
     dbDown = false;
 
-    // 8. POST /bot/command across ALL command patterns in qq_official_safe mode!
+    // 8. POST /bot/command across ALL English & Chinese command patterns in standard + qq_official_safe modes!
+    const expectedSafeHelpText = [
+      'SCSWiki 助手',
+      '/docs 操作系统',
+      '/events ICPC',
+      '/guide 转专业',
+      '/ask 死锁的必要条件',
+      '/rank ｜ /me ｜ /bind 6位码',
+    ].join('\n');
+
+    const { data: stdHelpRes } = await botRequest(
+      stdClient,
+      'POST',
+      ROUTES.botCommand,
+      {
+        text: '/help',
+        messageId: `cmd-std-help-${randomUUID()}`,
+        externalUserId: 'cmd-std-help-u1',
+        externalGroupId: null,
+      },
+      botHelpResponseSchema,
+      false,
+    );
+    expect(stdHelpRes.outputMode).toBe('standard');
+    expect(stdHelpRes.text).toBe(`${expectedSafeHelpText}\n👉 ${ctx.env.siteOrigin}`);
+
     const freshBindWeb = await app.inject({
       method: 'POST',
       url: ROUTES.meQqBindCode,
@@ -1070,11 +1100,89 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
     });
     const freshCmdCode = createBindCodeResponseSchema.parse(freshBindWeb.json()).code;
 
+    const enBindStudent = await testUser(ctx, 'student');
+    const enBindWeb = await app.inject({
+      method: 'POST',
+      url: ROUTES.meQqBindCode,
+      headers: enBindStudent.headers,
+      payload: {},
+    });
+    const enCmdCode = createBindCodeResponseSchema.parse(enBindWeb.json()).code;
+
     const commandCases: Array<{
       text: string;
       expectedCommand: string;
       user: string;
+      expectTextContains?: string;
     }> = [
+      // English primary commands, aliases, case-insensitivity, NFKC & missing-arg fallbacks
+      {
+        text: '/help',
+        expectedCommand: 'help',
+        user: 'en-u1',
+        expectTextContains: expectedSafeHelpText,
+      },
+      { text: '/HELP', expectedCommand: 'help', user: 'en-u1' },
+      { text: '/docs 操作系统', expectedCommand: 'materials', user: 'en-u1' },
+      { text: '/DOCS 操作系统', expectedCommand: 'materials', user: 'en-u1' },
+      { text: '/materials 操作系统', expectedCommand: 'materials', user: 'en-u2' },
+      { text: '/course 操作系统', expectedCommand: 'materials', user: 'en-u2' },
+      { text: '/docs', expectedCommand: 'help', user: 'en-u2' },
+      { text: '/events ICPC', expectedCommand: 'events', user: 'en-u2' },
+      { text: '/events', expectedCommand: 'events', user: 'en-u3' },
+      { text: '/event ICPC', expectedCommand: 'events', user: 'en-u3' },
+      { text: '/guide 转专业', expectedCommand: 'page_lookup', user: 'en-u3' },
+      { text: '/service 报到', expectedCommand: 'page_lookup', user: 'en-u3' },
+      { text: '/find 报到', expectedCommand: 'page_lookup', user: 'en-u4' },
+      { text: '/search 转专业', expectedCommand: 'page_lookup', user: 'en-u4' },
+      { text: '/guide', expectedCommand: 'help', user: 'en-u4' },
+      {
+        text: '/rank',
+        expectedCommand: 'leaderboard',
+        user: 'en-u4',
+        expectTextContains: '学期贡献榜',
+      },
+      {
+        text: '/rank all',
+        expectedCommand: 'leaderboard',
+        user: 'en-u5',
+        expectTextContains: '贡献总榜',
+      },
+      {
+        text: '/RANK ALL',
+        expectedCommand: 'leaderboard',
+        user: 'en-u5',
+        expectTextContains: '贡献总榜',
+      },
+      { text: '/top', expectedCommand: 'leaderboard', user: 'en-u5' },
+      {
+        text: '/leaderboard all',
+        expectedCommand: 'leaderboard',
+        user: 'en-u5',
+        expectTextContains: '贡献总榜',
+      },
+      {
+        text: '/me',
+        expectedCommand: 'qq_binding',
+        user: 'en-u6',
+        expectTextContains: '/bind 6位码',
+      },
+      { text: '/points', expectedCommand: 'qq_binding', user: 'en-u6' },
+      { text: '/profile', expectedCommand: 'qq_binding', user: 'en-u6' },
+      {
+        text: `/Bind ${enCmdCode.toLowerCase()}`,
+        expectedCommand: 'bind',
+        user: 'en-u6',
+        expectTextContains: '发送 /me 查看贡献',
+      },
+      { text: '/bind 234567', expectedCommand: 'bind', user: 'en-u7' }, // user-level error -> HTTP 200!
+      { text: '/bind', expectedCommand: 'help', user: 'en-u7' },
+      { text: '/unbind', expectedCommand: 'unbind', user: 'en-u6' },
+      { text: '/ask 死锁的四个必要条件', expectedCommand: 'ask', user: 'en-ask-u1' },
+      { text: '/q 死锁的四个必要条件', expectedCommand: 'ask', user: 'en-ask-u2' },
+      { text: '/ask', expectedCommand: 'help', user: 'en-u7' },
+
+      // Existing Chinese commands & quick codes (100% backward compatibility)
       { text: '/资料 操作系统', expectedCommand: 'materials', user: 'cmd-u1' },
       { text: '#M-OS', expectedCommand: 'materials', user: 'cmd-u1' },
       { text: '/活动 ICPC', expectedCommand: 'events', user: 'cmd-u1' },
@@ -1082,15 +1190,30 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
       { text: '/服务 报到', expectedCommand: 'page_lookup', user: 'cmd-u1' },
       { text: '#P-START-SH', expectedCommand: 'page_lookup', user: 'cmd-u1' },
       { text: '/榜', expectedCommand: 'leaderboard', user: 'cmd-u2' },
-      { text: '/榜 总榜', expectedCommand: 'leaderboard', user: 'cmd-u2' },
+      {
+        text: '/榜 总榜',
+        expectedCommand: 'leaderboard',
+        user: 'cmd-u2',
+        expectTextContains: '贡献总榜',
+      },
       { text: '/我的贡献', expectedCommand: 'qq_binding', user: 'cmd-u3' },
       { text: `/绑定 ${freshCmdCode}`, expectedCommand: 'bind', user: 'cmd-u3' },
       { text: '/绑定 234567', expectedCommand: 'bind', user: 'cmd-u4' }, // user-level error -> HTTP 200!
       { text: '/解绑', expectedCommand: 'unbind', user: 'cmd-u3' },
       { text: '/问 死锁的四个必要条件', expectedCommand: 'ask', user: 'cmd-u5' },
       { text: '@机器人 死锁的四个必要条件', expectedCommand: 'ask', user: 'cmd-u6' },
-      { text: '/帮助', expectedCommand: 'help', user: 'cmd-u2' },
-      { text: '/不存在的未知指令 参数', expectedCommand: 'help', user: 'cmd-u2' },
+      {
+        text: '/帮助',
+        expectedCommand: 'help',
+        user: 'cmd-u2',
+        expectTextContains: expectedSafeHelpText,
+      },
+      {
+        text: '/不存在的未知指令 参数',
+        expectedCommand: 'help',
+        user: 'cmd-u2',
+        expectTextContains: expectedSafeHelpText,
+      },
     ];
 
     for (const tc of commandCases) {
@@ -1110,7 +1233,11 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
       );
       expect(data.command, `input: ${tc.text}`).toBe(tc.expectedCommand);
       if (tc.expectedCommand === 'help') {
-        botHelpResponseSchema.parse(data);
+        const helpData = botHelpResponseSchema.parse(data);
+        expect(helpData.text).toBe(expectedSafeHelpText);
+      }
+      if (tc.expectTextContains) {
+        expect(data.text, `input: ${tc.text}`).toContain(tc.expectTextContains);
       }
     }
   });
@@ -1201,7 +1328,14 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
         );
       }
       if (url.startsWith('https://api.bot.qq.com/v2/')) {
-        sentPassivePayloads.push({ url, body: String(init?.body ?? '') });
+        const bodyStr = String(init?.body ?? '');
+        if (bodyStr.includes('ROBOT1.ab_FAIL_DELIVERY')) {
+          return new Response(JSON.stringify({ code: 304023 }), {
+            status: 400,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        sentPassivePayloads.push({ url, body: bodyStr });
         return new Response(JSON.stringify({ id: 'reply-1' }), {
           status: 200,
           headers: { 'content-type': 'application/json' },
@@ -1294,6 +1428,212 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
     expect(qqOfficialAckSchema.parse(dupOp0Res.json())).toEqual({ op: 12 });
     await new Promise((r) => setTimeout(r, 40));
     expect(sentPassivePayloads).toHaveLength(1);
+
+    // 6b. Regression: 140-char Tencent d.id containing `.ab` on GROUP_AT_MESSAGE_CREATE (@bot /help & @bot /帮助) + payload_invalid vs delivery_failed last_error!
+    const expectedHelpReply = [
+      'SCSWiki 助手',
+      '/docs 操作系统',
+      '/events ICPC',
+      '/guide 转专业',
+      '/ask 死锁的必要条件',
+      '/rank ｜ /me ｜ /bind 6位码',
+    ].join('\n');
+    const longGroupOpenId = 'GROUP_OPENID_' + 'G'.repeat(130);
+    const longMemberOpenId = 'MEMBER_OPENID_' + 'M'.repeat(130);
+
+    for (const [idx, rawCmd] of [
+      ['X', '<@!12345> /help'],
+      ['Y', '<@!12345> /帮助'],
+    ] as const) {
+      const longMsgId = 'ROBOT1.ab_' + idx.repeat(130);
+      expect(longMsgId).toHaveLength(140);
+      const beforeCount = sentPassivePayloads.length;
+      const longEventRaw = JSON.stringify({
+        op: 0,
+        id: `evt-long-${idx}-${randomUUID()}`,
+        t: 'GROUP_AT_MESSAGE_CREATE',
+        d: {
+          id: longMsgId,
+          content: rawCmd,
+          group_openid: longGroupOpenId,
+          author: { member_openid: longMemberOpenId },
+        },
+      });
+      const longTs = String(Math.floor(Date.now() / 1000));
+      const longSig = edSign(
+        null,
+        Buffer.concat([Buffer.from(longTs), Buffer.from(longEventRaw)]),
+        privKey,
+      ).toString('hex');
+
+      const longRes = await app.inject({
+        method: 'POST',
+        url: qqWebhookUrl,
+        headers: {
+          'content-type': 'application/json',
+          'x-bot-appid': safeClient.qqAppId,
+          'x-signature-timestamp': longTs,
+          'x-signature-ed25519': longSig,
+        },
+        payload: longEventRaw,
+      });
+      expect(longRes.statusCode).toBe(200);
+      expect(qqOfficialAckSchema.parse(longRes.json())).toEqual({ op: 12 });
+
+      for (let attempt = 0; attempt < 40; attempt++) {
+        const [row] = await db.query<{ status: string }>(
+          'SELECT status FROM bot_inbound_events WHERE bot_client_id = $1 AND external_message_id = $2',
+          [safeClient.id, longMsgId],
+        );
+        if (row?.status === 'done' || row?.status === 'dead') break;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+
+      expect(sentPassivePayloads).toHaveLength(beforeCount + 1);
+      const delivered = sentPassivePayloads[beforeCount]!;
+      expect(delivered.url).toBe(
+        `https://api.bot.qq.com/v2/groups/${encodeURIComponent(longGroupOpenId)}/messages`,
+      );
+      const deliveredJson = JSON.parse(delivered.body) as {
+        msg_type: number;
+        msg_id: string;
+        msg_seq: number;
+        content: string;
+      };
+      assertQqSafe({ content: deliveredJson.content });
+      expect(deliveredJson).toEqual({
+        msg_type: 0,
+        msg_id: longMsgId,
+        msg_seq: 1,
+        content: expectedHelpReply,
+      });
+
+      const [longRow] = await db.query<{
+        status: string;
+        replies_sent: number;
+        last_error: string | null;
+        payload: unknown;
+      }>(
+        'SELECT status, replies_sent::int, last_error, payload FROM bot_inbound_events WHERE bot_client_id = $1 AND external_message_id = $2',
+        [safeClient.id, longMsgId],
+      );
+      expect(longRow).toEqual({
+        status: 'done',
+        replies_sent: 1,
+        last_error: null,
+        payload: null,
+      });
+    }
+
+    // Verify last_error records safe 'payload_invalid' (without leaking message text) when inbound payload fails validation
+    const invalidMsgId = 'ROBOT1.ab_' + 'Z'.repeat(130);
+    const invalidEventRaw = JSON.stringify({
+      op: 0,
+      id: `evt-invalid-${randomUUID()}`,
+      t: 'GROUP_AT_MESSAGE_CREATE',
+      d: {
+        id: invalidMsgId,
+        content: '<@!12345> 敏感原文不应出现在错误字段',
+        group_openid: longGroupOpenId,
+        author: {},
+      },
+    });
+    const invalidTs = String(Math.floor(Date.now() / 1000));
+    const invalidSig = edSign(
+      null,
+      Buffer.concat([Buffer.from(invalidTs), Buffer.from(invalidEventRaw)]),
+      privKey,
+    ).toString('hex');
+    const invalidRes = await app.inject({
+      method: 'POST',
+      url: qqWebhookUrl,
+      headers: {
+        'content-type': 'application/json',
+        'x-bot-appid': safeClient.qqAppId,
+        'x-signature-timestamp': invalidTs,
+        'x-signature-ed25519': invalidSig,
+      },
+      payload: invalidEventRaw,
+    });
+    expect(invalidRes.statusCode).toBe(200);
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const [row] = await db.query<{ status: string }>(
+        'SELECT status FROM bot_inbound_events WHERE bot_client_id = $1 AND external_message_id = $2',
+        [safeClient.id, invalidMsgId],
+      );
+      if (row?.status === 'dead') break;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    const [invalidRow] = await db.query<{
+      status: string;
+      replies_sent: number;
+      last_error: string | null;
+      payload: unknown;
+    }>(
+      'SELECT status, replies_sent::int, last_error, payload FROM bot_inbound_events WHERE bot_client_id = $1 AND external_message_id = $2',
+      [safeClient.id, invalidMsgId],
+    );
+    expect(invalidRow).toEqual({
+      status: 'dead',
+      replies_sent: 0,
+      last_error: 'payload_invalid',
+      payload: null,
+    });
+
+    // Verify last_error records safe 'delivery_failed' when Tencent send API fails
+    const failDeliveryMsgId = 'ROBOT1.ab_FAIL_DELIVERY_' + 'W'.repeat(116);
+    const failDeliveryRaw = JSON.stringify({
+      op: 0,
+      id: `evt-fail-send-${randomUUID()}`,
+      t: 'GROUP_AT_MESSAGE_CREATE',
+      d: {
+        id: failDeliveryMsgId,
+        content: '<@!12345> /help',
+        group_openid: longGroupOpenId,
+        author: { member_openid: longMemberOpenId },
+      },
+    });
+    const failDeliveryTs = String(Math.floor(Date.now() / 1000));
+    const failDeliverySig = edSign(
+      null,
+      Buffer.concat([Buffer.from(failDeliveryTs), Buffer.from(failDeliveryRaw)]),
+      privKey,
+    ).toString('hex');
+    const failDeliveryRes = await app.inject({
+      method: 'POST',
+      url: qqWebhookUrl,
+      headers: {
+        'content-type': 'application/json',
+        'x-bot-appid': safeClient.qqAppId,
+        'x-signature-timestamp': failDeliveryTs,
+        'x-signature-ed25519': failDeliverySig,
+      },
+      payload: failDeliveryRaw,
+    });
+    expect(failDeliveryRes.statusCode).toBe(200);
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const [row] = await db.query<{ status: string }>(
+        'SELECT status FROM bot_inbound_events WHERE bot_client_id = $1 AND external_message_id = $2',
+        [safeClient.id, failDeliveryMsgId],
+      );
+      if (row?.status === 'dead') break;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    const [failDeliveryRow] = await db.query<{
+      status: string;
+      replies_sent: number;
+      last_error: string | null;
+      payload: unknown;
+    }>(
+      'SELECT status, replies_sent::int, last_error, payload FROM bot_inbound_events WHERE bot_client_id = $1 AND external_message_id = $2',
+      [safeClient.id, failDeliveryMsgId],
+    );
+    expect(failDeliveryRow).toEqual({
+      status: 'dead',
+      replies_sent: 0,
+      last_error: 'delivery_failed',
+      payload: null,
+    });
 
     // 7. POST /api/v1/webhooks/github (X-Hub-Signature-256 verification & PR closed acceleration)
     const badGhRes = await app.inject({
