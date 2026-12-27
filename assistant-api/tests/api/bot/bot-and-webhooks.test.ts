@@ -269,11 +269,12 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
         embeddingDimensions: 4,
         rateLimitMax: 1000,
         dailyCap: 5000,
-        embed: async () => [0.5, 0.5, 0.5, 0.5],
+        embed: async (q) =>
+          q.includes('量子引力') ? [-0.5, -0.5, -0.5, -0.5] : [0.5, 0.5, 0.5, 0.5],
         completeStream: async (_messages, onDelta) => {
           llmCallCount += 1;
           onDelta(
-            '死锁的四个必要条件是互斥、占有并等待、不可抢占与循环等待，详见 https://scswiki.com 与 deadlock.py。',
+            '死锁的四个必要条件如下：\n- **互斥条件**：资源一次仅限一个进程占用\n- **占有并等待**：进程保持至少 $1$ 个资源并等待其他资源（耗时约 $06:00\\sim 08:30$ 批处理窗口）\n- **不可抢占**：已分配资源不可强行剥夺\n- **循环等待**：存在进程资源的循环等待链，详见 https://scswiki.com 与 `deadlock.py`。',
           );
         },
       },
@@ -979,9 +980,9 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
       botUnbindResponseSchema,
       true,
     );
-    expect(unbind2.text).toBe('当前没有绑定的账号。');
+    expect(unbind2.text).toContain('当前没有绑定的账号');
 
-    // 7. POST /bot/ask: normal answer, idempotency replay (no 2nd LLM call), privacy boundary, 400 question_invalid
+    // 7. POST /bot/ask: normal >180-char structured answer (LaTeX/Markdown stripped, never truncated at 180!), no-basis prompt, idempotency replay, privacy boundary, 400 question_invalid
     const beforeLlm = llmCallCount;
     const askMsgId = `ask-idem-${randomUUID()}`;
     const askPayload = {
@@ -1000,6 +1001,15 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
       true,
     );
     expect(askAns.meta.degraded).toBe(false);
+    expect(askAns.meta.truncated).toBe(false);
+    expect([...askAns.text].length).toBeGreaterThan(180);
+    expect([...askAns.text].length).toBeLessThanOrEqual(600);
+    expect(askAns.text).toContain('💡 知识库解答\n');
+    expect(askAns.text).toContain('• 占有并等待：进程保持至少 1 个资源');
+    expect(askAns.text).toContain('06:00~08:30');
+    expect(askAns.text).not.toContain('$');
+    expect(askAns.text).not.toContain('\\sim');
+    expect(askAns.text).toContain('📍 来源：SCSWiki 资料库 › 操作系统\n🔎 站内搜索码：#M-OS');
     expect(llmCallCount).toBe(beforeLlm + 1);
 
     const { data: askReplay } = await botRequest(
@@ -1011,6 +1021,25 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
       true,
     );
     expect(askReplay.text).toBe(askAns.text);
+    expect(llmCallCount).toBe(beforeLlm + 1);
+
+    // No-basis question returns friendly scswiki guidance without `.com` and passes assertQqSafe
+    const { data: askNoBasis } = await botRequest(
+      safeClient,
+      'POST',
+      ROUTES.botAsk,
+      {
+        question: '量子引力曲率引擎怎么维修？',
+        messageId: `ask-nobasis-${randomUUID()}`,
+        externalUserId: 'ask-u-nobasis',
+        externalUserKind: 'user_openid',
+        externalGroupId: null,
+      },
+      botAskResponseSchema,
+      true,
+    );
+    expect(askNoBasis.text).toContain('🔎 暂未在 SCSWiki 找到相关记录');
+    expect(askNoBasis.text).toContain('/ask 转专业条件');
     expect(llmCallCount).toBe(beforeLlm + 1);
 
     // Privacy boundary question skips LLM
@@ -1068,12 +1097,13 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
 
     // 8. POST /bot/command across ALL English & Chinese command patterns in standard + qq_official_safe modes!
     const expectedSafeHelpText = [
-      'SCSWiki 助手',
-      '/docs 操作系统',
-      '/events ICPC',
-      '/guide 转专业',
-      '/ask 死锁的必要条件',
-      '/rank ｜ /me ｜ /bind 6位码',
+      '📖 SCSWiki 助手指令',
+      '• /docs 操作系统 — 检索课程资料',
+      '• /events ICPC — 查询竞赛与活动',
+      '• /guide 转专业 — 检索校园办事指南',
+      '• /ask 门禁时间 — AI 知识库问答',
+      '• /rank — 查看共建贡献榜（总榜：/rank all）',
+      '• /me ｜ /bind 6位码 ｜ /unbind — 账号与积分',
     ].join('\n');
 
     const { data: stdHelpRes } = await botRequest(
@@ -1090,7 +1120,7 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
       false,
     );
     expect(stdHelpRes.outputMode).toBe('standard');
-    expect(stdHelpRes.text).toBe(`${expectedSafeHelpText}\n👉 ${ctx.env.siteOrigin}`);
+    expect(stdHelpRes.text).toBe(`${expectedSafeHelpText}\n\n👉 ${ctx.env.siteOrigin}`);
 
     const freshBindWeb = await app.inject({
       method: 'POST',
@@ -1400,6 +1430,7 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
     assertQqSafe(passiveJson);
     expect(passiveJson.msg_id).toBe(msgId);
     expect(passiveJson.msg_seq).toBe(1);
+    expect(passiveJson.content.startsWith('\n📚 课程资料 · ')).toBe(true);
     expect(passiveJson.content).toContain('操作系统');
 
     const [inboundDone] = await db.query<{
@@ -1429,14 +1460,15 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
     await new Promise((r) => setTimeout(r, 40));
     expect(sentPassivePayloads).toHaveLength(1);
 
-    // 6b. Regression: 140-char Tencent d.id containing `.ab` on GROUP_AT_MESSAGE_CREATE (@bot /help & @bot /帮助) + payload_invalid vs delivery_failed last_error!
+    // 6b. Regression: 140-char Tencent d.id containing `.ab` on GROUP_AT_MESSAGE_CREATE (@bot /help & @bot /帮助) + C2C private reply without leading newline + payload_invalid vs delivery_failed last_error!
     const expectedHelpReply = [
-      'SCSWiki 助手',
-      '/docs 操作系统',
-      '/events ICPC',
-      '/guide 转专业',
-      '/ask 死锁的必要条件',
-      '/rank ｜ /me ｜ /bind 6位码',
+      '📖 SCSWiki 助手指令',
+      '• /docs 操作系统 — 检索课程资料',
+      '• /events ICPC — 查询竞赛与活动',
+      '• /guide 转专业 — 检索校园办事指南',
+      '• /ask 门禁时间 — AI 知识库问答',
+      '• /rank — 查看共建贡献榜（总榜：/rank all）',
+      '• /me ｜ /bind 6位码 ｜ /unbind — 账号与积分',
     ].join('\n');
     const longGroupOpenId = 'GROUP_OPENID_' + 'G'.repeat(130);
     const longMemberOpenId = 'MEMBER_OPENID_' + 'M'.repeat(130);
@@ -1505,7 +1537,7 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
         msg_type: 0,
         msg_id: longMsgId,
         msg_seq: 1,
-        content: expectedHelpReply,
+        content: '\n' + expectedHelpReply,
       });
 
       const [longRow] = await db.query<{
@@ -1524,6 +1556,48 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
         payload: null,
       });
     }
+
+    // C2C_MESSAGE_CREATE (private chat) does NOT prepend a leading newline
+    const c2cMsgId = `qq-c2c-${randomUUID()}`;
+    const c2cBefore = sentPassivePayloads.length;
+    const c2cEventRaw = JSON.stringify({
+      op: 0,
+      id: `evt-c2c-${randomUUID()}`,
+      t: 'C2C_MESSAGE_CREATE',
+      d: {
+        id: c2cMsgId,
+        content: '/help',
+        author: { user_openid: 'USER_OPENID_C2C_1' },
+      },
+    });
+    const c2cTs = String(Math.floor(Date.now() / 1000));
+    const c2cSig = edSign(
+      null,
+      Buffer.concat([Buffer.from(c2cTs), Buffer.from(c2cEventRaw)]),
+      privKey,
+    ).toString('hex');
+    const c2cRes = await app.inject({
+      method: 'POST',
+      url: qqWebhookUrl,
+      headers: {
+        'content-type': 'application/json',
+        'x-bot-appid': safeClient.qqAppId,
+        'x-signature-timestamp': c2cTs,
+        'x-signature-ed25519': c2cSig,
+      },
+      payload: c2cEventRaw,
+    });
+    expect(c2cRes.statusCode).toBe(200);
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const [row] = await db.query<{ status: string }>(
+        'SELECT status FROM bot_inbound_events WHERE bot_client_id = $1 AND external_message_id = $2',
+        [safeClient.id, c2cMsgId],
+      );
+      if (row?.status === 'done') break;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    const c2cDelivered = JSON.parse(sentPassivePayloads[c2cBefore]!.body) as { content: string };
+    expect(c2cDelivered.content).toBe(expectedHelpReply);
 
     // Verify last_error records safe 'payload_invalid' (without leaking message text) when inbound payload fails validation
     const invalidMsgId = 'ROBOT1.ab_' + 'Z'.repeat(130);
