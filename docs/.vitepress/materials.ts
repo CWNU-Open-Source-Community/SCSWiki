@@ -1089,6 +1089,19 @@ export const builtinCourseMaterials = {
               },
             ],
           },
+          {
+            title: '2025 级形势与政策试题 A 卷（2025—2026 学年第二学期）',
+            description: '学生整理版，不含答案。第二大题缺阅读材料，第四大题缺题干。',
+            status: '待核验',
+            files: [
+              {
+                title: '2025—2026 学年第二学期 A 卷',
+                href: '/materials/situation-and-policy/exam-2026-spring-cohort-2025-a.pdf',
+                format: 'PDF',
+                role: '试卷',
+              },
+            ],
+          },
         ],
       },
     ],
