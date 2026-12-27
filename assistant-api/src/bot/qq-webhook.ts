@@ -14,6 +14,7 @@ import { fail, ApiError } from '../http/errors';
 import { sendQq, validation, verifyEvent } from '../integrations/qq-official';
 import { loadClient, type Client } from './auth';
 import { dispatch, parseCommand } from './dispatcher';
+import { buildQqErrorMarkdown, buildQqMarkdown, type QqMarkdownPair } from './qq-markdown';
 
 const incoming = z.object({
   op: z.literal(0),
@@ -64,7 +65,8 @@ async function processEvent(
       outputMode: 'qq_official_safe',
     });
     stage = 'dispatch_failed';
-    let content: string;
+    let plainContent: string;
+    let markdown: QqMarkdownPair;
     try {
       const result = await dispatch(ctx, client, caller, parseCommand(caller.text), {
         requestId: id,
@@ -73,23 +75,30 @@ async function processEvent(
         command: true,
       });
       if (!result) return;
-      content = result.envelope.text;
+      plainContent = result.envelope.text;
+      markdown = buildQqMarkdown(result.envelope, { siteOrigin: ctx.env.siteOrigin });
     } catch (error) {
       if (!(error instanceof ApiError) || ['group_blocked', 'scope_missing'].includes(error.code)) {
         if (error instanceof ApiError) lastError = error.code;
         throw error;
       }
-      content = toQqSafeText(error.message);
+      plainContent = toQqSafeText(error.message);
+      markdown = buildQqErrorMarkdown(error.message, ctx.env.siteOrigin);
     }
-    if (group) content = '\n' + content.trimStart();
+    const plainSafe = group ? '\n' + plainContent.trimStart() : plainContent;
     stage = 'delivery_failed';
-    const code = await sendQq(
+    const delivery = await sendQq(
       client.qq_app_id!,
       secret,
       { kind: group ? 'groups' : 'users', id: group ? d.group_openid! : user, messageId: d.id },
-      content,
+      {
+        botClientId: client.id,
+        markdownWithLinks: markdown.markdownWithLinks,
+        markdownSafe: markdown.markdownSafe,
+        plainSafe,
+      },
     );
-    if (code !== 0) throw new Error('Delivery failed');
+    if (delivery.code !== 0) throw new Error('Delivery failed');
     sent = 1;
   } catch {
     lastError ??= stage;
