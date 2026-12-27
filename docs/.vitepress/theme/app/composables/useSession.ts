@@ -18,6 +18,13 @@ const isReviewerRef = computed<boolean>(() => {
   return role === 'reviewer' || role === 'admin';
 });
 
+export function isReviewOnlyUser(user: SessionUser | null | undefined): boolean {
+  if (!user) return false;
+  return user.isReviewOnly === true || user.handle.toLowerCase() === 'scswiki-admin';
+}
+
+const isReviewOnlyRef = computed<boolean>(() => isReviewOnlyUser(userRef.value));
+
 const authModalOpenRef = ref(false);
 const authModalReturnToRef = ref('/account/');
 
@@ -306,6 +313,7 @@ export type UseSessionReturn = {
   user: Readonly<Ref<SessionUser | null>>;
   csrfToken: Readonly<Ref<string | null>>;
   isReviewer: ComputedRef<boolean>;
+  isReviewOnly: ComputedRef<boolean>;
   ensure(): Promise<void>;
   refresh(): Promise<void>;
   loginHref(returnTo?: string): string;
@@ -330,6 +338,7 @@ export function useSession(): UseSessionReturn {
     user: readonly(userRef) as Readonly<Ref<SessionUser | null>>,
     csrfToken: readonly(csrfTokenRef),
     isReviewer: isReviewerRef,
+    isReviewOnly: isReviewOnlyRef,
     ensure: ensureSession,
     refresh: refreshSession,
     loginHref,

@@ -24,6 +24,7 @@ export const mockStudentUser: SessionUser = {
   displayName: '林知行',
   avatarUrl: null,
   role: 'student',
+  isReviewOnly: false,
   hasPassword: false,
   totalPoints: 185,
   gitAttribution: 'github',
@@ -36,6 +37,7 @@ export const mockReviewerUser: SessionUser = {
   displayName: '周明远',
   avatarUrl: null,
   role: 'reviewer',
+  isReviewOnly: false,
   hasPassword: true,
   totalPoints: 365,
   gitAttribution: 'github',
@@ -44,14 +46,15 @@ export const mockReviewerUser: SessionUser = {
 
 export const mockAdminUser: SessionUser = {
   id: '2da15f70-8c75-4e2b-9f2d-2f9e2c9db333',
-  handle: 'chensiyuan',
-  displayName: '陈思源',
+  handle: 'scswiki-admin',
+  displayName: 'SCSWiki 审核总管',
   avatarUrl: null,
   role: 'admin',
+  isReviewOnly: true,
   hasPassword: true,
-  totalPoints: 420,
-  gitAttribution: 'github',
-  badges: ['legacy_contributor'],
+  totalPoints: 0,
+  gitAttribution: 'alias',
+  badges: [],
 };
 
 export const mockStudentSession: Extract<SessionResponse, { authenticated: true }> = {
@@ -137,6 +140,17 @@ export const mockIdentitiesList: Identity[] = [
     linkedAt: '2026-09-05T08:20:00.000Z',
     lastUsedAt: '2026-10-16T11:15:00.000Z',
     canUnlink: true,
+  },
+];
+
+export const mockAdminIdentitiesList: Identity[] = [
+  {
+    id: 'e2ca0303-1111-4222-9333-444455556603',
+    provider: 'email',
+    label: 'adm***@scswiki.com',
+    linkedAt: '2026-10-01T00:00:00.000Z',
+    lastUsedAt: '2026-12-27T08:00:00.000Z',
+    canUnlink: false,
   },
 ];
 

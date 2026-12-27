@@ -116,9 +116,7 @@ export const oauthReturnCodes = [
 export type OauthReturnCode = (typeof oauthReturnCodes)[number];
 
 export type ApiErrorCode = HttpErrorCode | OauthReturnCode;
-// The existing web client uses ErrorCode as its exhaustive set of translated keys.
-// Keep this set stable until the review-only translation ships with the account UI.
-export type ErrorCode = Exclude<ApiErrorCode, 'review_only_account'>;
+export type ErrorCode = ApiErrorCode;
 export const errorCodes: readonly ApiErrorCode[] = [
   ...new Set<ApiErrorCode>([
     ...(Object.keys(errorStatusByCode) as HttpErrorCode[]),

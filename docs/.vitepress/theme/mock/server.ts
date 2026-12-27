@@ -7,7 +7,14 @@ import {
   type SubmissionType,
 } from '@scswiki/shared/contracts/submissions';
 import type { Attachment } from '@scswiki/shared/contracts/attachments';
-import type { AdminSubmissionDetail, GitSyncJob, QueueItem } from '@scswiki/shared/contracts/admin';
+import {
+  adminGitClaimDecisionRequestSchema,
+  adminGitClaimsQuerySchema,
+  type AdminGitClaimItem,
+  type AdminSubmissionDetail,
+  type GitSyncJob,
+  type QueueItem,
+} from '@scswiki/shared/contracts/admin';
 import type {
   SubmissionDetail,
   SubmissionListItem,
@@ -21,10 +28,11 @@ import {
   maxActiveTokens,
   type AccessToken,
 } from '@scswiki/shared/contracts/tokens';
-import { allowedReasons, pointTiers } from '@scswiki/shared/points';
+import { allowedReasons, legacyAwards, pointTiers } from '@scswiki/shared/points';
 import { ROUTES } from '@scswiki/shared/routes';
 import { ApiError, type ApiClient, type RequestOptions } from '../api/client';
 import {
+  mockAdminIdentitiesList,
   mockAdminSession,
   mockAdminUser,
   mockAnonymousSession,
@@ -42,6 +50,7 @@ import {
   mockStudentUser,
 } from './fixtures/auth';
 import {
+  mockAdminGitClaims,
   mockAdminSubmissionDetailsById,
   mockAttachmentDownloadResponse,
   mockGitSyncDetailResponse,
@@ -165,6 +174,7 @@ type MockStore = {
   adminDetails: Map<string, AdminSubmissionDetail>;
   queue: QueueItem[];
   gitSyncJobs: GitSyncJob[];
+  adminGitClaims: AdminGitClaimItem[];
 };
 
 function createInitialStore(): MockStore {
@@ -186,6 +196,15 @@ function createInitialStore(): MockStore {
   for (const [code, record] of Object.entries(cloneDeep(mockDeviceRequestsByCode))) {
     pendingDeviceRequests.set(code, record);
   }
+
+  const nowMs = Date.now();
+  const adminGitClaims = cloneDeep(mockAdminGitClaims).map((item, idx) => {
+    if (item.status !== 'pending') return item;
+    return {
+      ...item,
+      createdAt: new Date(nowMs - (idx === 0 ? 20_000 : 80_000)).toISOString(),
+    };
+  });
 
   return {
     fallbackRole: 'student',
@@ -213,6 +232,7 @@ function createInitialStore(): MockStore {
     adminDetails,
     queue: cloneDeep(mockQueueItems),
     gitSyncJobs: cloneDeep(mockGitSyncJobs),
+    adminGitClaims,
   };
 }
 
@@ -325,6 +345,40 @@ function requireReviewerUser(): SessionUser {
     });
   }
   return user;
+}
+
+function requireAdminUser(): SessionUser {
+  const user = requireAuthenticatedUser();
+  if (user.role !== 'admin') {
+    throw new ApiError({
+      kind: 'forbidden',
+      status: 403,
+      code: 'forbidden',
+    });
+  }
+  return user;
+}
+
+function isMockReviewOnly(
+  user: Pick<SessionUser, 'handle'> & { isReviewOnly?: boolean | null },
+): boolean {
+  return user.isReviewOnly === true || user.handle.toLowerCase() === 'scswiki-admin';
+}
+
+function assertMockCanContribute(user: SessionUser): void {
+  if (isMockReviewOnly(user)) {
+    throw new ApiError({
+      kind: 'forbidden',
+      status: 403,
+      code: 'review_only_account',
+    });
+  }
+}
+
+function computeMockEarnedLegacyPoints(userId: string): number {
+  return store.adminGitClaims
+    .filter((item) => item.status === 'verified' && item.user.id === userId)
+    .reduce((sum, item) => sum + item.awardedPoints, 0);
 }
 
 function recordMockStepUp(nowMs = Date.now()): void {
@@ -730,9 +784,10 @@ async function dispatchMockRequest(
   }
 
   if (method === 'GET' && path === ROUTES.authIdentities) {
-    requireAuthenticatedUser();
+    const user = requireAuthenticatedUser();
+    const list = isMockReviewOnly(user) ? mockAdminIdentitiesList : store.identities;
     return {
-      items: isEmpty ? [] : cloneDeep(store.identities),
+      items: isEmpty ? [] : cloneDeep(list),
       nextCursor: null,
     };
   }
@@ -754,6 +809,7 @@ async function dispatchMockRequest(
 
   if (method === 'POST' && path === ROUTES.authMerge) {
     const user = requireAuthenticatedUser();
+    assertMockCanContribute(user);
     user.totalPoints += 40;
     return {
       ...cloneDeep(mockMergeResponse),
@@ -795,8 +851,12 @@ async function dispatchMockRequest(
     };
   }
 
-  if (method === 'POST' && path === ROUTES.authDeviceAuthorize) {
-    requireStepUpSession();
+  if (
+    method === 'POST' &&
+    (path === ROUTES.authDeviceAuthorize || path === ROUTES.authDeviceApprove)
+  ) {
+    const user = requireStepUpSession();
+    assertMockCanContribute(user);
     const parsed = deviceAuthorizeRequestSchema.safeParse(body);
     if (!parsed.success || parsed.data.userCode === MOCK_DEVICE_CODE_INVALID) {
       throw new ApiError({
@@ -878,8 +938,8 @@ async function dispatchMockRequest(
     return { ok: true };
   }
 
-  if (method === 'GET' && path === ROUTES.meTokens) {
-    requireAuthenticatedUser();
+  if (method === 'GET' && (path === ROUTES.meTokens || path === ROUTES.accountTokens)) {
+    const user = requireAuthenticatedUser();
     if (scenario === 'tokens404') {
       throw new ApiError({
         kind: 'not_found',
@@ -887,7 +947,7 @@ async function dispatchMockRequest(
         code: 'not_found',
       });
     }
-    if (isEmpty) {
+    if (isEmpty || isMockReviewOnly(user)) {
       return {
         items: [],
         nextCursor: null,
@@ -905,8 +965,9 @@ async function dispatchMockRequest(
     };
   }
 
-  if (method === 'POST' && path === ROUTES.meTokens) {
-    requireStepUpSession();
+  if (method === 'POST' && (path === ROUTES.meTokens || path === ROUTES.accountTokens)) {
+    const user = requireStepUpSession();
+    assertMockCanContribute(user);
     const parsed = createTokenRequestSchema.safeParse(body);
     if (!parsed.success) {
       throw new ApiError({
@@ -992,7 +1053,14 @@ async function dispatchMockRequest(
   }
 
   if (method === 'GET' && path === ROUTES.authGitClaims) {
-    requireAuthenticatedUser();
+    const user = requireAuthenticatedUser();
+    if (isMockReviewOnly(user)) {
+      return {
+        items: [],
+        nextCursor: null,
+        candidates: [],
+      };
+    }
     return {
       items: isEmpty ? [] : cloneDeep(store.gitClaims),
       nextCursor: null,
@@ -1018,7 +1086,8 @@ async function dispatchMockRequest(
   }
 
   if (method === 'POST' && path === ROUTES.authGitClaims) {
-    requireAuthenticatedUser();
+    const user = requireAuthenticatedUser();
+    assertMockCanContribute(user);
     const created = {
       ...cloneDeep(mockCreateGitClaimResponse),
       id: makeUuid(),
@@ -1032,19 +1101,30 @@ async function dispatchMockRequest(
   // ----- Profile, notifications & QQ binding -----
   if (method === 'PATCH' && path === ROUTES.meProfile) {
     const user = requireAuthenticatedUser();
+    const reviewOnly = isMockReviewOnly(user);
+    if (reviewOnly) {
+      if (
+        (typeof body.handle === 'string' &&
+          body.handle.trim().toLowerCase() !== user.handle.toLowerCase()) ||
+        body.isProfilePublic === true ||
+        body.isOnLeaderboard === true
+      ) {
+        assertMockCanContribute(user);
+      }
+    }
     if (typeof body.displayName === 'string' && body.displayName.trim()) {
       user.displayName = body.displayName.trim();
     }
-    if (typeof body.handle === 'string' && body.handle.trim()) {
+    if (!reviewOnly && typeof body.handle === 'string' && body.handle.trim()) {
       user.handle = body.handle.trim();
     }
     if (body.bio === null || typeof body.bio === 'string') {
       store.ownBio = body.bio === null ? null : body.bio.trim();
     }
-    if (typeof body.isProfilePublic === 'boolean') {
+    if (!reviewOnly && typeof body.isProfilePublic === 'boolean') {
       store.isProfilePublic = body.isProfilePublic;
     }
-    if (typeof body.isOnLeaderboard === 'boolean') {
+    if (!reviewOnly && typeof body.isOnLeaderboard === 'boolean') {
       store.isOnLeaderboard = body.isOnLeaderboard;
     }
     if (body.gitAttribution === 'alias' || body.gitAttribution === 'github') {
@@ -1054,8 +1134,8 @@ async function dispatchMockRequest(
       user: {
         ...cloneDeep(user),
         bio: store.ownBio,
-        isProfilePublic: store.isProfilePublic,
-        isOnLeaderboard: store.isOnLeaderboard,
+        isProfilePublic: reviewOnly ? false : store.isProfilePublic,
+        isOnLeaderboard: reviewOnly ? false : store.isOnLeaderboard,
       },
     };
   }
@@ -1211,6 +1291,7 @@ async function dispatchMockRequest(
 
   if (method === 'POST' && path === ROUTES.submissions) {
     const user = requireAuthenticatedUser();
+    assertMockCanContribute(user);
     const rawPayload =
       body.payload && typeof body.payload === 'object'
         ? (body.payload as Record<string, unknown>)
@@ -1259,6 +1340,7 @@ async function dispatchMockRequest(
 
   if (method === 'PATCH' && subDetailMatch) {
     const user = requireAuthenticatedUser();
+    assertMockCanContribute(user);
     const id = decodeURIComponent(subDetailMatch[1]!);
     const sub = store.submissions.get(id);
     if (!sub) {
@@ -1290,6 +1372,7 @@ async function dispatchMockRequest(
   const subSubmitMatch = /^\/api\/v1\/submissions\/([^/]+)\/submit$/.exec(path);
   if (method === 'POST' && subSubmitMatch) {
     const user = requireAuthenticatedUser();
+    assertMockCanContribute(user);
     const id = decodeURIComponent(subSubmitMatch[1]!);
     const sub = store.submissions.get(id);
     if (!sub) {
@@ -1372,6 +1455,7 @@ async function dispatchMockRequest(
   // ----- Attachments -----
   if (method === 'POST' && path === ROUTES.attachments) {
     const user = requireAuthenticatedUser();
+    assertMockCanContribute(user);
     const submissionId = typeof body.submissionId === 'string' ? body.submissionId : '';
     const sub = store.submissions.get(submissionId);
     if (!sub) {
@@ -1408,7 +1492,8 @@ async function dispatchMockRequest(
 
   const attCompleteMatch = /^\/api\/v1\/attachments\/([^/]+)\/complete$/.exec(path);
   if (method === 'POST' && attCompleteMatch) {
-    requireAuthenticatedUser();
+    const user = requireAuthenticatedUser();
+    assertMockCanContribute(user);
     const id = decodeURIComponent(attCompleteMatch[1]!);
     const att = store.attachments.get(id);
     if (!att) {
@@ -1749,6 +1834,143 @@ async function dispatchMockRequest(
     return { job: cloneDeep(job) };
   }
 
+  // ----- Admin Historical Git Identity Claims -----
+  if (method === 'GET' && path === ROUTES.adminGitClaims) {
+    requireAdminUser();
+    if (isEmpty) {
+      return { items: [], nextCursor: null };
+    }
+    const parsedQuery = adminGitClaimsQuerySchema.safeParse(query);
+    if (!parsedQuery.success) {
+      throw new ApiError({
+        kind: 'validation',
+        status: 400,
+        code: 'validation_failed',
+      });
+    }
+    const { status, limit } = parsedQuery.data;
+    const computed = store.adminGitClaims.map((item) => {
+      if (item.status !== 'pending') {
+        return {
+          ...cloneDeep(item),
+          estimatedPoints: 0,
+        };
+      }
+      const earned = computeMockEarnedLegacyPoints(item.user.id);
+      const est = legacyAwards(item.commitsBySemester, earned).reduce(
+        (sum, entry) => sum + entry.points,
+        0,
+      );
+      return {
+        ...cloneDeep(item),
+        estimatedPoints: est,
+      };
+    });
+    const filtered = status ? computed.filter((item) => item.status === status) : computed;
+    filtered.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+    return {
+      items: filtered.slice(0, limit),
+      nextCursor: null,
+    };
+  }
+
+  const adminGitClaimDecisionMatch = /^\/api\/v1\/admin\/git-claims\/([^/]+)\/decision$/.exec(path);
+  if (method === 'POST' && adminGitClaimDecisionMatch) {
+    const admin = requireAdminUser();
+    const id = decodeURIComponent(adminGitClaimDecisionMatch[1]!);
+    const parsedBody = adminGitClaimDecisionRequestSchema.safeParse(body);
+    if (!parsedBody.success) {
+      throw new ApiError({
+        kind: 'validation',
+        status: 400,
+        code: 'validation_failed',
+        serverMessage: parsedBody.error.issues[0]?.message ?? '审核参数未通过校验。',
+      });
+    }
+    const target = store.adminGitClaims.find((item) => item.id === id);
+    if (!target) {
+      throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
+    }
+    if (target.user.id === admin.id || target.user.handle === admin.handle) {
+      throw new ApiError({
+        kind: 'forbidden',
+        status: 403,
+        code: 'self_award_forbidden',
+      });
+    }
+    if (target.status !== 'pending') {
+      throw new ApiError({
+        kind: 'conflict',
+        status: 409,
+        code: 'invalid_state',
+      });
+    }
+
+    const input = parsedBody.data;
+    const stamp = nowIso();
+
+    if (input.decision === 'verified') {
+      if (isMockReviewOnly(target.user)) {
+        throw new ApiError({
+          kind: 'forbidden',
+          status: 403,
+          code: 'review_only_account',
+        });
+      }
+      const duplicateClaimed = store.adminGitClaims.some(
+        (other) =>
+          other.id !== target.id &&
+          other.status === 'verified' &&
+          other.authorName === target.authorName &&
+          other.emailMasked === target.emailMasked,
+      );
+      if (duplicateClaimed) {
+        throw new ApiError({
+          kind: 'conflict',
+          status: 409,
+          code: 'already_claimed',
+        });
+      }
+      const earned = computeMockEarnedLegacyPoints(target.user.id);
+      const awarded = legacyAwards(target.commitsBySemester, earned).reduce(
+        (sum, entry) => sum + entry.points,
+        0,
+      );
+      if (input.expectedPoints !== undefined && input.expectedPoints !== awarded) {
+        throw new ApiError({
+          kind: 'conflict',
+          status: 409,
+          code: 'version_conflict',
+          serverMessage: '预计补发的贡献值已变化，请刷新认领列表后重新审核。',
+        });
+      }
+      target.status = 'verified';
+      target.awardedPoints = awarded;
+      target.estimatedPoints = 0;
+      target.decidedAt = stamp;
+      target.decisionNote = input.note ?? null;
+    } else {
+      target.status = 'rejected';
+      target.awardedPoints = 0;
+      target.estimatedPoints = 0;
+      target.decidedAt = stamp;
+      target.decisionNote = input.note ?? null;
+    }
+
+    return {
+      claim: {
+        id: target.id,
+        authorName: target.authorName,
+        emailMasked: target.emailMasked,
+        evidence: target.evidence,
+        status: target.status,
+        commitCount: target.commitCount,
+        createdAt: target.createdAt,
+      },
+      awardedPoints: target.awardedPoints,
+    };
+  }
+
   throw new ApiError({
     kind: 'not_found',
     status: 404,
@@ -1817,6 +2039,13 @@ export const mockClient: ApiClient = {
         : {};
 
     const rawResult = await dispatchMockRequest(method, path, query, body, scenario);
+    if (typeof window !== 'undefined') {
+      const win = window as Window & {
+        __scsMockRequests?: Array<{ method: string; path: string; status: number }>;
+      };
+      win.__scsMockRequests ??= [];
+      win.__scsMockRequests.push({ method, path, status: 200 });
+    }
     // Strict self-check against @scswiki/shared contract schema on every mock response!
     return options.schema.parse(rawResult);
   },

@@ -36,6 +36,7 @@ type LocalDraftItem = {
 };
 
 const session = useSession();
+const isReviewOnly = computed(() => session.isReviewOnly.value);
 
 const typeCards: ReadonlyArray<HubTypeCard> = [
   {
@@ -227,7 +228,7 @@ function scanLocalDrafts(): void {
 }
 
 async function fetchMyRecentSubmissions(): Promise<void> {
-  if (!apiAvailable || session.status.value !== 'authenticated') {
+  if (!apiAvailable || session.status.value !== 'authenticated' || isReviewOnly.value) {
     recentSubmissions.value = [];
     return;
   }
@@ -305,8 +306,41 @@ watch(
 
 <template>
   <div class="scs-hub">
+    <section
+      v-if="isReviewOnly"
+      class="scs-card scs-review-only-banner"
+      role="status"
+      aria-label="专职审核账号提示"
+    >
+      <div class="scs-review-only-banner__main">
+        <div class="scs-review-only-banner__tags">
+          <span class="scs-tag scs-tag--brand">专职审核 · 不参与贡献</span>
+          <span class="scs-tag">全局超管工作区</span>
+        </div>
+        <p class="scs-review-only-banner__title">
+          当前为专职全局超级管理员账号（仅用于内容与认领审核，不参与投稿或积分排行）
+        </p>
+        <p class="scs-review-only-banner__desc">
+          为落实治理与贡献职责分离并避免自审冲突，当前账号已关闭网页草稿创建、附件上传、历史提交认领与
+          CLI / MCP 投稿令牌签发权限。
+        </p>
+      </div>
+
+      <div class="scs-review-only-banner__actions">
+        <a :href="withSiteBase('/review/')" class="scs-btn scs-btn--primary">
+          <span>前往内容审核台</span>
+          <span aria-hidden="true">→</span>
+        </a>
+      </div>
+    </section>
+
     <section class="scs-hub__cards" aria-label="五类预设共建入口">
-      <article v-for="card in typeCards" :key="card.type" class="scs-card scs-hub-card">
+      <article
+        v-for="card in typeCards"
+        :key="card.type"
+        class="scs-card scs-hub-card"
+        :class="{ 'is-disabled': isReviewOnly }"
+      >
         <div class="scs-hub-card__top">
           <div class="scs-hub-card__head">
             <span class="scs-hub-card__icon" aria-hidden="true">
@@ -319,7 +353,19 @@ watch(
         </div>
 
         <div class="scs-hub-card__footer">
-          <a :href="withSiteBase(card.path)" class="scs-btn scs-btn--secondary scs-hub-card__cta">
+          <button
+            v-if="isReviewOnly"
+            type="button"
+            class="scs-btn scs-btn--secondary scs-hub-card__cta"
+            disabled
+          >
+            <span>专职审核账号不可投稿</span>
+          </button>
+          <a
+            v-else
+            :href="withSiteBase(card.path)"
+            class="scs-btn scs-btn--secondary scs-hub-card__cta"
+          >
             <span>{{ card.cta }}</span>
             <span aria-hidden="true">→</span>
           </a>
@@ -327,7 +373,12 @@ watch(
       </article>
     </section>
 
-    <section id="cli-mcp" class="scs-card scs-hub-cli" aria-labelledby="scs-hub-cli-heading">
+    <section
+      v-if="!isReviewOnly"
+      id="cli-mcp"
+      class="scs-card scs-hub-cli"
+      aria-labelledby="scs-hub-cli-heading"
+    >
       <div class="scs-hub-cli__top">
         <div class="scs-hub-cli__copy">
           <h2 id="scs-hub-cli-heading" class="scs-hub-cli__title">用命令行或 AI 助手投稿</h2>
@@ -396,7 +447,41 @@ watch(
       </template>
 
       <template v-else-if="session.status.value === 'authenticated' && session.user.value">
-        <div class="scs-card scs-my-summary">
+        <div v-if="isReviewOnly" class="scs-card scs-my-summary">
+          <div class="scs-my-summary__header">
+            <div class="scs-my-summary__identity">
+              <span class="scs-avatar" aria-hidden="true">
+                <img
+                  v-if="session.user.value.avatarUrl"
+                  :src="session.user.value.avatarUrl"
+                  alt=""
+                />
+                <span v-else>管</span>
+              </span>
+              <div>
+                <div class="scs-my-summary__name-row">
+                  <strong class="scs-my-summary__name">{{ session.user.value.displayName }}</strong>
+                  <span class="scs-tag scs-tag--brand">专职审核 · 不参与贡献</span>
+                </div>
+                <p class="scs-my-summary__handle scs-mono">@{{ session.user.value.handle }}</p>
+              </div>
+            </div>
+
+            <div class="scs-my-summary__links">
+              <a :href="withSiteBase('/account/')" class="scs-btn scs-btn--secondary">
+                我的账号与安全设置
+              </a>
+              <a :href="withSiteBase('/review/?tab=claims')" class="scs-btn scs-btn--secondary">
+                历史认领审核
+              </a>
+              <a :href="withSiteBase('/review/')" class="scs-btn scs-btn--primary">
+                前往内容审核台 →
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <div v-else class="scs-card scs-my-summary">
           <div class="scs-my-summary__header">
             <div class="scs-my-summary__identity">
               <span class="scs-avatar" aria-hidden="true">
@@ -897,9 +982,65 @@ watch(
   text-decoration: underline !important;
 }
 
+.scs-hub-card.is-disabled {
+  background: var(--scs-bg-alt);
+}
+
+.scs-hub-card.is-disabled:hover {
+  border-color: var(--scs-line);
+}
+
+.scs-review-only-banner {
+  padding: 20px 24px;
+  border-color: var(--scs-brand-border);
+  background: var(--scs-brand-soft);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+}
+
+.scs-review-only-banner__main {
+  flex: 1 1 460px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.scs-review-only-banner__tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.scs-review-only-banner__title {
+  margin: 2px 0 0 !important;
+  color: var(--scs-text-primary) !important;
+  font-size: 16px !important;
+  font-weight: 650 !important;
+  line-height: 1.45 !important;
+}
+
+.scs-review-only-banner__desc {
+  margin: 0 !important;
+  color: var(--scs-text-secondary) !important;
+  font-size: 13.5px !important;
+  line-height: 1.6 !important;
+}
+
+.scs-review-only-banner__actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+
 @media (max-width: 760px) {
   .scs-my-summary,
-  .scs-hub-cli {
+  .scs-hub-cli,
+  .scs-review-only-banner {
     padding: 18px 16px;
   }
 }

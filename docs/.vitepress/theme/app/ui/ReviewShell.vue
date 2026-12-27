@@ -5,7 +5,7 @@ import type { SubmissionType } from '@scswiki/shared/contracts/submissions';
 import { channelBadge, type ChannelBadge } from '../../api/tokens';
 
 export type QueueScope = 'available' | 'mine' | 'all';
-export type ReviewConsoleTab = 'tickets' | 'sync';
+export type ReviewConsoleTab = 'tickets' | 'sync' | 'claims';
 
 export type QueueCounts = {
   available: number;
@@ -209,6 +209,8 @@ const props = withDefaults(
     queueError?: string;
     counts?: Partial<QueueCounts>;
     reviewedCount?: number;
+    claimsPendingCount?: number;
+    claimsReviewedCount?: number;
     navigationMode?: 'route' | 'query';
     returnTo?: string;
   }>(),
@@ -223,6 +225,8 @@ const props = withDefaults(
     queueError: '',
     counts: () => ({}),
     reviewedCount: 0,
+    claimsPendingCount: 0,
+    claimsReviewedCount: 0,
     navigationMode: 'query',
     returnTo: '/review/',
   },
@@ -259,6 +263,43 @@ const isAuthorized = computed(
     Boolean(session.user.value) &&
     session.isReviewer.value,
 );
+
+const isAdmin = computed(() => session.user.value?.role === 'admin');
+const isReviewOnly = computed(() => session.isReviewOnly.value);
+
+const availableTabs = computed<ReviewConsoleTab[]>(() =>
+  isAdmin.value ? ['tickets', 'sync', 'claims'] : ['tickets', 'sync'],
+);
+
+const viewTabRefs = ref<Record<ReviewConsoleTab, HTMLButtonElement | null>>({
+  tickets: null,
+  sync: null,
+  claims: null,
+});
+
+function viewTabId(tab: ReviewConsoleTab): string {
+  return `scs-review-view-tab-${uid}-${tab}`;
+}
+
+function handleViewTabKeydown(event: KeyboardEvent, current: ReviewConsoleTab): void {
+  const tabs = availableTabs.value;
+  const idx = tabs.indexOf(current);
+  if (idx < 0) return;
+  let nextIdx = -1;
+  if (event.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+  else if (event.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+  else if (event.key === 'Home') nextIdx = 0;
+  else if (event.key === 'End') nextIdx = tabs.length - 1;
+
+  if (nextIdx >= 0) {
+    event.preventDefault();
+    const nextTab = tabs[nextIdx]!;
+    emit('update:activeTab', nextTab);
+    const btn = viewTabRefs.value[nextTab];
+    btn?.focus();
+    btn?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }
+}
 
 const resolvedCounts = computed<QueueCounts>(() => {
   const fallbackLen = props.items.length;
@@ -363,40 +404,98 @@ function handleSessionRetry(): void {
         <span class="scs-admin-toolbar__sep" aria-hidden="true" />
 
         <h1 class="scs-admin-toolbar__title">内容审核台</h1>
-        <span class="scs-tag scs-admin-env-badge">维护者工作区</span>
+        <span class="scs-tag scs-admin-env-badge">
+          {{ isReviewOnly || isAdmin ? '全局超管工作区' : '维护者工作区' }}
+        </span>
 
         <div
           v-if="isAuthorized"
           class="scs-admin-view-switch"
-          role="group"
+          role="tablist"
           aria-label="审核台视图切换"
         >
           <button
+            :id="viewTabId('tickets')"
+            :ref="
+              (el) => {
+                viewTabRefs.tickets = el as HTMLButtonElement | null;
+              }
+            "
             type="button"
+            role="tab"
             class="scs-admin-view-switch__btn"
             :class="{ 'is-active': activeTab === 'tickets' }"
-            :aria-pressed="activeTab === 'tickets'"
+            :aria-selected="activeTab === 'tickets' ? 'true' : 'false'"
+            :tabindex="activeTab === 'tickets' ? 0 : -1"
             @click="emit('update:activeTab', 'tickets')"
+            @keydown="handleViewTabKeydown($event, 'tickets')"
           >
             <span>待审工单</span>
-            <span class="scs-admin-view-switch__count scs-tabular">{{ resolvedCounts.all }}</span>
+            <span
+              v-if="resolvedCounts.all > 0 || activeTab === 'tickets'"
+              class="scs-admin-view-switch__count scs-tabular"
+            >
+              {{ resolvedCounts.all }}
+            </span>
           </button>
           <button
+            :id="viewTabId('sync')"
+            :ref="
+              (el) => {
+                viewTabRefs.sync = el as HTMLButtonElement | null;
+              }
+            "
             type="button"
+            role="tab"
             class="scs-admin-view-switch__btn"
             :class="{ 'is-active': activeTab === 'sync' }"
-            :aria-pressed="activeTab === 'sync'"
+            :aria-selected="activeTab === 'sync' ? 'true' : 'false'"
+            :tabindex="activeTab === 'sync' ? 0 : -1"
             @click="emit('update:activeTab', 'sync')"
+            @keydown="handleViewTabKeydown($event, 'sync')"
           >
             <span>Git 同步队列</span>
+          </button>
+          <button
+            v-if="isAdmin"
+            :id="viewTabId('claims')"
+            :ref="
+              (el) => {
+                viewTabRefs.claims = el as HTMLButtonElement | null;
+              }
+            "
+            type="button"
+            role="tab"
+            class="scs-admin-view-switch__btn"
+            :class="{ 'is-active': activeTab === 'claims' }"
+            :aria-selected="activeTab === 'claims' ? 'true' : 'false'"
+            :tabindex="activeTab === 'claims' ? 0 : -1"
+            @click="emit('update:activeTab', 'claims')"
+            @keydown="handleViewTabKeydown($event, 'claims')"
+          >
+            <span>认领审核</span>
+            <span
+              v-if="claimsPendingCount > 0"
+              class="scs-admin-view-switch__count is-brand scs-tabular"
+            >
+              {{ claimsPendingCount }}
+            </span>
           </button>
         </div>
       </div>
 
       <div class="scs-admin-toolbar__right">
         <span v-if="isAuthorized" class="scs-admin-toolbar__stat scs-tabular">
-          待审 {{ pendingTotalCount }} 条
-          <template v-if="reviewedCount > 0"> · 本次已审 {{ reviewedCount }} 条</template>
+          <template v-if="activeTab === 'claims'">
+            待审 {{ claimsPendingCount }} 条
+            <template v-if="claimsReviewedCount > 0">
+              · 本次已审 {{ claimsReviewedCount }} 条
+            </template>
+          </template>
+          <template v-else>
+            待审 {{ pendingTotalCount }} 条
+            <template v-if="reviewedCount > 0"> · 本次已审 {{ reviewedCount }} 条</template>
+          </template>
         </span>
 
         <a :href="withSiteBase('/')" class="scs-admin-toolbar__link">返回知识库</a>
@@ -410,9 +509,15 @@ function handleSessionRetry(): void {
               width="28"
               height="28"
             />
-            <span v-else>{{ avatarInitial(session.user.value.displayName) }}</span>
+            <span v-else>{{
+              isReviewOnly ? '管' : avatarInitial(session.user.value.displayName)
+            }}</span>
           </span>
-          <span class="scs-admin-user__label">
+          <div v-if="isReviewOnly" class="scs-admin-user__stack">
+            <span class="scs-admin-user__label">{{ session.user.value.displayName }}</span>
+            <span class="scs-admin-user__sub">专职审核 · 不参与贡献</span>
+          </div>
+          <span v-else class="scs-admin-user__label">
             {{ session.user.value.displayName }}（{{
               session.user.value.role === 'admin'
                 ? '管理员'
@@ -454,166 +559,182 @@ function handleSessionRetry(): void {
       />
     </div>
 
-    <component :is="hasParentMain ? 'div' : 'main'" v-else class="scs-admin-split">
-      <aside class="scs-admin-queue" aria-label="待审工单队列栏">
-        <div class="scs-admin-queue__top">
-          <div class="scs-segmented scs-admin-scope-bar" role="group" aria-label="队列认领筛选">
-            <button
-              type="button"
-              class="scs-segmented__item"
-              :class="{ 'is-active': queueState === 'available' }"
-              :aria-pressed="queueState === 'available'"
-              @click="emit('update:queueState', 'available')"
-            >
-              <span class="scs-tabular">待审核 ({{ resolvedCounts.available }})</span>
-            </button>
-            <button
-              type="button"
-              class="scs-segmented__item"
-              :class="{ 'is-active': queueState === 'mine' }"
-              :aria-pressed="queueState === 'mine'"
-              @click="emit('update:queueState', 'mine')"
-            >
-              <span class="scs-tabular">我认领 ({{ resolvedCounts.mine }})</span>
-            </button>
-            <button
-              type="button"
-              class="scs-segmented__item"
-              :class="{ 'is-active': queueState === 'all' }"
-              :aria-pressed="queueState === 'all'"
-              @click="emit('update:queueState', 'all')"
-            >
-              <span class="scs-tabular">全部 ({{ resolvedCounts.all }})</span>
-            </button>
-          </div>
+    <component :is="hasParentMain ? 'div' : 'main'" v-else class="scs-admin-main">
+      <div
+        v-if="activeTab === 'claims' && isAdmin"
+        class="scs-admin-claims-tabpanel"
+        role="tabpanel"
+        :aria-labelledby="viewTabId('claims')"
+      >
+        <slot name="claims" />
+      </div>
 
-          <NativeSearch class="scs-admin-queue__search" aria-label="筛选与搜索工单">
-            <div class="scs-admin-queue__search-grid">
-              <label :for="typeSelectId" class="scs-visually-hidden">按投稿类型筛选</label>
-              <select
-                :id="typeSelectId"
-                name="type"
-                class="scs-select scs-admin-control-32"
-                :value="typeFilter"
-                @change="handleTypeChange"
+      <div
+        v-else
+        class="scs-admin-split"
+        role="tabpanel"
+        :aria-labelledby="viewTabId(activeTab === 'sync' ? 'sync' : 'tickets')"
+      >
+        <aside class="scs-admin-queue" aria-label="待审工单队列栏">
+          <div class="scs-admin-queue__top">
+            <div class="scs-segmented scs-admin-scope-bar" role="group" aria-label="队列认领筛选">
+              <button
+                type="button"
+                class="scs-segmented__item"
+                :class="{ 'is-active': queueState === 'available' }"
+                :aria-pressed="queueState === 'available'"
+                @click="emit('update:queueState', 'available')"
               >
-                <option value="">全部类型</option>
-                <option v-for="t in submissionTypes" :key="t" :value="t">
-                  {{ SUBMISSION_TYPE_LABELS[t] }}
-                </option>
-              </select>
-
-              <label :for="searchInputId" class="scs-visually-hidden">搜索工单或提交人</label>
-              <input
-                :id="searchInputId"
-                name="q"
-                type="search"
-                class="scs-input scs-admin-control-32"
-                :value="searchQuery"
-                autocorrect="off"
-                autocapitalize="none"
-                spellcheck="false"
-                placeholder="搜索工单或提交人"
-                @input="handleSearchInput"
-              />
+                <span class="scs-tabular">待审核 ({{ resolvedCounts.available }})</span>
+              </button>
+              <button
+                type="button"
+                class="scs-segmented__item"
+                :class="{ 'is-active': queueState === 'mine' }"
+                :aria-pressed="queueState === 'mine'"
+                @click="emit('update:queueState', 'mine')"
+              >
+                <span class="scs-tabular">我认领 ({{ resolvedCounts.mine }})</span>
+              </button>
+              <button
+                type="button"
+                class="scs-segmented__item"
+                :class="{ 'is-active': queueState === 'all' }"
+                :aria-pressed="queueState === 'all'"
+                @click="emit('update:queueState', 'all')"
+              >
+                <span class="scs-tabular">全部 ({{ resolvedCounts.all }})</span>
+              </button>
             </div>
-          </NativeSearch>
-        </div>
 
-        <div
-          v-if="queueLoading && items.length === 0"
-          class="scs-admin-queue__state"
-          role="status"
-          aria-busy="true"
-        >
-          <p class="scs-admin-queue__state-text">正在载入待审队列…</p>
-          <div class="scs-skeleton-lines" aria-hidden="true">
-            <div class="scs-skeleton-bar" />
-            <div class="scs-skeleton-bar scs-skeleton-bar--short" />
-            <div class="scs-skeleton-bar" />
+            <NativeSearch class="scs-admin-queue__search" aria-label="筛选与搜索工单">
+              <div class="scs-admin-queue__search-grid">
+                <label :for="typeSelectId" class="scs-visually-hidden">按投稿类型筛选</label>
+                <select
+                  :id="typeSelectId"
+                  name="type"
+                  class="scs-select scs-admin-control-32"
+                  :value="typeFilter"
+                  @change="handleTypeChange"
+                >
+                  <option value="">全部类型</option>
+                  <option v-for="t in submissionTypes" :key="t" :value="t">
+                    {{ SUBMISSION_TYPE_LABELS[t] }}
+                  </option>
+                </select>
+
+                <label :for="searchInputId" class="scs-visually-hidden">搜索工单或提交人</label>
+                <input
+                  :id="searchInputId"
+                  name="q"
+                  type="search"
+                  class="scs-input scs-admin-control-32"
+                  :value="searchQuery"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  placeholder="搜索工单或提交人"
+                  @input="handleSearchInput"
+                />
+              </div>
+            </NativeSearch>
           </div>
-        </div>
 
-        <div v-else-if="queueError" class="scs-admin-queue__state" role="alert">
-          <p class="scs-admin-queue__state-error">{{ queueError }}</p>
-          <button type="button" class="scs-btn scs-btn--secondary" @click="emit('retryQueue')">
-            重新加载队列
-          </button>
-        </div>
-
-        <div v-else-if="filteredItems.length === 0" class="scs-admin-queue__state" role="status">
-          <p class="scs-admin-queue__state-text">
-            {{ hasActiveFilter ? '当前筛选条件下暂无匹配工单' : '待审队列已清空' }}
-          </p>
-          <button
-            v-if="hasActiveFilter"
-            type="button"
-            class="scs-btn scs-btn--secondary"
-            @click="resetFilters"
+          <div
+            v-if="queueLoading && items.length === 0"
+            class="scs-admin-queue__state"
+            role="status"
+            aria-busy="true"
           >
-            查看全部待办
-          </button>
-        </div>
+            <p class="scs-admin-queue__state-text">正在载入待审队列…</p>
+            <div class="scs-skeleton-lines" aria-hidden="true">
+              <div class="scs-skeleton-bar" />
+              <div class="scs-skeleton-bar scs-skeleton-bar--short" />
+              <div class="scs-skeleton-bar" />
+            </div>
+          </div>
 
-        <ul v-else class="scs-admin-queue__list" role="list">
-          <li v-for="item in filteredItems" :key="item.id" class="scs-admin-queue__li">
-            <a
-              :href="withSiteBase(`/review/item?id=${encodeURIComponent(item.id)}`)"
-              class="scs-admin-queue-item"
-              :class="{
-                'is-active': activeTab === 'tickets' && item.id === activeId,
-                'vp-raw': navigationMode === 'query',
-              }"
-              :aria-current="activeTab === 'tickets' && item.id === activeId ? 'true' : undefined"
-              @click="handleQueueItemClick($event, item.id)"
+          <div v-else-if="queueError" class="scs-admin-queue__state" role="alert">
+            <p class="scs-admin-queue__state-error">{{ queueError }}</p>
+            <button type="button" class="scs-btn scs-btn--secondary" @click="emit('retryQueue')">
+              重新加载队列
+            </button>
+          </div>
+
+          <div v-else-if="filteredItems.length === 0" class="scs-admin-queue__state" role="status">
+            <p class="scs-admin-queue__state-text">
+              {{ hasActiveFilter ? '当前筛选条件下暂无匹配工单' : '待审队列已清空' }}
+            </p>
+            <button
+              v-if="hasActiveFilter"
+              type="button"
+              class="scs-btn scs-btn--secondary"
+              @click="resetFilters"
             >
-              <div class="scs-admin-queue-item__top">
-                <span class="scs-tag" :class="submissionTypeTagClass(item.type)">
-                  {{ SUBMISSION_TYPE_LABELS[item.type] }}
-                </span>
-                <span
-                  v-if="channelBadge(item.submittedVia)"
-                  class="scs-tag scs-tag--indigo scs-mono"
-                  :title="channelBadge(item.submittedVia)!.hint"
-                >
-                  {{ channelBadge(item.submittedVia)!.label }}
-                </span>
-                <time class="scs-admin-queue-item__time scs-tabular" :datetime="item.submittedAt">
-                  {{ formatRelativeTime(item.submittedAt) }}
-                </time>
-              </div>
+              查看全部待办
+            </button>
+          </div>
 
-              <div class="scs-admin-queue-item__title">{{ item.title }}</div>
+          <ul v-else class="scs-admin-queue__list" role="list">
+            <li v-for="item in filteredItems" :key="item.id" class="scs-admin-queue__li">
+              <a
+                :href="withSiteBase(`/review/item?id=${encodeURIComponent(item.id)}`)"
+                class="scs-admin-queue-item"
+                :class="{
+                  'is-active': activeTab === 'tickets' && item.id === activeId,
+                  'vp-raw': navigationMode === 'query',
+                }"
+                :aria-current="activeTab === 'tickets' && item.id === activeId ? 'true' : undefined"
+                @click="handleQueueItemClick($event, item.id)"
+              >
+                <div class="scs-admin-queue-item__top">
+                  <span class="scs-tag" :class="submissionTypeTagClass(item.type)">
+                    {{ SUBMISSION_TYPE_LABELS[item.type] }}
+                  </span>
+                  <span
+                    v-if="channelBadge(item.submittedVia)"
+                    class="scs-tag scs-tag--indigo scs-mono"
+                    :title="channelBadge(item.submittedVia)!.hint"
+                  >
+                    {{ channelBadge(item.submittedVia)!.label }}
+                  </span>
+                  <time class="scs-admin-queue-item__time scs-tabular" :datetime="item.submittedAt">
+                    {{ formatRelativeTime(item.submittedAt) }}
+                  </time>
+                </div>
 
-              <div class="scs-admin-queue-item__bottom">
-                <span class="scs-avatar scs-admin-queue-item__avatar" aria-hidden="true">
-                  {{ avatarInitial(item.author.displayName) }}
-                </span>
-                <span class="scs-admin-queue-item__author">{{ item.author.displayName }}</span>
-                <span
-                  v-if="item.attachmentCount > 0"
-                  class="scs-admin-queue-item__meta scs-tabular"
-                >
-                  · 附件 {{ item.attachmentCount }}
-                </span>
-                <span
-                  v-if="item.claim"
-                  class="scs-admin-queue-item__claim"
-                  :class="{ 'is-mine': item.claim.isMine }"
-                >
-                  {{ item.claim.isMine ? '我已认领' : `${item.claim.reviewer} 审核中` }}
-                </span>
-                <span v-else-if="!item.canClaim" class="scs-admin-queue-item__claim">
-                  本人投稿
-                </span>
-              </div>
-            </a>
-          </li>
-        </ul>
-      </aside>
+                <div class="scs-admin-queue-item__title">{{ item.title }}</div>
 
-      <div class="scs-admin-workspace">
-        <slot />
+                <div class="scs-admin-queue-item__bottom">
+                  <span class="scs-avatar scs-admin-queue-item__avatar" aria-hidden="true">
+                    {{ avatarInitial(item.author.displayName) }}
+                  </span>
+                  <span class="scs-admin-queue-item__author">{{ item.author.displayName }}</span>
+                  <span
+                    v-if="item.attachmentCount > 0"
+                    class="scs-admin-queue-item__meta scs-tabular"
+                  >
+                    · 附件 {{ item.attachmentCount }}
+                  </span>
+                  <span
+                    v-if="item.claim"
+                    class="scs-admin-queue-item__claim"
+                    :class="{ 'is-mine': item.claim.isMine }"
+                  >
+                    {{ item.claim.isMine ? '我已认领' : `${item.claim.reviewer} 审核中` }}
+                  </span>
+                  <span v-else-if="!item.canClaim" class="scs-admin-queue-item__claim">
+                    本人投稿
+                  </span>
+                </div>
+              </a>
+            </li>
+          </ul>
+        </aside>
+
+        <div class="scs-admin-workspace">
+          <slot />
+        </div>
       </div>
     </component>
   </div>
@@ -946,7 +1067,8 @@ body:has(.scs-admin-console) :is(.scs-floating-actions, .scs-assistant) {
   line-height: 1.4;
 }
 
-.scs-admin-view-switch__btn.is-active .scs-admin-view-switch__count {
+.scs-admin-view-switch__btn.is-active .scs-admin-view-switch__count,
+.scs-admin-view-switch__count.is-brand {
   background: var(--scs-brand-soft);
   border-color: var(--scs-brand-border);
   color: var(--scs-info-text);
@@ -990,11 +1112,34 @@ body:has(.scs-admin-console) :is(.scs-floating-actions, .scs-assistant) {
   font-size: 12px;
 }
 
+.scs-admin-user__stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  line-height: 1.22;
+}
+
 .scs-admin-user__label {
   color: var(--scs-text-primary);
   font-size: 13px;
-  font-weight: 540;
+  font-weight: 560;
   white-space: nowrap;
+}
+
+.scs-admin-user__sub {
+  color: var(--scs-text-secondary);
+  font-size: 11.5px;
+  font-weight: 480;
+  white-space: nowrap;
+}
+
+.scs-admin-main,
+.scs-admin-claims-tabpanel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
 /* Guard Container */

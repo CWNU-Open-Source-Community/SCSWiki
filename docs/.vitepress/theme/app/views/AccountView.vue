@@ -87,8 +87,10 @@ const profileFieldLabels: Record<string, string> = {
 };
 
 const user = computed(() => session.user.value);
+const isReviewOnly = computed(() => session.isReviewOnly.value);
 
 const avatarInitial = computed(() => {
+  if (isReviewOnly.value) return '管';
   const name = user.value?.displayName?.trim() ?? '';
   if (!name) return '学';
   const [first] = [...name];
@@ -135,11 +137,20 @@ function syncFormFromSessionUser(): void {
   displayName.value = u.displayName;
   handle.value = u.handle;
   gitAttribution.value = u.gitAttribution;
+  if (isReviewOnly.value) {
+    isProfilePublic.value = false;
+    isOnLeaderboard.value = false;
+  }
 }
 
 async function loadProfileExtras(): Promise<void> {
   const u = session.user.value;
   if (!u) return;
+  if (isReviewOnly.value) {
+    isProfilePublic.value = false;
+    isOnLeaderboard.value = false;
+    return;
+  }
 
   try {
     const publicProfile = await useApi().request(ROUTES.user(u.handle), {
@@ -206,11 +217,11 @@ async function handleSaveProfile(): Promise<void> {
   const payloadCandidate: Record<string, unknown> = {
     displayName: trimmedName,
     bio: normalizedBio.length > 0 ? normalizedBio : null,
-    isProfilePublic: isProfilePublic.value,
-    isOnLeaderboard: isOnLeaderboard.value,
-    gitAttribution: gitAttribution.value,
+    isProfilePublic: isReviewOnly.value ? false : isProfilePublic.value,
+    isOnLeaderboard: isReviewOnly.value ? false : isOnLeaderboard.value,
+    gitAttribution: isReviewOnly.value ? 'alias' : gitAttribution.value,
   };
-  if (trimmedHandle !== current.handle) {
+  if (!isReviewOnly.value && trimmedHandle !== current.handle) {
     payloadCandidate.handle = trimmedHandle;
   }
 
@@ -458,6 +469,29 @@ onMounted(() => {
         </div>
       </nav>
 
+      <!-- Review-Only Global Super Admin Notice -->
+      <section
+        v-if="isReviewOnly"
+        class="scs-card scs-account-review-only"
+        role="status"
+        aria-label="专职审核账号提示"
+      >
+        <div class="scs-account-review-only__copy">
+          <div class="scs-account-hero__title-row">
+            <span class="scs-tag scs-tag--brand">专职审核 · 不参与贡献</span>
+            <span class="scs-tag">全局超管工作区</span>
+          </div>
+          <p class="scs-account-review-only__title">
+            当前为专职全局超级管理员账号（仅用于内容与认领审核，不参与投稿或积分排行）
+          </p>
+          <p class="scs-account-review-only__desc">
+            账号标识（@{{ user.handle }}）、公开主页与贡献排行榜开关已固定锁定关闭，不签发投稿类 CLI
+            / MCP 令牌，也不参与历史 Git 提交身份认领。
+          </p>
+        </div>
+        <a :href="withSiteBase('/review/')" class="scs-btn scs-btn--primary"> 前往内容审核台 → </a>
+      </section>
+
       <!-- 1. Personal Overview Card -->
       <section class="scs-card scs-account-hero" aria-label="个人账号概览">
         <div class="scs-account-hero__main">
@@ -470,6 +504,9 @@ onMounted(() => {
             <div class="scs-account-hero__title-row">
               <h2 class="scs-account-hero__name">{{ user.displayName }}</h2>
               <span class="scs-tag scs-tag--brand">{{ roleLabel }}</span>
+              <span v-if="isReviewOnly" class="scs-tag scs-tag--indigo">
+                专职审核 · 不参与贡献
+              </span>
               <span
                 v-if="user.badges.includes('legacy_contributor')"
                 class="scs-tag scs-tag--indigo"
@@ -482,24 +519,31 @@ onMounted(() => {
         </div>
 
         <div class="scs-account-hero__side">
-          <div class="scs-account-hero__points-box">
+          <div v-if="!isReviewOnly" class="scs-account-hero__points-box">
             <span class="scs-account-hero__points-label">累计总贡献值</span>
             <strong class="scs-account-hero__points-val scs-tabular">{{ user.totalPoints }}</strong>
           </div>
 
           <div class="scs-account-hero__links">
             <a
-              v-if="isProfilePublic"
+              v-if="isProfilePublic && !isReviewOnly"
               :href="withSiteBase(`/contributors/?handle=${encodeURIComponent(user.handle)}`)"
               class="scs-btn scs-btn--secondary"
             >
               查看公开主页
             </a>
-            <a :href="withSiteBase('/contribute/')" class="scs-btn scs-btn--primary">去参与共建</a>
+            <a
+              v-if="!isReviewOnly"
+              :href="withSiteBase('/contribute/')"
+              class="scs-btn scs-btn--primary"
+            >
+              去参与共建
+            </a>
             <a
               v-if="session.isReviewer.value"
               :href="withSiteBase('/review/')"
-              class="scs-btn scs-btn--secondary"
+              class="scs-btn"
+              :class="isReviewOnly ? 'scs-btn--primary' : 'scs-btn--secondary'"
             >
               内容审核台
             </a>
@@ -552,8 +596,12 @@ onMounted(() => {
             <FieldRow
               :id="handleId"
               label="个人标识 (@handle)"
-              required
-              help="3–30 位小写字母、数字或短横线，每 30 天可修改一次。"
+              :required="!isReviewOnly"
+              :help="
+                isReviewOnly
+                  ? '专职全局超级管理员账号标识已锁定，不可修改。'
+                  : '3–30 位小写字母、数字或短横线，每 30 天可修改一次。'
+              "
               :error="profileErrors.handle"
             >
               <template #default="{ id, describedBy, invalid }">
@@ -567,9 +615,10 @@ onMounted(() => {
                   autocapitalize="none"
                   spellcheck="false"
                   class="scs-input scs-mono"
+                  :disabled="isReviewOnly"
                   :aria-describedby="describedBy"
                   :aria-invalid="invalid ? 'true' : undefined"
-                  required
+                  :required="!isReviewOnly"
                   @input="
                     delete profileErrors.handle;
                     profileSuccess = '';
@@ -613,11 +662,18 @@ onMounted(() => {
                 v-model="isProfilePublic"
                 type="checkbox"
                 name="isProfilePublic"
+                :disabled="isReviewOnly"
                 @change="profileSuccess = ''"
               />
               <label :for="`scs-pub-profile-${uid}`">
                 <strong>公开个人共建主页</strong>
-                <span>允许通过 @{{ handle || user.handle }} 查看你的公开贡献主页与代表词条。</span>
+                <span>
+                  {{
+                    isReviewOnly
+                      ? '专职审核账号不参与内容贡献，已固定关闭公开个人主页。'
+                      : `允许通过 @${handle || user.handle} 查看你的公开贡献主页与代表词条。`
+                  }}
+                </span>
               </label>
             </div>
 
@@ -627,16 +683,23 @@ onMounted(() => {
                 v-model="isOnLeaderboard"
                 type="checkbox"
                 name="isOnLeaderboard"
+                :disabled="isReviewOnly"
                 @change="profileSuccess = ''"
               />
               <label :for="`scs-pub-board-${uid}`">
                 <strong>参与贡献榜公开排名</strong>
-                <span>关闭后你的贡献值仍正常累计，但不会出现在公开排行榜名单中。</span>
+                <span>
+                  {{
+                    isReviewOnly
+                      ? '专职审核账号不计入贡献值，已固定关闭公开排行榜展示。'
+                      : '关闭后你的贡献值仍正常累计，但不会出现在公开排行榜名单中。'
+                  }}
+                </span>
               </label>
             </div>
           </fieldset>
 
-          <fieldset class="scs-account-fieldset">
+          <fieldset v-if="!isReviewOnly" class="scs-account-fieldset">
             <legend class="scs-account-fieldset__legend">公开 Git 仓库提交署名方式</legend>
 
             <div class="scs-account-radio-list">
@@ -936,6 +999,40 @@ onMounted(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+}
+
+.scs-account-review-only {
+  padding: 20px 24px;
+  border-color: var(--scs-brand-border);
+  background: var(--scs-brand-soft);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+}
+
+.scs-account-review-only__copy {
+  flex: 1 1 440px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.scs-account-review-only__title {
+  margin: 2px 0 0 !important;
+  color: var(--scs-text-primary) !important;
+  font-size: 15.5px !important;
+  font-weight: 650 !important;
+  line-height: 1.45 !important;
+}
+
+.scs-account-review-only__desc {
+  margin: 0 !important;
+  color: var(--scs-text-secondary) !important;
+  font-size: 13.5px !important;
+  line-height: 1.6 !important;
 }
 
 .scs-account-hero {

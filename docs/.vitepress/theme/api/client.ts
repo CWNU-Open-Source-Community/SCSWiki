@@ -56,8 +56,9 @@ export const ERROR_CODE_MESSAGES = {
   group_blocked: '该群聊已被停用机器人服务。',
   ip_not_allowed: '当前网络地址不在允许访问范围内。',
   origin_not_allowed: '请求来源域名未获授权。',
+  review_only_account: '当前全局超级管理员账号专用于审核治理，不参与投稿或贡献认领。',
   scope_missing: '缺少执行此操作所需的权限范围。',
-  self_award_forbidden: '不能对自己的投稿或积分记录执行评定与冲正。',
+  self_award_forbidden: '不能审核本人提交的申请，请使用专职全局超管账号操作。',
   self_review_forbidden: '不能认领或审核自己提交的工单。',
   step_up_required: '该敏感操作需要完成二次身份验证。',
   token_scope_forbidden: '访问令牌不能用于此操作，请在网页中完成。',
@@ -70,7 +71,7 @@ export const ERROR_CODE_MESSAGES = {
   user_not_found: '未找到该贡献者主页，或对方已设为不公开。',
 
   // 409
-  already_claimed: '该工单或历史记录已被认领。',
+  already_claimed: '该历史提交作者已被其他账号认领通过。',
   already_decided: '该投稿已完成审核，无法重复操作。',
   already_reversed: '该笔贡献值记录已被冲正。',
   attachment_limit: '附件数量或总体积已达单次投稿上限。',
