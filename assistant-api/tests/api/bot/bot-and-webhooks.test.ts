@@ -46,6 +46,7 @@ import { signature as botSignature } from '../../../src/bot/auth';
 import { createContext, type Context } from '../../../src/context';
 import { DatabaseUnavailable, type Database } from '../../../src/db/client';
 import type { AssistantIndexFile } from '../../../src/index-file';
+import { resetQqDeliveryState } from '../../../src/integrations/qq-official';
 import { hmac } from '../../../src/lib/hmac';
 import { testEnv, testUser } from '../../fixtures/app';
 import { testDatabase } from '../../fixtures/database';
@@ -335,6 +336,7 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
 
   afterEach(() => {
     dbDown = false;
+    resetQqDeliveryState();
     vi.restoreAllMocks();
   });
 
@@ -1365,6 +1367,21 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
             headers: { 'content-type': 'application/json' },
           });
         }
+        if (bodyStr.includes('ROBOT1.ab_URL_BLOCK') && bodyStr.includes('https://')) {
+          return new Response(JSON.stringify({ code: 304003, message: '不允许发送URL' }), {
+            status: 400,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        if (
+          bodyStr.includes('ROBOT1.ab_MD_BLOCK') &&
+          (JSON.parse(bodyStr) as { msg_type: number }).msg_type === 2
+        ) {
+          return new Response(JSON.stringify({ code: 304036, message: '不允许发送原生markdown' }), {
+            status: 400,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
         sentPassivePayloads.push({ url, body: bodyStr });
         return new Response(JSON.stringify({ id: 'reply-1' }), {
           status: 200,
@@ -1425,13 +1442,18 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
       msg_type: number;
       msg_id: string;
       msg_seq: number;
-      content: string;
+      markdown: { content: string };
+      content?: string;
     };
-    assertQqSafe(passiveJson);
+    expect('content' in passiveJson).toBe(false);
+    expect(passiveJson.msg_type).toBe(2);
     expect(passiveJson.msg_id).toBe(msgId);
     expect(passiveJson.msg_seq).toBe(1);
-    expect(passiveJson.content.startsWith('\n📚 课程资料 · ')).toBe(true);
-    expect(passiveJson.content).toContain('操作系统');
+    expect(passiveJson.markdown.content.startsWith('## 📚 课程资料 · ')).toBe(true);
+    expect(passiveJson.markdown.content).toContain('操作系统');
+    expect(passiveJson.markdown.content).toContain(
+      '[🔗SCSWiki 资料库 › 操作系统](https://scswiki.com/materials/computer-os)（搜索码 **#M-OS**）',
+    );
 
     const [inboundDone] = await db.query<{
       status: string;
@@ -1530,15 +1552,19 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
         msg_type: number;
         msg_id: string;
         msg_seq: number;
-        content: string;
+        markdown: { content: string };
+        content?: string;
       };
-      assertQqSafe({ content: deliveredJson.content });
-      expect(deliveredJson).toEqual({
-        msg_type: 0,
-        msg_id: longMsgId,
-        msg_seq: 1,
-        content: '\n' + expectedHelpReply,
-      });
+      expect('content' in deliveredJson).toBe(false);
+      expect(deliveredJson.msg_type).toBe(2);
+      expect(deliveredJson.msg_id).toBe(longMsgId);
+      expect(deliveredJson.msg_seq).toBe(1);
+      expect(deliveredJson.markdown.content.startsWith('## 📖 SCSWiki 助手指令\n\n')).toBe(true);
+      expect(deliveredJson.markdown.content).toContain('- **/docs 操作系统** — 检索课程资料');
+      expect(deliveredJson.markdown.content).toContain(
+        '[🔗访问 SCSWiki 知识库](https://scswiki.com)',
+      );
+      expect(deliveredJson.markdown.content.includes('`')).toBe(false);
 
       const [longRow] = await db.query<{
         status: string;
@@ -1596,8 +1622,135 @@ describe('G5 + G11 Bot API routes, HMAC/rotation/replay/scopes/CIDR/limits, qq_o
       if (row?.status === 'done') break;
       await new Promise((r) => setTimeout(r, 20));
     }
-    const c2cDelivered = JSON.parse(sentPassivePayloads[c2cBefore]!.body) as { content: string };
-    expect(c2cDelivered.content).toBe(expectedHelpReply);
+    const c2cDelivered = JSON.parse(sentPassivePayloads[c2cBefore]!.body) as {
+      msg_type: number;
+      markdown: { content: string };
+      content?: string;
+    };
+    expect('content' in c2cDelivered).toBe(false);
+    expect(c2cDelivered.msg_type).toBe(2);
+    expect(c2cDelivered.markdown.content.startsWith('## 📖 SCSWiki 助手指令\n\n')).toBe(true);
+    expect(c2cDelivered.markdown.content).toContain('[🔗访问 SCSWiki 知识库](https://scswiki.com)');
+
+    // 6c. Smart 3-tier webhook fallback: URL-block (304003) -> Tier 2 safe Markdown (msg_seq: 2) + cached Tier 2 (msg_seq: 1) -> Markdown-block (304036) -> Tier 3 plain text (msg_type: 0, leading \n in group, incremented msg_seq)!
+    const sendSignedWebhookEvent = async (msgIdToUse: string, cmdText: string, isGroup = true) => {
+      const raw = JSON.stringify({
+        op: 0,
+        id: `evt-tier-${randomUUID()}`,
+        t: isGroup ? 'GROUP_AT_MESSAGE_CREATE' : 'C2C_MESSAGE_CREATE',
+        d: isGroup
+          ? {
+              id: msgIdToUse,
+              content: `<@!12345> ${cmdText}`,
+              group_openid: longGroupOpenId,
+              author: { member_openid: longMemberOpenId },
+            }
+          : {
+              id: msgIdToUse,
+              content: cmdText,
+              author: { user_openid: 'USER_OPENID_C2C_1' },
+            },
+      });
+      const ts = String(Math.floor(Date.now() / 1000));
+      const sig = edSign(
+        null,
+        Buffer.concat([Buffer.from(ts), Buffer.from(raw)]),
+        privKey,
+      ).toString('hex');
+      const res = await app.inject({
+        method: 'POST',
+        url: qqWebhookUrl,
+        headers: {
+          'content-type': 'application/json',
+          'x-bot-appid': safeClient.qqAppId,
+          'x-signature-timestamp': ts,
+          'x-signature-ed25519': sig,
+        },
+        payload: raw,
+      });
+      expect(res.statusCode).toBe(200);
+      for (let attempt = 0; attempt < 40; attempt++) {
+        const [row] = await db.query<{ status: string }>(
+          'SELECT status FROM bot_inbound_events WHERE bot_client_id = $1 AND external_message_id = $2',
+          [safeClient.id, msgIdToUse],
+        );
+        if (row?.status === 'done' || row?.status === 'dead') break;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+    };
+
+    // URL blocked on Tier 1 -> automatically retries Tier 2 safe Markdown with msg_seq: 2!
+    const urlBlockMsg1 = 'ROBOT1.ab_URL_BLOCK_1_' + 'A'.repeat(118);
+    const beforeUrlBlock1 = sentPassivePayloads.length;
+    await sendSignedWebhookEvent(urlBlockMsg1, '/docs 操作系统');
+    expect(sentPassivePayloads).toHaveLength(beforeUrlBlock1 + 1);
+    const tier2Delivered = JSON.parse(sentPassivePayloads[beforeUrlBlock1]!.body) as {
+      msg_type: number;
+      msg_id: string;
+      msg_seq: number;
+      markdown: { content: string };
+      content?: string;
+    };
+    expect('content' in tier2Delivered).toBe(false);
+    expect(tier2Delivered.msg_type).toBe(2);
+    expect(tier2Delivered.msg_id).toBe(urlBlockMsg1);
+    expect(tier2Delivered.msg_seq).toBe(2);
+    assertQqSafe({ content: tier2Delivered.markdown.content });
+    expect(tier2Delivered.markdown.content).toContain('## 📚 课程资料 · ');
+    expect(tier2Delivered.markdown.content).toContain('**#M-OS**');
+
+    // Subsequent call uses cached urlBlockedUntil and sends Tier 2 immediately with msg_seq: 1!
+    const urlBlockMsg2 = 'ROBOT1.ab_URL_BLOCK_2_' + 'B'.repeat(118);
+    const beforeUrlBlock2 = sentPassivePayloads.length;
+    await sendSignedWebhookEvent(urlBlockMsg2, '/help');
+    expect(sentPassivePayloads).toHaveLength(beforeUrlBlock2 + 1);
+    const tier2Cached = JSON.parse(sentPassivePayloads[beforeUrlBlock2]!.body) as {
+      msg_type: number;
+      msg_seq: number;
+      markdown: { content: string };
+    };
+    expect(tier2Cached.msg_type).toBe(2);
+    expect(tier2Cached.msg_seq).toBe(1);
+    assertQqSafe({ content: tier2Cached.markdown.content });
+
+    // Markdown blocked (304036) -> automatically falls back to Tier 3 plain text (msg_type: 0, NO markdown field, msg_seq: 2)!
+    const mdBlockGroupMsg = 'ROBOT1.ab_MD_BLOCK_1_' + 'C'.repeat(119);
+    const beforeMdBlock1 = sentPassivePayloads.length;
+    await sendSignedWebhookEvent(mdBlockGroupMsg, '/help', true);
+    expect(sentPassivePayloads).toHaveLength(beforeMdBlock1 + 1);
+    const tier3Group = JSON.parse(sentPassivePayloads[beforeMdBlock1]!.body) as {
+      msg_type: number;
+      msg_id: string;
+      msg_seq: number;
+      content: string;
+      markdown?: unknown;
+    };
+    expect('markdown' in tier3Group).toBe(false);
+    expect(tier3Group).toEqual({
+      msg_type: 0,
+      msg_id: mdBlockGroupMsg,
+      msg_seq: 2,
+      content: '\n' + expectedHelpReply,
+    });
+    assertQqSafe({ content: tier3Group.content });
+
+    // Subsequent C2C call uses cached markdownBlockedUntil -> sends Tier 3 directly with msg_seq: 1 and NO leading newline!
+    const mdBlockC2cMsg = 'ROBOT1.ab_MD_BLOCK_2_' + 'D'.repeat(119);
+    const beforeMdBlock2 = sentPassivePayloads.length;
+    await sendSignedWebhookEvent(mdBlockC2cMsg, '/help', false);
+    expect(sentPassivePayloads).toHaveLength(beforeMdBlock2 + 1);
+    const tier3C2c = JSON.parse(sentPassivePayloads[beforeMdBlock2]!.body) as {
+      msg_type: number;
+      msg_seq: number;
+      content: string;
+      markdown?: unknown;
+    };
+    expect('markdown' in tier3C2c).toBe(false);
+    expect(tier3C2c.msg_type).toBe(0);
+    expect(tier3C2c.msg_seq).toBe(1);
+    expect(tier3C2c.content).toBe(expectedHelpReply);
+
+    resetQqDeliveryState();
 
     // Verify last_error records safe 'payload_invalid' (without leaking message text) when inbound payload fails validation
     const invalidMsgId = 'ROBOT1.ab_' + 'Z'.repeat(130);
