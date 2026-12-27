@@ -8,6 +8,7 @@ import { guard, limit } from '../../http/guards';
 import { PREAUTH } from '../../http/session';
 import { hmac, sha256, safeEqual } from '../../lib/hmac';
 import { afterResponse } from '../../lib/mailer';
+import { buildOtpEmail } from './otp-email';
 import { iso, preauth } from './repo';
 import { applyResolution, link, lockEmail, login, type Proof } from './service';
 
@@ -101,11 +102,17 @@ export function registerEmail(app: FastifyInstance, ctx: Context) {
       return { response: dummy, code };
     });
     if (result.code)
-      afterResponse(reply, ctx.env, {
-        to: email,
-        subject: 'SCSWiki 邮箱验证码',
-        text: `你的 SCSWiki 验证码是 ${result.code}，10 分钟内有效。\n如果不是你本人操作，请忽略本邮件`,
-      });
+      afterResponse(
+        reply,
+        ctx.env,
+        buildOtpEmail({
+          to: email,
+          code: result.code,
+          purpose,
+          expiresMinutes: 10,
+          siteOrigin: ctx.env.siteOrigin,
+        }),
+      );
     return reply.code(202).send(result.response);
   });
 
