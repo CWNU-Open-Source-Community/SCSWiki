@@ -9,6 +9,7 @@ export default defineConfig({
     include: [
       'scripts/tests/**/*.test.ts',
       'packages/shared/test/**/*.test.ts',
+      'packages/cli/test/**/*.test.ts',
       'assistant-api/tests/{unit,db,api}/**/*.test.ts',
       'docs/.vitepress/tests/**/*.test.ts',
     ],

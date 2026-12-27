@@ -13,6 +13,14 @@ import type {
   SubmissionListItem,
 } from '@scswiki/shared/contracts/submission-endpoints';
 import type { Identity, SessionResponse, SessionUser } from '@scswiki/shared/contracts/auth';
+import {
+  createTokenRequestSchema,
+  deviceAuthorizeRequestSchema,
+  deviceInspectRequestSchema,
+  deviceTokenDays,
+  maxActiveTokens,
+  type AccessToken,
+} from '@scswiki/shared/contracts/tokens';
 import { allowedReasons, pointTiers } from '@scswiki/shared/points';
 import { ROUTES } from '@scswiki/shared/routes';
 import { ApiError, type ApiClient, type RequestOptions } from '../api/client';
@@ -55,14 +63,40 @@ import {
   mockQqBindingsResponse,
 } from './fixtures/profile';
 import { mockSubmissionsDetailList } from './fixtures/submissions';
+import {
+  MOCK_DEVICE_CODE_INVALID,
+  mockAccessTokensList,
+  mockDeviceRequestsByCode,
+  type MockDeviceInspectRecord,
+} from './fixtures/tokens';
 
 export const MOCK_MARKER = 'SCS_MOCK_SERVER';
 
 export type MockRole = 'student' | 'reviewer' | 'admin' | 'anonymous';
-export type MockScenario = 'normal' | 'empty' | 'error' | 'offline' | '401' | '429' | 'slow';
+export type MockScenario =
+  | 'normal'
+  | 'empty'
+  | 'error'
+  | 'offline'
+  | '401'
+  | '429'
+  | 'slow'
+  | 'tokens404';
+
+const STEP_UP_WINDOW_MS = 10 * 60 * 1000;
+const TOKEN_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-';
+
+function makePlaintextPatToken(): string {
+  let suffix = '';
+  for (let i = 0; i < 43; i += 1) {
+    suffix += TOKEN_ALPHABET[Math.floor(Math.random() * TOKEN_ALPHABET.length)]!;
+  }
+  return `scs_pat_${suffix}`;
+}
 
 const MOCK_ROLE_KEY = 'scs:mock-role';
 const MOCK_AUTH_SESSION_KEY = 'scs:mock-auth';
+const MOCK_STEP_UP_KEY = 'scs:mock-stepup';
 const DEFAULT_LATENCY_MS = 120;
 const SLOW_LATENCY_MS = 1_800;
 
@@ -101,7 +135,8 @@ function readActiveScenario(): MockScenario {
     raw === 'offline' ||
     raw === '401' ||
     raw === '429' ||
-    raw === 'slow'
+    raw === 'slow' ||
+    raw === 'tokens404'
   ) {
     return raw;
   }
@@ -112,12 +147,15 @@ type MockStore = {
   fallbackRole: MockRole;
   lastOtpPurpose: 'login' | 'link_email' | 'step_up';
   lastOtpEmail: string;
+  steppedUpAt: number | null;
   usersByRole: Record<'student' | 'reviewer' | 'admin', SessionUser>;
   ownBio: string | null;
   isProfilePublic: boolean;
   isOnLeaderboard: boolean;
   identities: Identity[];
   sessions: typeof mockSessionsResponse.items;
+  tokens: AccessToken[];
+  pendingDeviceRequests: Map<string, MockDeviceInspectRecord>;
   gitClaims: typeof mockGitClaimsResponse.items;
   gitCandidates: typeof mockGitClaimsResponse.candidates;
   qqBindings: typeof mockQqBindingsResponse.items;
@@ -144,10 +182,16 @@ function createInitialStore(): MockStore {
     adminDetails.set(id, detail);
   }
 
+  const pendingDeviceRequests = new Map<string, MockDeviceInspectRecord>();
+  for (const [code, record] of Object.entries(cloneDeep(mockDeviceRequestsByCode))) {
+    pendingDeviceRequests.set(code, record);
+  }
+
   return {
     fallbackRole: 'student',
     lastOtpPurpose: 'login',
     lastOtpEmail: 'linzhixing@stu.cwnu.edu.cn',
+    steppedUpAt: null,
     usersByRole: {
       student: cloneDeep(mockStudentUser),
       reviewer: cloneDeep(mockReviewerUser),
@@ -158,6 +202,8 @@ function createInitialStore(): MockStore {
     isOnLeaderboard: mockOwnProfileResponse.user.isOnLeaderboard,
     identities: cloneDeep(mockIdentitiesList),
     sessions: cloneDeep(mockSessionsResponse.items),
+    tokens: cloneDeep(mockAccessTokensList),
+    pendingDeviceRequests,
     gitClaims: cloneDeep(mockGitClaimsResponse.items),
     gitCandidates: cloneDeep(mockGitClaimsResponse.candidates),
     qqBindings: cloneDeep(mockQqBindingsResponse.items),
@@ -276,6 +322,52 @@ function requireReviewerUser(): SessionUser {
       kind: 'forbidden',
       status: 403,
       code: 'forbidden',
+    });
+  }
+  return user;
+}
+
+function recordMockStepUp(nowMs = Date.now()): void {
+  store.steppedUpAt = nowMs;
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(MOCK_STEP_UP_KEY, String(nowMs));
+  } catch {
+    // Ignore blocked sessionStorage.
+  }
+}
+
+function clearMockStepUp(): void {
+  store.steppedUpAt = null;
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(MOCK_STEP_UP_KEY);
+  } catch {
+    // Ignore blocked sessionStorage.
+  }
+}
+
+function readMockStepUpAt(): number | null {
+  if (store.steppedUpAt !== null) return store.steppedUpAt;
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(MOCK_STEP_UP_KEY);
+    if (!raw) return null;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function requireStepUpSession(): SessionUser {
+  const user = requireAuthenticatedUser();
+  const lastStepUp = readMockStepUpAt();
+  if (lastStepUp === null || Date.now() - lastStepUp > STEP_UP_WINDOW_MS) {
+    throw new ApiError({
+      kind: 'forbidden',
+      status: 403,
+      code: 'step_up_required',
     });
   }
   return user;
@@ -521,6 +613,7 @@ async function dispatchMockRequest(
 
     if (store.lastOtpPurpose === 'step_up') {
       requireAuthenticatedUser();
+      recordMockStepUp();
       return { authenticatedAt: nowIso() };
     }
 
@@ -549,6 +642,7 @@ async function dispatchMockRequest(
 
     const nextRole = inferRoleFromEmail(store.lastOtpEmail);
     persistAuthRole(nextRole);
+    recordMockStepUp();
     const activeSession = currentSessionResponse();
     if (!activeSession.authenticated) {
       throw new ApiError({ kind: 'unauthenticated', status: 401, code: 'unauthenticated' });
@@ -572,11 +666,12 @@ async function dispatchMockRequest(
     }
     const nextRole = inferRoleFromEmail(email);
     persistAuthRole(nextRole);
+    recordMockStepUp();
     return currentSessionResponse();
   }
 
   if (method === 'PUT' && path === ROUTES.authPassword) {
-    const user = requireAuthenticatedUser();
+    const user = requireStepUpSession();
     const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
     if (newPassword.length < 10) {
       throw new ApiError({
@@ -586,6 +681,10 @@ async function dispatchMockRequest(
       });
     }
     user.hasPassword = true;
+    const stamp = nowIso();
+    store.tokens = store.tokens.map((tok) =>
+      tok.status === 'active' ? { ...tok, status: 'revoked', revokedAt: stamp } : tok,
+    );
     return { hasPassword: true, revokedSessions: Math.max(0, store.sessions.length - 1) };
   }
 
@@ -600,8 +699,11 @@ async function dispatchMockRequest(
     const returnTo = typeof body.returnTo === 'string' ? body.returnTo : '/account/';
     const origin = typeof window !== 'undefined' ? window.location.origin : 'https://scswiki.com';
     const intent = body.intent === 'link' ? 'link' : 'login';
-    if (intent === 'login' && readCurrentRole() === 'anonymous') {
-      persistAuthRole('student');
+    if (intent === 'login') {
+      if (readCurrentRole() === 'anonymous') {
+        persistAuthRole('student');
+      }
+      recordMockStepUp();
     }
     return {
       authorizeUrl: `${origin}/account/return?status=ok&linked=1&returnTo=${encodeURIComponent(returnTo)}`,
@@ -662,6 +764,206 @@ async function dispatchMockRequest(
 
   if (method === 'POST' && path === ROUTES.authLogout) {
     persistAuthRole('anonymous');
+    clearMockStepUp();
+    return { ok: true };
+  }
+
+  // ----- Device authorization & personal access tokens (§4.6) -----
+  if (method === 'POST' && path === ROUTES.authDeviceInspect) {
+    requireAuthenticatedUser();
+    const parsed = deviceInspectRequestSchema.safeParse(body);
+    if (!parsed.success || parsed.data.userCode === MOCK_DEVICE_CODE_INVALID) {
+      throw new ApiError({
+        kind: 'not_found',
+        status: 404,
+        code: 'user_code_invalid',
+      });
+    }
+    const found = store.pendingDeviceRequests.get(parsed.data.userCode);
+    if (!found) {
+      throw new ApiError({
+        kind: 'not_found',
+        status: 404,
+        code: 'user_code_invalid',
+      });
+    }
+    const now = Date.now();
+    return {
+      ...cloneDeep(found),
+      createdAt: new Date(now - 30_000).toISOString(),
+      expiresAt: new Date(now + 9.5 * 60_000).toISOString(),
+    };
+  }
+
+  if (method === 'POST' && path === ROUTES.authDeviceAuthorize) {
+    requireStepUpSession();
+    const parsed = deviceAuthorizeRequestSchema.safeParse(body);
+    if (!parsed.success || parsed.data.userCode === MOCK_DEVICE_CODE_INVALID) {
+      throw new ApiError({
+        kind: 'not_found',
+        status: 404,
+        code: 'user_code_invalid',
+      });
+    }
+    const found = store.pendingDeviceRequests.get(parsed.data.userCode);
+    if (!found) {
+      throw new ApiError({
+        kind: 'not_found',
+        status: 404,
+        code: 'user_code_invalid',
+      });
+    }
+    const requestedSet = found.requestedScopes as readonly string[];
+    const invalidScope = parsed.data.scopes.some((s) => !requestedSet.includes(s));
+    if (invalidScope) {
+      throw new ApiError({
+        kind: 'validation',
+        status: 400,
+        code: 'validation_failed',
+      });
+    }
+    const activeCount = store.tokens.filter((t) => t.status === 'active').length;
+    if (activeCount >= maxActiveTokens) {
+      throw new ApiError({
+        kind: 'conflict',
+        status: 409,
+        code: 'token_limit',
+      });
+    }
+    store.pendingDeviceRequests.delete(parsed.data.userCode);
+    const osLabelMap = {
+      macos: 'macOS',
+      windows: 'Windows',
+      linux: 'Linux',
+      other: '其他系统',
+    } as const;
+    const generated = makePlaintextPatToken();
+    const stamp = nowIso();
+    const expiresAt = new Date(Date.now() + deviceTokenDays * 86_400_000).toISOString();
+    store.tokens.unshift({
+      id: makeUuid(),
+      name: `${found.client.name} · ${osLabelMap[found.client.os]}`,
+      kind: 'device',
+      tokenPrefix: generated.slice(0, 12),
+      scopes: parsed.data.scopes,
+      clientInfo: cloneDeep(found.client),
+      status: 'active',
+      lastUsedAt: null,
+      expiresAt,
+      revokedAt: null,
+      createdAt: stamp,
+    });
+    return { ok: true };
+  }
+
+  if (method === 'POST' && path === ROUTES.authDeviceDeny) {
+    requireAuthenticatedUser();
+    const parsed = deviceInspectRequestSchema.safeParse(body);
+    if (!parsed.success || parsed.data.userCode === MOCK_DEVICE_CODE_INVALID) {
+      throw new ApiError({
+        kind: 'not_found',
+        status: 404,
+        code: 'user_code_invalid',
+      });
+    }
+    const found = store.pendingDeviceRequests.get(parsed.data.userCode);
+    if (!found) {
+      throw new ApiError({
+        kind: 'not_found',
+        status: 404,
+        code: 'user_code_invalid',
+      });
+    }
+    store.pendingDeviceRequests.delete(parsed.data.userCode);
+    return { ok: true };
+  }
+
+  if (method === 'GET' && path === ROUTES.meTokens) {
+    requireAuthenticatedUser();
+    if (scenario === 'tokens404') {
+      throw new ApiError({
+        kind: 'not_found',
+        status: 404,
+        code: 'not_found',
+      });
+    }
+    if (isEmpty) {
+      return {
+        items: [],
+        nextCursor: null,
+        activeCount: 0,
+        activeLimit: maxActiveTokens,
+      };
+    }
+    const items = cloneDeep(store.tokens);
+    const activeCount = items.filter((t) => t.status === 'active').length;
+    return {
+      items,
+      nextCursor: null,
+      activeCount,
+      activeLimit: maxActiveTokens,
+    };
+  }
+
+  if (method === 'POST' && path === ROUTES.meTokens) {
+    requireStepUpSession();
+    const parsed = createTokenRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new ApiError({
+        kind: 'validation',
+        status: 400,
+        code: 'validation_failed',
+        serverMessage: parsed.error.issues[0]?.message ?? '令牌参数未通过校验。',
+      });
+    }
+    const activeCount = store.tokens.filter((t) => t.status === 'active').length;
+    if (activeCount >= maxActiveTokens) {
+      throw new ApiError({
+        kind: 'conflict',
+        status: 409,
+        code: 'token_limit',
+      });
+    }
+    const token = makePlaintextPatToken();
+    const stamp = nowIso();
+    const expiresAt =
+      parsed.data.expiresInDays === null
+        ? null
+        : new Date(Date.now() + parsed.data.expiresInDays * 86_400_000).toISOString();
+    const accessToken: AccessToken = {
+      id: makeUuid(),
+      name: parsed.data.name,
+      kind: 'manual',
+      tokenPrefix: token.slice(0, 12),
+      scopes: parsed.data.scopes,
+      clientInfo: null,
+      status: 'active',
+      lastUsedAt: null,
+      expiresAt,
+      revokedAt: null,
+      createdAt: stamp,
+    };
+    store.tokens.unshift(accessToken);
+    return {
+      token,
+      accessToken: cloneDeep(accessToken),
+    };
+  }
+
+  const deleteTokenMatch = /^\/api\/v1\/me\/tokens\/([^/]+)$/.exec(path);
+  if (method === 'DELETE' && deleteTokenMatch) {
+    requireAuthenticatedUser();
+    const id = decodeURIComponent(deleteTokenMatch[1]!);
+    const target = store.tokens.find((t) => t.id === id && t.status !== 'revoked');
+    if (!target) {
+      throw new ApiError({
+        kind: 'not_found',
+        status: 404,
+        code: 'not_found',
+      });
+    }
+    target.status = 'revoked';
+    target.revokedAt = nowIso();
     return { ok: true };
   }
 

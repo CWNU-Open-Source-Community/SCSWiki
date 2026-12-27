@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { SubmissionType } from '@scswiki/shared/contracts/submissions';
 import {
   submissionsResponseSchema,
@@ -12,6 +12,7 @@ import { ApiError, useApi } from '../../api/client';
 import ReaderIcon from '../../components/ReaderIcon.vue';
 import { useSession } from '../composables/useSession';
 import { DRAFT_STORAGE_PREFIX, readLocalDraft } from '../composables/useSubmissionDraft';
+import McpSetupPanel from '../ui/McpSetupPanel.vue';
 import StateBlock from '../ui/StateBlock.vue';
 
 type HubTypeCard = {
@@ -114,6 +115,54 @@ const recentSubmissions = ref<SubmissionListItem[]>([]);
 const localDrafts = ref<LocalDraftItem[]>([]);
 const loadingSubmissions = ref(false);
 const loadError = ref<string | null>(null);
+
+const HUB_LOGIN_CMD = 'npx -y scswiki login';
+const hubLoginCopied = ref(false);
+const hubCopyNotice = ref('');
+let hubCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearHubCopyTimer(): void {
+  if (hubCopyTimer) {
+    clearTimeout(hubCopyTimer);
+    hubCopyTimer = null;
+  }
+}
+
+async function copyHubLoginCommand(): Promise<void> {
+  clearHubCopyTimer();
+  let ok = false;
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(HUB_LOGIN_CMD);
+      ok = true;
+    } else if (typeof document !== 'undefined') {
+      const prev = document.activeElement as HTMLElement | null;
+      const helper = document.createElement('textarea');
+      helper.value = HUB_LOGIN_CMD;
+      helper.setAttribute('readonly', '');
+      helper.style.position = 'fixed';
+      helper.style.top = '0';
+      helper.style.opacity = '0';
+      document.body.appendChild(helper);
+      helper.select();
+      ok = document.execCommand('copy');
+      document.body.removeChild(helper);
+      prev?.focus?.({ preventScroll: true });
+    }
+  } catch {
+    ok = false;
+  }
+  hubLoginCopied.value = ok;
+  hubCopyNotice.value = ok ? '已复制登录命令' : '复制失败，请手动选中复制';
+  hubCopyTimer = setTimeout(() => {
+    hubLoginCopied.value = false;
+    hubCopyNotice.value = '';
+  }, 2_200);
+}
+
+onBeforeUnmount(() => {
+  clearHubCopyTimer();
+});
 
 function scanLocalDrafts(): void {
   if (typeof window === 'undefined') return;
@@ -276,6 +325,37 @@ watch(
           </a>
         </div>
       </article>
+    </section>
+
+    <section id="cli-mcp" class="scs-card scs-hub-cli" aria-labelledby="scs-hub-cli-heading">
+      <div class="scs-hub-cli__top">
+        <div class="scs-hub-cli__copy">
+          <h2 id="scs-hub-cli-heading" class="scs-hub-cli__title">用命令行或 AI 助手投稿</h2>
+          <p class="scs-hub-cli__desc">
+            在 Claude Code、Cursor、Codex
+            等工具里搜索词条、修改页面、上传资料。提交前由你确认，之后仍由人工审核。
+          </p>
+        </div>
+
+        <div class="scs-hub-cli__cmd-wrap">
+          <code class="scs-hub-cli__cmd scs-mono">{{ HUB_LOGIN_CMD }}</code>
+          <button
+            type="button"
+            class="scs-btn scs-btn--secondary scs-hub-cli__copy-btn"
+            @click="copyHubLoginCommand"
+          >
+            {{ hubLoginCopied ? '已复制' : '复制' }}
+          </button>
+          <span class="scs-visually-hidden" role="status">{{ hubCopyNotice }}</span>
+        </div>
+      </div>
+
+      <details class="scs-hub-cli__details">
+        <summary class="scs-hub-cli__summary">配置 AI 工具</summary>
+        <div class="scs-hub-cli__panel">
+          <McpSetupPanel />
+        </div>
+      </details>
     </section>
 
     <section class="scs-hub__summary" aria-label="我的共建状态与反馈渠道">
@@ -570,6 +650,86 @@ watch(
   justify-content: space-between;
 }
 
+.scs-hub-cli {
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.scs-hub-cli__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px 20px;
+}
+
+.scs-hub-cli__copy {
+  max-width: 64ch;
+  min-width: 0;
+}
+
+.scs-hub-cli__title {
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  color: var(--scs-text-primary) !important;
+  font-size: 17px !important;
+  font-weight: 640 !important;
+  line-height: 1.35 !important;
+}
+
+.scs-hub-cli__desc {
+  margin: 6px 0 0 !important;
+  color: var(--scs-text-secondary) !important;
+  font-size: 13.5px !important;
+  line-height: 1.6 !important;
+}
+
+.scs-hub-cli__cmd-wrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.scs-hub-cli__cmd {
+  padding: 8px 12px;
+  border: 1px solid var(--scs-line);
+  border-radius: var(--scs-radius-control);
+  background: var(--scs-bg-alt);
+  color: var(--scs-text-primary);
+  font-size: 13px;
+  line-height: 1.4;
+  user-select: all;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.scs-hub-cli__details {
+  padding-top: 12px;
+  border-top: 1px solid var(--scs-line);
+}
+
+.scs-hub-cli__summary {
+  cursor: pointer;
+  color: var(--scs-brand);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  user-select: none;
+}
+
+.scs-hub-cli__summary:hover {
+  color: var(--scs-brand-hover);
+}
+
+.scs-hub-cli__panel {
+  margin-top: 12px;
+}
+
 .scs-my-summary {
   padding: 22px 24px;
   display: flex;
@@ -738,7 +898,8 @@ watch(
 }
 
 @media (max-width: 760px) {
-  .scs-my-summary {
+  .scs-my-summary,
+  .scs-hub-cli {
     padding: 18px 16px;
   }
 }

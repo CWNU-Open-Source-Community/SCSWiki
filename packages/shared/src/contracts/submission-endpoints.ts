@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { gitSyncStatuses, submissionStatuses, submissionTypes } from '../enums';
+import { gitSyncStatuses, submissionChannels, submissionStatuses, submissionTypes } from '../enums';
 import { attachmentSchema } from './attachments';
 import { countSchema, idSchema, listOf, pageQuery, timestampSchema } from './common';
 import { draftPayloadSchema } from './submissions';
@@ -44,6 +44,7 @@ export const submissionSchema = z.object({
   decidedAt: timestampSchema.nullable(),
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
+  submittedVia: z.enum(submissionChannels).optional(), // absent means web: the API may be older
 });
 /** POST /submissions, GET and PATCH /submissions/:id, POST .../submit and .../withdraw */
 export const submissionResponseSchema = submissionSchema;

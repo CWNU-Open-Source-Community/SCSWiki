@@ -67,13 +67,16 @@ pnpm preview
 
 ## 持续集成
 
-每个 PR 都并行运行三项检查。同一 PR 推送新提交后，GitHub Actions 会取消旧提交仍在进行的检查。
+每个 PR 都并行运行下列检查。同一 PR 推送新提交后，GitHub Actions 会取消旧提交仍在进行的检查。
 
-| 任务    | 本地复现方式                                                                                                                            |
-| ------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `check` | 运行 `pnpm install --frozen-lockfile` 后执行 `pnpm check`。                                                                             |
-| `pg`    | 将 `SCS_TEST_DATABASE_URL` 指向独立的 PostgreSQL 17 测试实例，再运行 `pnpm test:pg`。测试账号需能创建数据库和角色。                     |
-| `e2e`   | 先运行 `pnpm exec playwright install chromium`，再运行 `pnpm test:e2e`。设置 `SCS_CAPTURE_SHOTS_DIR` 为截图输出目录可一并运行截图用例。 |
+| 任务              | 本地复现方式                                                                                                                            |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `check`           | 运行 `pnpm install --frozen-lockfile` 后执行 `pnpm check`。                                                                             |
+| `pg`              | 将 `SCS_TEST_DATABASE_URL` 指向独立的 PostgreSQL 17 测试实例，再运行 `pnpm test:pg`。测试账号需能创建数据库和角色。                     |
+| `e2e`             | 先运行 `pnpm exec playwright install chromium`，再运行 `pnpm test:e2e`。设置 `SCS_CAPTURE_SHOTS_DIR` 为截图输出目录可一并运行截图用例。 |
+| `cli-pack`        | 在 Linux、macOS 和 Windows 上运行 `node packages/cli/scripts/smoke-pack.mjs`，再用 Node.js 20 检查打好的安装包。                        |
+| `mcp-conformance` | 运行 `node packages/cli/test/conformance/run.mjs`，用两个官方 MCP 客户端连接安装包。                                                    |
+| `cli-e2e`         | 按 `pg` 的方式准备数据库，再运行 `pnpm test:cli`。                                                                                      |
 
 可在 Actions 的 CI 页面手动运行检查。浏览器测试失败时，可在该次运行的产物中下载 Playwright 跟踪文件，保留 3 天。
 
@@ -85,6 +88,7 @@ pnpm preview
 ├─ docs/.vitepress/          # 站点配置、导航、侧边栏和主题扩展
 ├─ docs/public/              # 静态资源与自定义域名 CNAME
 ├─ assistant-api/            # 智能助手后端 API
+├─ packages/cli/             # scswiki 命令行工具与本地 MCP 服务
 ├─ deploy/                   # 云服务器反代配置示例
 ├─ scripts/                  # 内容验证、资料检查、链接检查和测试脚本
 ├─ .github/                  # Issue Forms、PR 模板、CODEOWNERS 和 Actions
@@ -100,7 +104,7 @@ pnpm preview
 scswiki.com
 ```
 
-推送到 `main` 或在 `main` 上手动运行 Deploy Pages 时，流水线会复用上述三项检查。`check` 在构建前生成贡献者信息并设置线上 API 地址，构建一次后上传 `docs/.vitepress/dist`。三项检查全部通过后，部署任务才会发布这份产物。默认 `VITEPRESS_BASE=/`，适用于自定义域名部署。
+推送到 `main` 或在 `main` 上手动运行 Deploy Pages 时，流水线会复用上述检查。`check` 在构建前生成贡献者信息并设置线上 API 地址，构建一次后上传 `docs/.vitepress/dist`。全部检查通过后，部署任务才会发布这份产物。默认 `VITEPRESS_BASE=/`，适用于自定义域名部署。
 
 ## 贡献
 
@@ -108,6 +112,7 @@ scswiki.com
 
 - 不熟悉 Git：通过 Issue Forms 说明问题、页面 URL、建议修改和可公开访问的来源。
 - 熟悉 Git：Fork 仓库，创建分支，修改后运行 `pnpm check`，再提交 Pull Request。
+- 习惯命令行或 AI 助手：`packages/cli` 提供 `npx -y scswiki` 命令行工具和本地 `stdio` MCP 服务，可以搜索词条、修改页面、上传资料和投稿。先运行 `npx -y scswiki login`，在 [/account/device](https://scswiki.com/account/device) 核对代码并授权；令牌可随时在 [/account/#tokens](https://scswiki.com/account/#tokens) 撤销，只能用于投稿，不能审核或发布内容。给 AI 助手的投稿说明见 [SKILL.md](https://scswiki.com/skills/scswiki-contribute/SKILL.md)，用法见 [packages/cli/README.md](./packages/cli/README.md)。
 
 贡献前请阅读 [CONTRIBUTING.md](./CONTRIBUTING.md) 与 [CONTENT_GUIDE.md](./CONTENT_GUIDE.md)。任何贡献都不应包含个人隐私、内部系统信息、未授权版权材料或无法公开核验的敏感内容。
 

@@ -12,7 +12,7 @@ describe('ROUTES', () => {
   const paths = Object.values(ROUTES).map(patternOf);
 
   it('contains exactly the paths of section 4', () => {
-    expect(surface.endpoints).toHaveLength(87);
+    expect(surface.endpoints).toHaveLength(100);
     const documented = surface.endpoints.map(
       (endpoint) => API_PREFIX + endpoint.split(' ')[1]!.replace(/:\w+/g, ':id'),
     );
@@ -70,6 +70,15 @@ const responses = {
   profile: asResponse(shared.publicProfileResponseSchema),
   notifications: asResponse(shared.notificationsResponseSchema),
   bot: asResponse(shared.botCommandResponseSchema),
+  deviceStart: asResponse(shared.deviceStartResponseSchema),
+  devicePoll: asResponse(shared.devicePollResponseSchema),
+  deviceInspect: asResponse(shared.deviceInspectResponseSchema),
+  tokens: asResponse(shared.tokensResponseSchema),
+  createToken: asResponse(shared.createTokenResponseSchema),
+  whoami: asResponse(shared.whoamiResponseSchema),
+  courses: asResponse(shared.catalogCoursesResponseSchema),
+  search: asResponse(shared.catalogSearchResponseSchema),
+  pageSource: asResponse(shared.pageSourceResponseSchema),
 };
 type Materials = z.infer<typeof shared.botMaterialsResponseSchema>;
 const asEnvelope = (value: Materials): BotEnvelope<Materials['items'][number]> => value;

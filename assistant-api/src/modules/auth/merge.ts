@@ -1,7 +1,7 @@
 import type { FastifyRequest } from 'fastify';
 import type { Sql } from '../../db/client';
 import { fail } from '../../http/errors';
-import { audit, revoke } from './repo';
+import { audit, revoke, revokeTokens } from './repo';
 import { readTicket } from './service';
 
 async function reviewConflict(tx: Sql, source: string, target: string) {
@@ -69,6 +69,7 @@ export async function mergeAccounts(tx: Sql, req: FastifyRequest, target: string
   await move('page_contributors');
 
   await revoke(tx, source, 'merged');
+  await revokeTokens(tx, source, 'merged');
   await tx.query(
     "UPDATE email_otps SET status='superseded' WHERE user_id=$1 AND status='pending'",
     [source],

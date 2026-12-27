@@ -9,6 +9,7 @@ export const privatePages: readonly string[] = [
   'account/return',
   'account/identities',
   'account/qq',
+  'account/device',
   'account/contributions',
   'account/contribution',
   'contributors/',

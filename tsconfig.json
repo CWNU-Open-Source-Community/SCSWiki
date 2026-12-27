@@ -19,9 +19,12 @@
     "assistant-api/tests/**/*.ts",
     "docs/.vitepress/**/*.ts",
     "docs/.vitepress/**/*.vue",
+    "packages/cli/src/**/*.ts",
+    "packages/cli/test/**/*.ts",
     "packages/shared/src/**/*.ts",
     "packages/shared/test/**/*.ts",
     "scripts/**/*.ts",
+    "vitest.cli.config.ts",
     "vitest.config.ts",
     "vitest.pg.config.ts"
   ]

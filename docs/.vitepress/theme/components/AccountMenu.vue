@@ -552,4 +552,24 @@ onBeforeUnmount(() => {
     font-size: 13px;
   }
 }
+
+@media (max-width: 350px) {
+  .scs-account-trigger__name {
+    position: absolute !important;
+    clip-path: inset(50%) !important;
+    overflow: hidden !important;
+    width: 1px !important;
+    height: 1px !important;
+    margin: -1px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    white-space: nowrap !important;
+  }
+
+  .scs-account-trigger,
+  #scs-air .scs-account-trigger {
+    padding: 3px;
+    gap: 0;
+  }
+}
 </style>

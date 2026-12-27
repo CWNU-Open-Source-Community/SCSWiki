@@ -8,6 +8,7 @@ import {
 import type { z } from 'zod';
 import type { Context } from '../../context';
 import type { Sql } from '../../db/client';
+import type { Origin } from '../../http/guards';
 import { fail } from '../../http/errors';
 import { audit, job, iso } from '../../content/actions';
 import { attachment, file, files, duplicate, type FileRow } from './repo';
@@ -35,6 +36,7 @@ export async function prepareUpload(
   ctx: Context,
   input: z.infer<typeof createAttachmentRequestSchema>,
   user: string,
+  source: Origin,
 ) {
   const { fileName, submissionId, sizeBytes, mime, sha256 } = input;
   const ext = uploadExtensionOf(fileName);
@@ -85,7 +87,7 @@ export async function prepareUpload(
       'INSERT INTO submission_attachments(submission_id,attachment_id,position) VALUES($1,$2,$3)',
       [submissionId, id, position],
     );
-    await audit(tx, user, 'attachment.create', 'attachment', id, { status: row.status });
+    await audit(tx, user, 'attachment.create', 'attachment', id, { status: row.status, ...source });
     return {
       attachment: attachment(ctx, row),
       upload: { method: 'PUT', url, headers: { 'content-type': mime }, expiresAt },
@@ -93,7 +95,7 @@ export async function prepareUpload(
   };
 }
 
-export async function complete(ctx: Context, id: string, user: string) {
+export async function complete(ctx: Context, id: string, user: string, source: Origin) {
   const a = await file(ctx.db, id);
   if (a.uploader_user_id !== user) fail('not_found');
   if (
@@ -115,7 +117,10 @@ export async function complete(ctx: Context, id: string, user: string) {
     );
     if (!row) fail('upload_expired');
     await job(tx, 'attachment.scan', { attachmentId: id });
-    await audit(tx, user, 'attachment.uploaded', 'attachment', id, { status: row.status });
+    await audit(tx, user, 'attachment.uploaded', 'attachment', id, {
+      status: row.status,
+      ...source,
+    });
     return attachment(ctx, row);
   });
 }

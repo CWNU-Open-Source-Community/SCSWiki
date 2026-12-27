@@ -9,6 +9,7 @@ import { getStaticPageContributors } from './page-contributors';
 import { emitPageSources, pageSourcesDevPlugin } from './page-sources';
 import { isPrivatePageUrl } from './private-pages';
 import { sidebar } from './sidebar';
+import { emitSkill, skillAssetDevPlugin } from './skill-asset';
 import { readTimetables } from './theme/home/guide-data';
 
 const base = process.env.VITEPRESS_BASE ?? '/';
@@ -36,7 +37,7 @@ export default defineConfig({
   },
   vite: {
     envDir: repoRoot,
-    plugins: [pageSourcesDevPlugin(path.join(repoRoot, 'docs'))],
+    plugins: [pageSourcesDevPlugin(path.join(repoRoot, 'docs')), skillAssetDevPlugin(repoRoot)],
     define: {
       __PDF_DEV_ROOT__: JSON.stringify('/@fs/' + pdfAssets.replaceAll('\\', '/') + '/'),
     },
@@ -78,6 +79,7 @@ export default defineConfig({
       await cp(path.join(pdfAssets, name), path.join(outDir, 'pdfjs', name), { recursive: true });
     }
     await emitPageSources(path.join(repoRoot, 'docs'), outDir);
+    await emitSkill(repoRoot, outDir);
   },
   transformPageData(page) {
     if (page.params?.sectionId) {

@@ -225,3 +225,21 @@ export async function revoke(tx: Sql, userId: string, reason: string, except?: s
   );
   return rows.length;
 }
+
+// Caller holds the user lock. Cancel uncollected approvals before revoking issued tokens.
+export async function revokeTokens(
+  tx: Sql,
+  userId: string,
+  reason: 'password_changed' | 'role_changed' | 'suspended' | 'merged',
+) {
+  await tx.query(
+    `UPDATE device_auth_requests SET status='denied',granted_scopes=NULL
+    WHERE user_id=$1 AND status='approved'`,
+    [userId],
+  );
+  await tx.query(
+    `UPDATE personal_access_tokens SET revoked_at=now(),revoked_reason=$2
+    WHERE user_id=$1 AND revoked_at IS NULL`,
+    [userId, reason],
+  );
+}

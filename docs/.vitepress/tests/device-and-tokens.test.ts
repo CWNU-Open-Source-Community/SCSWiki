@@ -1,0 +1,266 @@
+// @vitest-environment happy-dom
+import { flushPromises, mount } from '@vue/test-utils';
+import { nextTick } from 'vue';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../theme/api/base', () => ({
+  apiBase: 'https://api.scswiki.local',
+  apiEnabled: true,
+  apiMock: false,
+  apiAvailable: true,
+  withSiteBase: (path: string) => path,
+}));
+
+import {
+  channelBadge,
+  clearPendingDeviceCode,
+  consumeUrlDeviceCode,
+  DEVICE_CODE_STORAGE_KEY,
+  DEVICE_CODE_TTL_MS,
+  formatClientSummary,
+  formatUserCode,
+  normalizeUserCode,
+  readPendingDeviceCode,
+  savePendingDeviceCode,
+} from '../theme/api/tokens';
+import {
+  resetSessionStateForTest,
+  setAuthenticatedSession,
+} from '../theme/app/composables/useSession';
+import AccessTokenPanel from '../theme/app/ui/AccessTokenPanel.vue';
+import McpSetupPanel from '../theme/app/ui/McpSetupPanel.vue';
+import DeviceAuthView from '../theme/app/views/DeviceAuthView.vue';
+import { mockStudentSession, mockStudentUser } from '../theme/mock/fixtures/auth';
+import {
+  MOCK_DEVICE_CODE_VALID,
+  mockCreateTokenResponse,
+  mockDeviceInspectValid,
+  mockSamplePlaintextToken,
+  mockTokensResponse,
+} from '../theme/mock/fixtures/tokens';
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+describe('device code sessionStorage security, channelBadge, McpSetupPanel & AccessTokenPanel memory hygiene', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    resetSessionStateForTest();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('normalizes user codes, strips ?code= via history.replaceState, and enforces 10-minute sessionStorage TTL', () => {
+    expect(normalizeUserCode('wdjb-mjht')).toBe('WDJBMJHT');
+    expect(normalizeUserCode(' k7qm 3xwp ')).toBe('K7QM3XWP');
+    expect(normalizeUserCode('0000-1111')).toBeNull();
+    expect(normalizeUserCode('ABCD-EFG')).toBeNull();
+    expect(formatUserCode('wdjb mjht')).toBe('WDJB-MJHT');
+
+    expect(
+      formatClientSummary({
+        name: 'scswiki',
+        version: '0.1.0',
+        os: 'macos',
+      }),
+    ).toBe('scswiki 0.1.0 · macOS');
+
+    window.history.replaceState({}, '', '/account/device?code=KKKK-KKKK&from=cli#top');
+    const consumed = consumeUrlDeviceCode(window);
+    expect(consumed).toEqual({ hadParam: true, rawCode: 'KKKK-KKKK' });
+    expect(window.location.search).toBe('?from=cli');
+    expect(window.location.hash).toBe('#top');
+
+    const t0 = 1_700_000_000_000;
+    expect(savePendingDeviceCode('kkkk-kkkk', t0)).toBe('KKKKKKKK');
+    expect(readPendingDeviceCode(t0 + DEVICE_CODE_TTL_MS - 1)).toBe('KKKKKKKK');
+
+    // Past 10 minutes: must return null and purge sessionStorage
+    expect(readPendingDeviceCode(t0 + DEVICE_CODE_TTL_MS + 1)).toBeNull();
+    expect(window.sessionStorage.getItem(DEVICE_CODE_STORAGE_KEY)).toBeNull();
+
+    savePendingDeviceCode('NNNN-NNNN', t0);
+    clearPendingDeviceCode();
+    expect(readPendingDeviceCode(t0)).toBeNull();
+  });
+
+  it('maps channelBadge strictly for cli and mcp while returning null for web and undefined', () => {
+    expect(channelBadge('cli')).toEqual({
+      label: '[CLI]',
+      hint: '通过命令行工具提交或修改',
+    });
+    expect(channelBadge('mcp')).toEqual({
+      label: '[MCP]',
+      hint: '经 AI 助手提交或修改，请重点核对事实与来源',
+    });
+    expect(channelBadge('web')).toBeNull();
+    expect(channelBadge(undefined)).toBeNull();
+    expect(channelBadge(null)).toBeNull();
+  });
+
+  it('renders McpSetupPanel tabs starting with npx -y scswiki login and zero token strings', async () => {
+    const wrapper = mount(McpSetupPanel);
+    const tabs = wrapper.findAll('[role="tab"]');
+    expect(tabs).toHaveLength(4);
+
+    for (const tab of tabs) {
+      await tab.trigger('click');
+      await nextTick();
+      const visibleText = wrapper.text();
+      expect(visibleText).toContain('npx -y scswiki login');
+      expect(visibleText).not.toContain('scs_pat_');
+    }
+
+    // Check Windows cmd /c toggle in JSON tab
+    await tabs[2]!.trigger('click');
+    await nextTick();
+    const winToggle = wrapper.get('.scs-mcp-win-toggle');
+    await winToggle.trigger('click');
+    await nextTick();
+    expect(wrapper.text()).toContain('"command": "cmd"');
+    expect(wrapper.text()).toContain('"/c"');
+
+    const skillLink = wrapper.get('.scs-mcp-skill__link');
+    expect(skillLink.text()).toContain('给 AI 助手的投稿说明');
+    expect(skillLink.attributes('href')).toBe('/skills/scswiki-contribute/SKILL.md');
+
+    wrapper.unmount();
+  });
+
+  it('shows calm rollout notice on GET /me/tokens 404 (F3) instead of an error', async () => {
+    setAuthenticatedSession({
+      csrfToken: mockStudentSession.csrfToken,
+      user: mockStudentUser,
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async () =>
+        jsonResponse({ error: { code: 'not_found', message: 'Not Found' } }, 404),
+      ),
+    );
+
+    const wrapper = mount(AccessTokenPanel);
+    await flushPromises();
+    await nextTick();
+
+    expect(wrapper.text()).toContain('该功能正在上线，请稍后再来。');
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('lists every page of tokens, so an old active token can still be revoked', async () => {
+    setAuthenticatedSession({ csrfToken: mockStudentSession.csrfToken, user: mockStudentUser });
+    const [active] = mockTokensResponse.items.filter((item) => item.status === 'active');
+    const fetchMock = vi.fn<typeof fetch>(async (input) =>
+      new URL(String(input)).searchParams.get('cursor') === 'next'
+        ? jsonResponse({ ...mockTokensResponse, items: [{ ...active, name: '第二页令牌' }] })
+        : jsonResponse({ ...mockTokensResponse, items: [], nextCursor: 'next' }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const wrapper = mount(AccessTokenPanel);
+    await flushPromises();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(wrapper.find('[aria-label="撤销 第二页令牌"]').exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it('keeps the device code after token_limit, which is not a decision', async () => {
+    setAuthenticatedSession({ csrfToken: mockStudentSession.csrfToken, user: mockStudentUser });
+    savePendingDeviceCode(MOCK_DEVICE_CODE_VALID);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input) =>
+        String(input).endsWith('/inspect')
+          ? jsonResponse(mockDeviceInspectValid)
+          : jsonResponse({ error: { code: 'token_limit', message: '令牌已达上限。' } }, 409),
+      ),
+    );
+
+    const wrapper = mount(DeviceAuthView);
+    await flushPromises();
+    await wrapper.get('.scs-device-code-confirm input').setValue(true);
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '允许')!
+      .trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[aria-labelledby="scs-device-limit-heading"]').exists()).toBe(true);
+    expect(readPendingDeviceCode()).toBe(MOCK_DEVICE_CODE_VALID);
+    wrapper.unmount();
+  });
+
+  it('holds newly created plaintext token strictly in transient memory and wipes it on close or unmount', async () => {
+    setAuthenticatedSession({
+      csrfToken: mockStudentSession.csrfToken,
+      user: mockStudentUser,
+    });
+
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/me/tokens') && (!init?.method || init.method === 'GET')) {
+        return jsonResponse(mockTokensResponse, 200);
+      }
+      if (url.endsWith('/api/v1/me/tokens') && init?.method === 'POST') {
+        return jsonResponse(mockCreateTokenResponse, 201);
+      }
+      return jsonResponse(mockStudentSession, 200);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const wrapper = mount(AccessTokenPanel);
+    await flushPromises();
+    await nextTick();
+
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '创建令牌')!
+      .trigger('click');
+    await nextTick();
+
+    await wrapper.get('input[name="tokenName"]').setValue('新建测试令牌');
+    await wrapper.get('form.scs-token-create-form').trigger('submit');
+    await flushPromises();
+    await nextTick();
+
+    const revealInput = wrapper.get('.scs-token-reveal__input');
+    expect((revealInput.element as HTMLInputElement).value).toBe(mockSamplePlaintextToken);
+    expect(wrapper.text()).toContain('关闭后无法再次查看');
+
+    // Verify plaintext never touches localStorage, sessionStorage, or URL
+    expect(JSON.stringify(window.localStorage)).not.toContain('scs_pat_');
+    expect(JSON.stringify(window.sessionStorage)).not.toContain('scs_pat_');
+    expect(window.location.href).not.toContain('scs_pat_');
+
+    // Closing immediately wipes the plaintext from DOM
+    await wrapper.get('.scs-token-reveal__close').trigger('click');
+    await nextTick();
+    expect(wrapper.find('.scs-token-reveal').exists()).toBe(false);
+    expect(wrapper.html()).not.toContain(mockSamplePlaintextToken);
+
+    // Re-create once more and verify unmount wipes component state too
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '创建令牌')!
+      .trigger('click');
+    await nextTick();
+    await wrapper.get('input[name="tokenName"]').setValue('卸载清理测试');
+    await wrapper.get('form.scs-token-create-form').trigger('submit');
+    await flushPromises();
+    await nextTick();
+    expect(wrapper.find('.scs-token-reveal').exists()).toBe(true);
+
+    wrapper.unmount();
+    expect(JSON.stringify(window.localStorage)).not.toContain('scs_pat_');
+    expect(JSON.stringify(window.sessionStorage)).not.toContain('scs_pat_');
+  });
+});

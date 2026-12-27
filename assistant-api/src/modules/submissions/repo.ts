@@ -23,6 +23,7 @@ export type Sub = {
   claimed_by_user_id: string | null;
   claim_expires_at: Date | null;
   submitted_at: Date | null;
+  submitted_via: NonNullable<SubmissionDetail['submittedVia']>;
   decided_at: Date | null;
   created_at: Date;
   updated_at: Date;
@@ -83,6 +84,7 @@ export async function detail(
           createdAt: iso(review.created_at),
         }
       : null,
+    submittedVia: s.submitted_via,
     submittedAt: s.submitted_at ? iso(s.submitted_at) : null,
     decidedAt: s.decided_at ? iso(s.decided_at) : null,
     createdAt: iso(s.created_at),

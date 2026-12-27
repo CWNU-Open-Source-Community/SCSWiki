@@ -12,6 +12,7 @@ export type AppView =
   | 'oauth-return'
   | 'identities'
   | 'qq-binding'
+  | 'device-auth'
   | 'contributions'
   | 'contribution'
   | 'leaderboard'
@@ -32,6 +33,7 @@ export const appViewLoaders: Record<AppView, () => Promise<{ default: Component 
   'oauth-return': () => import('./views/OauthReturnView.vue'),
   identities: () => import('./views/IdentitiesView.vue'),
   'qq-binding': () => import('./views/QqBindingView.vue'),
+  'device-auth': () => import('./views/DeviceAuthView.vue'),
   contributions: () => import('./views/ContributionsView.vue'),
   contribution: () => import('./views/ContributionView.vue'),
   leaderboard: () => import('./views/LeaderboardView.vue'),

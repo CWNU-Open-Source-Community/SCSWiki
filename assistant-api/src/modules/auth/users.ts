@@ -10,7 +10,7 @@ import { z } from 'zod';
 import type { Context } from '../../context';
 import { fail } from '../../http/errors';
 import { guard } from '../../http/guards';
-import { audit, lockAdmins, recent, revoke } from './repo';
+import { audit, lockAdmins, recent, revoke, revokeTokens } from './repo';
 
 const userList = `SELECT u.id,u.handle,u.display_name AS "displayName",u.role,u.status,u.created_at AS "createdAt",
  (SELECT coalesce(sum(e.points),0)::int FROM contribution_entries_effective e WHERE e.user_id=u.id) AS "totalPoints"
@@ -60,12 +60,16 @@ export function registerUsers(app: FastifyInstance, ctx: Context) {
             update.role,
           ]);
           await revoke(tx, id, 'role_changed');
+          await revokeTokens(tx, id, 'role_changed');
         } else {
           await tx.query('UPDATE users SET status=$2,updated_at=now() WHERE id=$1', [
             id,
             update.status,
           ]);
-          if (update.status === 'suspended') await revoke(tx, id, 'suspended');
+          if (update.status === 'suspended') {
+            await revoke(tx, id, 'suspended');
+            await revokeTokens(tx, id, 'suspended');
+          }
         }
         await audit(
           tx,

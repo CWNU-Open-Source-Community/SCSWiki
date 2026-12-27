@@ -33,7 +33,7 @@ export const normalized = (url: string) =>
     .replace(/\.html$/, '')
     .replace(/\/$/, '') || '/';
 
-async function git(root: string, args: string[]) {
+export async function git(root: string, args: string[]) {
   return (await run('git', args, { cwd: root, timeout: 4000, maxBuffer: 2 * 1024 * 1024 })).stdout;
 }
 export async function contains(root: string, commit: string, head = 'main') {

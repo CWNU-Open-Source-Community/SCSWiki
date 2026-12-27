@@ -22,6 +22,7 @@ export type Session = {
   authenticatedAt: Date;
 };
 export async function readSession(ctx: Context, req: FastifyRequest): Promise<Session | null> {
+  if (req.bearer) return null;
   const token = req.cookies[SESSION];
   if (!token || !/^[\w-]{43}$/.test(token)) return null;
   const [row] = await ctx.db.query<Session & { status: string; touch: boolean }>(

@@ -45,6 +45,7 @@ export const ERROR_CODE_MESSAGES = {
   bot_replayed: '机器人请求已过期或重复发送。',
   invalid_credentials: '邮箱或密码错误，请核对后重试。',
   signature_invalid: '请求签名校验失败。',
+  token_invalid: '访问令牌无效、已过期或已撤销，请重新登录命令行工具。',
   unauthenticated: '登录状态已过期，请重新登录。',
 
   // 403
@@ -59,11 +60,13 @@ export const ERROR_CODE_MESSAGES = {
   self_award_forbidden: '不能对自己的投稿或积分记录执行评定与冲正。',
   self_review_forbidden: '不能认领或审核自己提交的工单。',
   step_up_required: '该敏感操作需要完成二次身份验证。',
+  token_scope_forbidden: '访问令牌不能用于此操作，请在网页中完成。',
 
   // 404
   course_not_found: '未找到对应的课程目录。',
   not_found: '请求的资源不存在或已被移除。',
   page_not_found: '未找到对应的知识库页面。',
+  user_code_invalid: '设备代码无效、已过期或已处理，请在终端重新运行 scswiki login。',
   user_not_found: '未找到该贡献者主页，或对方已设为不公开。',
 
   // 409
@@ -108,6 +111,7 @@ export const ERROR_CODE_MESSAGES = {
   size_mismatch: '上传文件的实际大小与声明不一致，请重新上传。',
   taken_down: '该内容已被下架处理，无法继续同步。',
   target_exists: '目标页面地址或词条已存在，请更换地址标识，或改用“修订现有词条”。',
+  token_limit: '有效令牌已达 10 个上限，请先撤销不再使用的令牌。',
   upload_missing: '云端暂未收到上传的文件数据，请重新上传。',
   version_conflict: '草稿已在其他标签页或设备上更新，请选择载入服务器版本或保留本机内容。',
 

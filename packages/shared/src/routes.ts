@@ -27,6 +27,22 @@ export const ROUTES = {
   authGitClaims: at('/auth/git-claims'),
   authGitAuthors: at('/auth/git-authors'),
 
+  // Device sign-in and access tokens
+  authDeviceStart: at('/auth/device/start'),
+  authDevicePoll: at('/auth/device/poll'),
+  authDeviceInspect: at('/auth/device/inspect'),
+  authDeviceAuthorize: at('/auth/device/authorize'),
+  authDeviceDeny: at('/auth/device/deny'),
+  authTokenRevoke: at('/auth/token/revoke'),
+  meWhoami: at('/me/whoami'),
+  meTokens: at('/me/tokens'),
+  meToken: (id: string) => at(`/me/tokens/${part(id)}`),
+
+  // Catalog and page source
+  catalogCourses: at('/catalog/courses'),
+  catalogSearch: at('/catalog/search'),
+  pageSource: at('/pages/source'),
+
   // Submissions and attachments (B3.3, B3.4)
   submissions: at('/submissions'),
   submission: (id: string) => at(`/submissions/${part(id)}`),

@@ -92,3 +92,73 @@ jobs:
           name: playwright-failure-${{ github.run_attempt }}
           path: ${{ runner.temp }}/scswiki-results
           retention-days: 3
+
+  # The npm package works on its own. A tarball as argument skips packing and only runs the
+  # install, command and MCP steps, which is how the package built on Node 24 is tried on Node 20.
+  cli-pack:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Smoke test on Node 24
+        run: node packages/cli/scripts/smoke-pack.mjs
+      - name: Pack
+        working-directory: packages/cli
+        run: npm pack
+      - name: Set up Node 20
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 20
+          package-manager-cache: false
+      - name: Smoke test the packed file on Node 20
+        run: node packages/cli/scripts/smoke-pack.mjs packages/cli/scswiki-*.tgz
+
+  # The packed MCP server against both official SDK clients.
+  mcp-conformance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Test with the official MCP clients
+        run: node packages/cli/test/conformance/run.mjs
+
+  # The packed CLI against the real API, worker and PostgreSQL.
+  cli-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: scswiki
+          POSTGRES_PASSWORD: scswiki
+          POSTGRES_DB: scswiki_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U scswiki -d scswiki_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Test the CLI end to end
+        env:
+          SCS_TEST_DATABASE_URL: postgres://scswiki:scswiki@localhost:5432/scswiki_test
+        run: pnpm test:cli
