@@ -112,10 +112,12 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  column-gap: 8px;
   min-height: clamp(56px, 5.75cqw, 69px);
 }
 #scs-air .air-logo {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 7px;
   min-height: 44px;
@@ -157,6 +159,7 @@
 #scs-air .air-actions {
   display: flex;
   align-items: center;
+  min-width: 0;
   margin-right: -10px;
   gap: 4px;
 }
@@ -661,7 +664,7 @@
     display: none;
   }
 }
-@container (max-width:690px) {
+@container (max-width:920px) {
   #scs-air .air-menu {
     display: inline-flex;
   }
@@ -708,6 +711,16 @@
   #scs-air .air-topics .air-sweep {
     display: none;
   }
+}
+@container (max-width:380px) {
+  #scs-air .air-logo {
+    min-width: 44px;
+  }
+  #scs-air .air-logo span {
+    display: none;
+  }
+}
+@container (max-width:690px) {
   #scs-air .air-hero {
     display: flex;
     flex-direction: column;

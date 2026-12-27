@@ -1077,6 +1077,7 @@ onMounted(() => {
 }
 
 .scs-account-fieldset {
+  --option-padding: 14px;
   margin: 0 0 18px;
   padding: 14px 16px;
   border: 1px solid var(--scs-line);
@@ -1099,10 +1100,13 @@ onMounted(() => {
   display: flex;
   align-items: flex-start;
   gap: 10px;
+  /* Match the radio card's inset including its border. */
+  padding-inline: calc(var(--option-padding) + 1px);
 }
 
-.scs-account-check input[type='checkbox'] {
-  margin-top: 3px;
+.scs-account-check input[type='checkbox'],
+.scs-account-radio-card input[type='radio'] {
+  margin: 2px 0 0;
   width: 17px;
   height: 17px;
   flex: none;
@@ -1132,7 +1136,7 @@ onMounted(() => {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 12px 14px;
+  padding: 12px var(--option-padding);
   border: 1px solid var(--scs-line);
   border-radius: 8px;
   background: var(--scs-bg-page);
@@ -1144,14 +1148,6 @@ onMounted(() => {
 .scs-account-radio-card.is-checked {
   border-color: var(--scs-brand);
   background: var(--scs-brand-soft);
-}
-
-.scs-account-radio-card input[type='radio'] {
-  margin-top: 3px;
-  width: 17px;
-  height: 17px;
-  flex: none;
-  cursor: pointer;
 }
 
 .scs-account-radio-card label {
