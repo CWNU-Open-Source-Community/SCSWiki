@@ -3,6 +3,7 @@ import {
   botOutputModes,
   gitSyncStatuses,
   pointReasons,
+  submissionChannels,
   submissionStatuses,
   submissionTypes,
   userRoles,
@@ -81,6 +82,7 @@ export const queueItemSchema = z.object({
   claim: claimSchema.nullable(),
   canClaim: z.boolean(),
   attachmentCount: countSchema,
+  submittedVia: z.enum(submissionChannels).optional(), // absent means web: the API may be older
 });
 export type QueueItem = z.infer<typeof queueItemSchema>;
 export const queueResponseSchema = listOf(queueItemSchema);

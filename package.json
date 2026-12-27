@@ -1,5 +1,5 @@
 {
-  "name": "scswiki",
+  "name": "scswiki-site",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -24,6 +24,7 @@
     "check:links": "tsx scripts/check-internal-links.ts",
     "test": "vitest run",
     "test:pg": "vitest run --config vitest.pg.config.ts",
+    "test:cli": "vitest run --config vitest.cli.config.ts",
     "test:e2e": "playwright test -c docs/.vitepress/tests/e2e/playwright.config.ts",
     "check": "pnpm typecheck && pnpm lint:md && pnpm format:check && pnpm validate:content && pnpm check:materials && pnpm check:links && pnpm test && pnpm build"
   },
@@ -60,7 +61,9 @@
     "@types/three": "0.185.3",
     "@types/yauzl": "^3.4.0",
     "@vue/test-utils": "^2.6.0",
+    "ajv": "^8.21.0",
     "drizzle-kit": "^0.31.11",
+    "esbuild": "0.28.1",
     "fast-glob": "^3.3.3",
     "gray-matter": "^4.0.3",
     "happy-dom": "^21.0.4",

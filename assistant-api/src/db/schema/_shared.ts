@@ -7,6 +7,8 @@ import {
   attachmentStatuses,
   pointReasons,
   botOutputModes,
+  submissionChannels,
+  accessTokenKinds,
 } from '@scswiki/shared/enums';
 
 export const userRoleEnum = pgEnum('user_role', userRoles);
@@ -16,6 +18,14 @@ export const gitSyncStatusEnum = pgEnum('git_sync_status', gitSyncStatuses);
 export const attachmentStatusEnum = pgEnum('attachment_status', attachmentStatuses);
 export const pointReasonEnum = pgEnum('point_reason', pointReasons);
 export const botOutputModeEnum = pgEnum('bot_output_mode', botOutputModes);
+export const submissionChannelEnum = pgEnum('submission_channel', submissionChannels);
+export const accessTokenKindEnum = pgEnum('access_token_kind', accessTokenKinds);
+export const deviceAuthStatusEnum = pgEnum('device_auth_status', [
+  'pending',
+  'approved',
+  'denied',
+  'consumed',
+]);
 export const userStatusEnum = pgEnum('user_status', ['active', 'suspended', 'merged', 'deleted']);
 export const identityProviderEnum = pgEnum('identity_provider', ['email', 'github', 'google']);
 export const otpPurposeEnum = pgEnum('otp_purpose', ['login', 'link_email', 'step_up']);

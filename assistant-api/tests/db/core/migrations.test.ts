@@ -43,12 +43,12 @@ beforeAll(async () => {
 }, 30000);
 afterAll(async () => db.close());
 describe('Drizzle migration history', () => {
-  it('is repeatable, has 29 tables and restricts the runtime role', async () => {
+  it('is repeatable, has 31 tables and restricts the runtime role', async () => {
     expect(
       await db.query("SELECT count(*)::int n FROM pg_tables WHERE schemaname='public'"),
-    ).toEqual([{ n: 29 }]);
+    ).toEqual([{ n: 31 }]);
     expect(await db.query('SELECT count(*)::int n FROM drizzle.__drizzle_migrations')).toEqual([
-      { n: 3 },
+      { n: 4 },
     ]);
     for (const table of ['contribution_ledger', 'submission_revisions', 'audit_logs']) {
       const [permissions] = await db.query(
@@ -57,6 +57,21 @@ describe('Drizzle migration history', () => {
       );
       expect(permissions).toEqual({ append: true, change: false });
     }
+    for (const [column, allowed] of [
+      ['last_used_at', true],
+      ['revoked_at', true],
+      ['revoked_reason', true],
+      ['scopes', false],
+      ['user_id', false],
+      ['token_hash', false],
+      ['expires_at', false],
+    ])
+      expect(
+        await db.query(
+          "SELECT has_column_privilege('scs_app','personal_access_tokens',$1,'UPDATE') u",
+          [column],
+        ),
+      ).toEqual([{ u: allowed }]);
   });
   it('covers all checks, including future migrations', async () => {
     const names = await db.query<{ conname: string }>(
@@ -146,6 +161,45 @@ checks(
     nonce: { provider: 'google' },
     link: { intent: 'link' },
     return_to: { return_to: '//external' },
+  },
+);
+checks(
+  'personal_access_tokens',
+  {
+    user_id: id,
+    name: '命令行',
+    kind: 'manual',
+    token_hash: hash,
+    token_prefix: 'scs_pat_Ab-_',
+    scopes: '{contribute:read}',
+  },
+  {
+    name: { name: '' },
+    token_hash: { token_hash: 'A'.repeat(64) },
+    token_prefix: { token_prefix: 'scs_pat_Ab-_x' },
+    scopes: { scopes: '{contribute:write}' },
+    client: { kind: 'device' },
+    expiry: { expires_at: new Date(0) },
+    revoked: { revoked_at: now },
+  },
+);
+checks(
+  'device_auth_requests',
+  {
+    device_code_hash: hash,
+    user_code_hmac: hash,
+    requested_scopes: '{contribute:read}',
+    client_info: '{}',
+    request_ip_hash: hash,
+    expires_at: later,
+  },
+  {
+    requested: { requested_scopes: '{contribute:write}' },
+    granted: { granted_scopes: '{contribute:read}' },
+    decided: { user_id: id },
+    consumed: { consumed_at: now },
+    interval: { poll_interval_seconds: 4 },
+    expiry: { expires_at: new Date(0) },
   },
 );
 checks(

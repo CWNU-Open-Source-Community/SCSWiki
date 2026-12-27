@@ -44,3 +44,6 @@ export const pointReasons = [
   'major_guide',
 ] as const;
 export const botOutputModes = ['standard', 'qq_official_safe'] as const;
+export const submissionChannels = ['web', 'cli', 'mcp'] as const; // order = precedence
+export const accessTokenKinds = ['device', 'manual'] as const;
+export const tokenScopes = ['contribute:read', 'contribute:write'] as const;

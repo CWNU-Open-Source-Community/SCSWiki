@@ -22,6 +22,13 @@
       "when": 1798309148024,
       "tag": "0002_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798370835318,
+      "tag": "0003_cli_tokens",
+      "breakpoints": true
     }
   ]
 }

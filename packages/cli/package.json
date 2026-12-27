@@ -1,0 +1,33 @@
+{
+  "name": "scswiki",
+  "version": "0.1.0",
+  "description": "SCSWiki 知识库投稿命令行工具与本地 MCP 服务",
+  "type": "module",
+  "bin": {
+    "scswiki": "dist/scswiki.mjs"
+  },
+  "files": [
+    "dist",
+    "skills",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT",
+  "homepage": "https://scswiki.com/contribute/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CWNU-Open-Source-Community/SCSWiki.git",
+    "directory": "packages/cli"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "prepack": "node build.mjs",
+    "smoke": "node scripts/smoke-pack.mjs"
+  }
+}
