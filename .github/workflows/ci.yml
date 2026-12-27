@@ -2,35 +2,50 @@ name: CI
 
 on:
   pull_request:
-  push:
-    branches:
-      - main
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      pages:
+        description: Build the production Pages artifact in the caller's run.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # The submission worker looks for the exact check name "check".
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - name: Install
-        run: pnpm install --frozen-lockfile
-      - name: Check
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Generate contributors
+        if: inputs.pages
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: pnpm contributors:generate
+      - name: Check and build
+        env:
+          VITE_SCS_ASSISTANT_API_BASE: ${{ inputs.pages && 'https://api.scswiki.com' || '' }}
         run: pnpm check
+      - name: Upload checked site
+        if: inputs.pages
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: docs/.vitepress/dist
 
   pg:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:17
@@ -46,46 +61,34 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Setup pnpm
-        if: hashFiles('assistant-api/tests/pg/**/*.test.ts') != ''
-        uses: pnpm/action-setup@v4
-      - name: Setup Node
-        if: hashFiles('assistant-api/tests/pg/**/*.test.ts') != ''
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 24
-          cache: pnpm
-      - name: Install
-        if: hashFiles('assistant-api/tests/pg/**/*.test.ts') != ''
-        run: pnpm install --frozen-lockfile
+          persist-credentials: false
+      - uses: ./.github/actions/setup
       - name: Test on PostgreSQL
-        if: hashFiles('assistant-api/tests/pg/**/*.test.ts') != ''
         env:
           SCS_TEST_DATABASE_URL: postgres://scswiki:scswiki@localhost:5432/scswiki_test
         run: pnpm test:pg
 
   e2e:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Setup pnpm
-        if: hashFiles('docs/.vitepress/tests/e2e/**') != ''
-        uses: pnpm/action-setup@v4
-      - name: Setup Node
-        if: hashFiles('docs/.vitepress/tests/e2e/**') != ''
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 24
-          cache: pnpm
-      - name: Install
-        if: hashFiles('docs/.vitepress/tests/e2e/**') != ''
-        run: pnpm install --frozen-lockfile
+          persist-credentials: false
+      - uses: ./.github/actions/setup
       - name: Install Chromium
-        if: hashFiles('docs/.vitepress/tests/e2e/**') != ''
         run: pnpm exec playwright install --with-deps chromium
       - name: Test end to end
-        if: hashFiles('docs/.vitepress/tests/e2e/**') != ''
-        run: pnpm test:e2e
+        id: browser
+        env:
+          SCS_CAPTURE_SHOTS_DIR: ${{ runner.temp }}/scswiki-shots
+        run: pnpm test:e2e --forbid-only --trace retain-on-failure --output "$RUNNER_TEMP/scswiki-results"
+      - name: Save failed browser traces
+        if: failure() && steps.browser.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-failure-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/scswiki-results
+          retention-days: 3

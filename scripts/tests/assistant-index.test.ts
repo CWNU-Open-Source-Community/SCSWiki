@@ -2,11 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import {
-  builtinCourseMaterials,
-  courseMaterials,
-  type CourseMaterials,
-} from '../../docs/.vitepress/materials';
+import { courseMaterials } from '../../docs/.vitepress/materials';
 import {
   buildAssistantChunks,
   buildAssistantChunksForPage,
@@ -354,7 +350,7 @@ describe('assistant markdown index extraction', () => {
     expect(previewChunks.map((chunk) => chunk.anchor)).toEqual(['教师速览', '教师速览-1']);
   });
 
-  it('indexes all 18 courses / 117 files, both elective terms, and all needs-review discovery entries cleanly across real docs/', async () => {
+  it('indexes every course, both elective terms and all needs-review discovery entries across real docs/', async () => {
     const pages = await readAssistantPages();
     const chunks = await buildAssistantChunks();
 
@@ -388,8 +384,7 @@ describe('assistant markdown index extraction', () => {
     expect(communityPage?.title).toBe('同学问答');
     expect(chunks.some((chunk) => chunk.url === '/faq/community')).toBe(true);
 
-    // 2. Verify all built-in (18 courses, 51 resources, 117 files) and community materials are indexed,
-    //    and contributor boilerplate sections (维护方式, 上传前检查) are stripped from /materials/* pages.
+    // 2. Titles like 试题 A 卷 recur across courses. Match files only within their own course.
     const materialChunks = chunks.filter((chunk) => chunk.category === 'materials');
     expect(
       materialChunks.some((chunk) =>
@@ -397,26 +392,20 @@ describe('assistant markdown index extraction', () => {
       ),
     ).toBe(false);
 
-    const builtinCourses: CourseMaterials[] = Object.values(builtinCourseMaterials);
-    const builtinResources = builtinCourses.flatMap((course) =>
-      course.categories.flatMap((category) => category.resources),
-    );
-    expect(builtinCourses).toHaveLength(18);
-    expect(builtinResources).toHaveLength(51);
-    expect(builtinResources.flatMap((resource) => resource.files)).toHaveLength(117);
-
-    const allMaterialText = materialChunks.map((chunk) => chunk.text).join('\n');
-
     for (const [courseKey, course] of Object.entries(courseMaterials)) {
       const courseUrl = `/materials/${courseKey}`;
-      expect(materialChunks.some((chunk) => chunk.url === courseUrl)).toBe(true);
+      const courseText = materialChunks
+        .filter((chunk) => chunk.url === courseUrl)
+        .map((chunk) => chunk.text)
+        .join('\n');
+      expect(courseText, courseUrl).toContain(course.title);
 
       for (const category of course.categories) {
         for (const resource of category.resources) {
-          expect(allMaterialText).toContain(resource.title);
+          expect(courseText, courseUrl).toContain(resource.title);
 
           for (const file of resource.files) {
-            expect(allMaterialText).toContain(file.href);
+            expect(courseText, courseUrl).toContain(file.href);
           }
         }
       }

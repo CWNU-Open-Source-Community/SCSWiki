@@ -36,7 +36,13 @@ afterEach(() => {
 });
 
 describe('课程资料与静态图片门禁校验', () => {
-  it('完整保留现有 18 门课程、51 个资料组、117 个文件且全部通过校验', () => {
+  it('课程清单与资料页一一对应，内置资料和社区投稿全部通过校验', () => {
+    const pages = fs
+      .readdirSync(path.resolve('docs/materials'))
+      .filter((name) => name.endsWith('.md') && name !== 'index.md')
+      .map((name) => name.slice(0, -3));
+    expect(Object.keys(builtinCourseMaterials).sort()).toEqual(pages.sort());
+
     const courses: CourseMaterials[] = Object.values(builtinCourseMaterials);
     const resources = courses.flatMap((course) =>
       course.categories.flatMap((category) => category.resources),
@@ -44,14 +50,15 @@ describe('课程资料与静态图片门禁校验', () => {
     const files = resources.flatMap((resource) => resource.files);
     const authorized = resources.filter((resource) => resource.status === '已授权公开');
 
-    expect(courses).toHaveLength(18);
-    expect(resources).toHaveLength(51);
-    expect(files).toHaveLength(117);
-    expect(authorized).toHaveLength(7);
+    // 保留原有资料的数量下限。新增资料不受限，校验结果仍须与完整登记数一致。
+    expect(courses.length).toBeGreaterThanOrEqual(18);
+    expect(resources.length).toBeGreaterThanOrEqual(51);
+    expect(files.length).toBeGreaterThanOrEqual(117);
+    expect(authorized.length).toBeGreaterThanOrEqual(7);
 
     for (const resource of authorized) {
       expect(resource.permissionNote?.trim().length).toBeGreaterThan(0);
-      expect(resource.reviewedAt).toBe('2026-12-26');
+      expect(isValidIsoDate(resource.reviewedAt ?? ''), resource.title).toBe(true);
     }
 
     const result = checkCourseMaterials();
@@ -64,7 +71,7 @@ describe('课程资料与静态图片门禁校验', () => {
         ),
       ).length,
     );
-    expect(checkCourseMaterials(builtinCourseMaterials).checkedFiles).toBe(117);
+    expect(checkCourseMaterials(builtinCourseMaterials).checkedFiles).toBe(files.length);
   });
 
   it('强制要求已授权公开资料具备非空 permissionNote 和合法 YYYY-MM-DD reviewedAt', () => {
@@ -106,6 +113,9 @@ describe('课程资料与静态图片门禁校验', () => {
     });
 
     expect(checkCourseMaterials(makeMaterials({}), publicDir).errors).toEqual([]);
+    expect(
+      checkCourseMaterials(makeMaterials({ reviewedAt: '2024-02-29' }), publicDir).errors,
+    ).toEqual([]);
     expect(
       checkCourseMaterials(
         makeMaterials({ status: '已核验', permissionNote: undefined, reviewedAt: undefined }),
@@ -152,7 +162,7 @@ describe('课程资料与静态图片门禁校验', () => {
   });
 });
 
-describe('CDN 资料与旧地址校验', () => {
+describe('本地文件、CDN 资料与旧地址校验', () => {
   const sha256 = '0123456789ab'.padEnd(64, 'c');
   const fileName = '0123456789ab-sample-note.pdf';
   const cdnHref = materialCdnBase('demo') + fileName;
@@ -186,6 +196,15 @@ describe('CDN 资料与旧地址校验', () => {
       publicDir,
     );
   }
+
+  it('数量相同时也能发现缺失的登记文件和未收录的本地文件', () => {
+    const paper = { title: '试卷', href: '/materials/demo/paper.pdf', format: 'PDF' };
+    const { errors } = check([paper], ['other.pdf']);
+    expect(errors).toContain(
+      '测试资料 / 试卷: file does not exist at docs/public/materials/demo/paper.pdf',
+    );
+    expect(errors).toContain('unregistered material file: docs/public/materials/demo/other.pdf');
+  });
 
   it('接受登记了大小和哈希的 CDN 文件，且不要求本地存在', () => {
     expect(cdnHref).toBe(
