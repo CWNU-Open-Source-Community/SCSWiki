@@ -12,7 +12,7 @@ describe('ROUTES', () => {
   const paths = Object.values(ROUTES).map(patternOf);
 
   it('contains exactly the paths of section 4', () => {
-    expect(surface.endpoints).toHaveLength(102);
+    expect(surface.endpoints).toHaveLength(105);
     const documented = surface.endpoints.map(
       (endpoint) => API_PREFIX + endpoint.split(' ')[1]!.replace(/:\w+/g, ':id'),
     );
@@ -66,6 +66,9 @@ const responses = {
   audit: asResponse(shared.auditResponseSchema),
   system: asResponse(shared.systemResponseSchema),
   botClients: asResponse(shared.botClientsResponseSchema),
+  botPushGroups: asResponse(shared.botPushGroupsResponseSchema),
+  botPushGroup: asResponse(shared.botPushGroupResponseSchema),
+  botBroadcast: asResponse(shared.botBroadcastResponseSchema),
   leaderboard: asResponse(shared.leaderboardResponseSchema),
   profile: asResponse(shared.publicProfileResponseSchema),
   notifications: asResponse(shared.notificationsResponseSchema),

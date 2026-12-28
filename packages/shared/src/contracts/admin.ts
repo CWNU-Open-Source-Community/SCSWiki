@@ -506,3 +506,42 @@ export const updateBotGroupRequestSchema = z
   })
   .strict();
 export const botGroupResponseSchema = z.object({ group: botGroupSchema });
+
+// Reviewers see only the masked group identifier and can change no client or quota settings.
+export const botPushGroupSchema = botGroupSchema
+  .omit({ externalGroupId: true, askPerDay: true, askPerMinute: true })
+  .extend({ externalGroupIdMasked: z.string() });
+export const botPushGroupsResponseSchema = listOf(botPushGroupSchema);
+export const botPushGroupResponseSchema = z.object({ group: botPushGroupSchema });
+const singleLine = (max: number) => noteText(1, max).regex(/^[^\p{Cc}\p{Zl}\p{Zp}]+$/u);
+export const updateBotPushGroupSchema = z
+  .object({ proactiveEnabled: z.boolean().optional(), displayName: singleLine(80).optional() })
+  .strict()
+  .refine((v) => v.proactiveEnabled !== undefined || v.displayName !== undefined);
+const broadcastTarget = {
+  idempotencyKey: z.string().regex(/^[a-zA-Z0-9:_-]{1,128}$/),
+  groupIds: z.array(uuidSchema).min(1).max(500).optional(),
+};
+export const botBroadcastRequestSchema = z.union([
+  z
+    .object({
+      ...broadcastTarget,
+      idempotencyKey: broadcastTarget.idempotencyKey.default('mobile_app_v1'),
+      preset: z.literal('mobile_app_v1'),
+    })
+    .strict(),
+  z
+    .object({
+      ...broadcastTarget,
+      title: singleLine(48),
+      items: z.array(singleLine(100)).min(1).max(6),
+      footerNote: singleLine(100).optional(),
+    })
+    .strict(),
+]);
+export type BotBroadcastInput = z.infer<typeof botBroadcastRequestSchema>;
+export const botBroadcastResponseSchema = z.object({
+  sent: countSchema,
+  failed: countSchema,
+  skipped: countSchema,
+});

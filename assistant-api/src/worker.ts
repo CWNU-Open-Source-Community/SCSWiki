@@ -7,6 +7,7 @@ import { deliver } from './jobs/fanout';
 import { claimJobs, holdLeases, releaseLeases, runJob } from './jobs/runner';
 import { sweep } from './jobs/sweep';
 import { logEvent } from './lib/logger';
+import { runDailyDigest } from './worker/digest';
 
 export interface WorkerOptions extends AppDeps {
   gitSyncDeps?: GitSyncDeps;
@@ -92,6 +93,11 @@ export async function startWorker(options: WorkerOptions = {}): Promise<WorkerHa
     await sweep(ctx).catch(() => {});
   });
 
+  const runDigestLane = createLane(async () => {
+    if (stopping || !ctx.env.configured) return;
+    await runDailyDigest(ctx).catch(() => logEvent('worker.digest_failed'));
+  });
+
   const runQueueLane = createLane(async () => {
     if (stopping || !ctx.env.configured) return;
     while (!stopping) {
@@ -164,6 +170,7 @@ export async function startWorker(options: WorkerOptions = {}): Promise<WorkerHa
   const heartbeatTimer = setInterval(() => {
     if (stopping) return;
     void runHeartbeatLane();
+    void runDigestLane();
   }, heartbeatIntervalMs);
 
   const reconcileTimer = setInterval(() => {
@@ -181,6 +188,7 @@ export async function startWorker(options: WorkerOptions = {}): Promise<WorkerHa
     if (stopping) return;
     await Promise.all([
       runHeartbeatLane(),
+      runDigestLane(),
       runQueueLane(),
       ctx.env.gitSyncEnabled ? runGitSyncLane() : Promise.resolve(),
     ]);
@@ -227,6 +235,7 @@ export async function startWorker(options: WorkerOptions = {}): Promise<WorkerHa
   logEvent('worker.started');
   // Write initial heartbeat & run initial sweep/work immediately on startup.
   await runHeartbeatLane();
+  void runDigestLane();
   void runQueueLane();
   if (ctx.env.gitSyncEnabled) {
     void maybeRunScheduledGitSync(true);

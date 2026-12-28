@@ -119,7 +119,10 @@ export type Destination = {
   id: string;
   messageId?: string;
   messageRefId?: string;
+  canSend?: () => boolean;
 };
+
+export class QqDeliveryExpired extends Error {}
 
 export type QqDeliveryTier =
   | 'markdown_links_kb'
@@ -235,6 +238,8 @@ async function postMessageWithRetry(
   let refresh = false;
   for (let n = 0; n <= 3; n++) {
     const token = await access(appId, secret, refresh);
+    // Token refresh and fallback responses can cross the digest deadline.
+    if (to.canSend && !to.canSend()) throw new QqDeliveryExpired();
     let res: Response;
     try {
       res = await fetch(endpoint, {
@@ -245,7 +250,9 @@ async function postMessageWithRetry(
         signal: AbortSignal.timeout(5000),
       });
     } catch (error) {
-      if (n < 3) {
+      // A proactive POST has no msg_id/msg_seq dedupe. A lost response may already
+      // have delivered, so only retry transport failures on passive replies.
+      if (to.messageId && n < 3) {
         refresh = false;
         continue;
       }
@@ -264,7 +271,7 @@ async function postMessageWithRetry(
     refresh = code === 40011027 || errCode === 40011027;
     const transient =
       refresh || res.status >= 500 || isServer5xxCode(code) || isServer5xxCode(errCode);
-    if (n < 3 && transient) {
+    if (n < 3 && transient && (refresh || to.messageId)) {
       continue;
     }
     return { ok: false, status: res.status, code, errCode, message };
@@ -303,7 +310,7 @@ function buildPlainBody(
 }
 
 function primaryErrorCode(outcome: Extract<SendOutcome, { ok: false }>): number {
-  return outcome.code ?? outcome.errCode ?? outcome.status;
+  return outcome.code || outcome.errCode || outcome.status;
 }
 
 function findMatchingCode(
@@ -316,6 +323,8 @@ function findMatchingCode(
 }
 
 function isNonFallbackOutcome(outcome: Extract<SendOutcome, { ok: false }>): number | undefined {
+  if (outcome.status >= 500 || isServer5xxCode(outcome.code) || isServer5xxCode(outcome.errCode))
+    return primaryErrorCode(outcome);
   const matched = findMatchingCode(outcome, NON_FALLBACK_CODES);
   if (matched !== undefined) return matched;
   if (outcome.status === 429 || /频率|限流|rate\s*limit|too\s*many/i.test(outcome.message)) {
@@ -415,7 +424,8 @@ export async function sendQqSmart(
   let urlBlocked = state.urlBlocked;
   let keyboardBlocked = state.keyboardBlocked;
   let markdownBlocked = state.markdownBlocked;
-  let useMessageRef = isValidQqRefIdx(to.messageRefId) ? to.messageRefId : undefined;
+  let useMessageRef =
+    to.messageId && isValidQqRefIdx(to.messageRefId) ? to.messageRefId : undefined;
   let seq = payload.initialMsgSeq ?? 1;
   let fallbackCode: number | undefined;
   let pendingUrlBlock = false;
@@ -639,6 +649,16 @@ export async function sendQqSmart(
   return resultOf(primaryErrorCode(outcome), 'plain_safe');
 }
 
+export function sendQqProactiveGroup(
+  appId: string,
+  secret: string,
+  groupOpenId: string,
+  payload: QqSmartPayload,
+  canSend?: () => boolean,
+) {
+  return sendQqSmart(appId, secret, { kind: 'groups', id: groupOpenId, canSend }, payload);
+}
+
 export async function sendQq(
   appId: string,
   secret: string,
@@ -659,7 +679,7 @@ export async function sendQq(
 ): Promise<number | QqDeliveryResult> {
   if (typeof contentOrPayload === 'string') {
     assertQqSafe({ content: contentOrPayload });
-    const refId = isValidQqRefIdx(to.messageRefId) ? to.messageRefId : undefined;
+    const refId = to.messageId && isValidQqRefIdx(to.messageRefId) ? to.messageRefId : undefined;
     const outcome = await postMessageWithRetry(
       appId,
       secret,

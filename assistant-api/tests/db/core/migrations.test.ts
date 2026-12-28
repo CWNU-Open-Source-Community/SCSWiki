@@ -43,13 +43,28 @@ beforeAll(async () => {
 }, 30000);
 afterAll(async () => db.close());
 describe('Drizzle migration history', () => {
-  it('is repeatable, has 31 tables and restricts the runtime role', async () => {
+  it('is repeatable, has 35 tables and restricts the runtime role', async () => {
     expect(
       await db.query("SELECT count(*)::int n FROM pg_tables WHERE schemaname='public'"),
-    ).toEqual([{ n: 31 }]);
+    ).toEqual([{ n: 35 }]);
     expect(await db.query('SELECT count(*)::int n FROM drizzle.__drizzle_migrations')).toEqual([
-      { n: 4 },
+      { n: 5 },
     ]);
+    for (const table of [
+      'bot_digest_state',
+      'bot_broadcasts',
+      'bot_digest_submissions',
+      'bot_broadcast_deliveries',
+    ]) {
+      expect(
+        await db.query(
+          `SELECT has_table_privilege('scs_app',$1,'SELECT') AND has_table_privilege('scs_app',$1,'INSERT')
+          AND has_table_privilege('scs_app',$1,'UPDATE') AS allowed,
+          has_table_privilege('scs_app',$1,'DELETE,TRUNCATE') AS destructive`,
+          [table],
+        ),
+      ).toEqual([{ allowed: true, destructive: false }]);
+    }
     for (const table of ['contribution_ledger', 'submission_revisions', 'audit_logs']) {
       const [permissions] = await db.query(
         "SELECT has_table_privilege('scs_app',$1,'INSERT') AS append,has_table_privilege('scs_app',$1,'UPDATE,DELETE,TRUNCATE') AS change",
@@ -81,6 +96,12 @@ describe('Drizzle migration history', () => {
   });
 });
 
+checks('bot_broadcasts', { key: 'test' }, { status: { status: 'unexpected' } });
+checks(
+  'bot_broadcast_deliveries',
+  { broadcast_key: 'test', group_id: id },
+  { status: { status: 'unexpected' } },
+);
 checks(
   'users',
   { id, handle: 'example', display_name: '示例' },

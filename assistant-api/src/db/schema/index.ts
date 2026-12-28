@@ -5,4 +5,5 @@ export * from './submissions';
 export * from './contributions';
 export * from './publishing';
 export * from './bot';
+export * from './broadcasts';
 export * from './system';

@@ -113,7 +113,8 @@ function clampButtonLabel(rawLabel: string, safe: boolean): string {
     // Reserve one full character cell per non-ASCII code point.
     width += size === 1 ? 1 : 2;
     bytes += size;
-    if (width > 8 || bytes > 12) break;
+    // A leading emoji and three Han characters occupy four cells (13 UTF-8 bytes).
+    if (width > 8 || bytes > (/^\p{Extended_Pictographic}/u.test(cleaned) ? 13 : 12)) break;
     out += ch;
   }
   return out || '快捷操作';
@@ -183,7 +184,7 @@ function buildKeyboard(
   return { content: { rows } };
 }
 
-function buildKeyboardPair(
+export function buildKeyboardPair(
   specs: readonly ButtonSpec[],
   isC2C: boolean,
 ): { keyboardWithLinks: QqKeyboard; keyboardCommandsOnly: QqKeyboard } {

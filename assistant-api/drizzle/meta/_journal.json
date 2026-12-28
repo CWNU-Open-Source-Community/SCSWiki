@@ -29,6 +29,13 @@
       "when": 1798370835318,
       "tag": "0003_cli_tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798472886974,
+      "tag": "0004_bot_proactive_digest",
+      "breakpoints": true
     }
   ]
 }
