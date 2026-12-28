@@ -1,19 +1,26 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { useData, withBase } from 'vitepress';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
+import { getScrollOffset, useData, withBase } from 'vitepress';
 import { sectionHref, shortcuts } from '../../site-map';
 import { allSections } from '../home/catalog';
 import { mountKlein, type Tone } from '../home/klein';
 import { playIntro } from '../home/channel';
+import {
+  MOBILE_APP_ARM64_APK_URL,
+  MOBILE_APP_ARM64_FILENAME,
+  MOBILE_APP_SECTION_ID,
+} from '../home/mobile-app';
+import HomeAppQrDialog from '../home/HomeAppQrDialog.vue';
 import HomeIcons from '../home/HomeIcons.vue';
 import HomeBrowse from '../home/HomeBrowse.vue';
 import HomeContributors from '../home/HomeContributors.vue';
+import HomeMobileApp from '../home/HomeMobileApp.vue';
 import SiteHeader from './SiteHeader.vue';
 import SectionFooter from '../home/SectionFooter.vue';
 import SelectionMarker from '../home/SelectionMarker.vue';
 
 const root = ref<HTMLElement>();
-const { page } = useData();
+const { page, hash } = useData();
 const header = ref<InstanceType<typeof SiteHeader>>();
 const canvas = ref<HTMLCanvasElement>();
 const toggle = ref<HTMLButtonElement>();
@@ -21,6 +28,8 @@ const reset = ref<HTMLButtonElement>();
 const colors = { silver: '银灰', graphite: '石墨', lilac: '雾紫' };
 const tone = ref<Tone>('silver');
 const searchOpen = ref(false);
+const qrDialogOpen = ref(false);
+const qrDialogId = `scs-home-qr-dialog-${useId()}`;
 const section = computed(() =>
   allSections.find((item) => item.id === page.value.params?.sectionId),
 );
@@ -38,12 +47,48 @@ function intro(replay = false) {
   stopIntro?.();
   stopIntro = playIntro(root.value!, replay);
 }
+function scrollToMobileApp(smooth = false) {
+  if (!atHome.value || typeof window === 'undefined') return;
+  void nextTick(() => {
+    requestAnimationFrame(() => {
+      const target = document.getElementById(MOBILE_APP_SECTION_ID);
+      if (!target) return;
+      target.tabIndex = -1;
+      target.focus({ preventScroll: true });
+      const top = Math.max(
+        0,
+        window.scrollY + target.getBoundingClientRect().top - getScrollOffset(),
+      );
+      const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      window.scrollTo({ top, behavior: smooth && !reduceMotion ? 'smooth' : 'auto' });
+      if (location.hash !== `#${MOBILE_APP_SECTION_ID}`) {
+        history.replaceState(history.state, '', `#${MOBILE_APP_SECTION_ID}`);
+      }
+    });
+  });
+}
 
 watch(atHome, (value) => surface?.setActive(value), { flush: 'post' });
+watch(
+  [atHome, hash],
+  ([homeActive, currentHash]) => {
+    if (!homeActive || typeof window === 'undefined') return;
+    if (
+      currentHash === `#${MOBILE_APP_SECTION_ID}` ||
+      location.hash === `#${MOBILE_APP_SECTION_ID}`
+    ) {
+      scrollToMobileApp(true);
+    }
+  },
+  { flush: 'post' },
+);
 watch(
   [section, courseId],
   ([next, course], [previous, fromCourse]) => {
     if (next) stopIntro?.();
+    if (!next && typeof window !== 'undefined' && location.hash === `#${MOBILE_APP_SECTION_ID}`) {
+      return;
+    }
     // HomeBrowse restores focus to the previously opened book.
     if (next === previous && fromCourse && !course) return;
     const active = document.activeElement;
@@ -59,6 +104,7 @@ onMounted(() => {
   surface = mountKlein(canvas.value!, toggle.value!, reset.value!);
   surface?.setActive(atHome.value);
   if (atHome.value && !location.hash) intro();
+  else if (atHome.value && location.hash === `#${MOBILE_APP_SECTION_ID}`) scrollToMobileApp(false);
 });
 onBeforeUnmount(() => {
   stopIntro?.();
@@ -81,12 +127,32 @@ onBeforeUnmount(() => {
                 class="air-launch"
                 type="button"
                 aria-controls="air-lookup"
-                aria-label="搜索知识库"
                 @click="header?.toggleSearch()"
               >
                 <svg class="line" aria-hidden="true"><use href="#air-search" /></svg>
                 <span>搜索课程、资料和校园服务</span><kbd aria-hidden="true">/</kbd>
               </button>
+              <div class="air-hero-app" role="group" aria-label="SCSWiki 手机版下载">
+                <a
+                  class="air-app-pill air-app-pill--primary"
+                  :href="MOBILE_APP_ARM64_APK_URL"
+                  :download="MOBILE_APP_ARM64_FILENAME"
+                >
+                  <svg class="air-app-pill__icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <use href="#air-download" />
+                  </svg>
+                  <span>下载手机版 App (27 MB)</span>
+                </a>
+                <button
+                  type="button"
+                  class="air-app-pill air-app-pill--secondary"
+                  :aria-expanded="qrDialogOpen ? 'true' : 'false'"
+                  :aria-controls="qrDialogId"
+                  @click="qrDialogOpen = !qrDialogOpen"
+                >
+                  扫码安装
+                </button>
+              </div>
             </div>
             <figure class="air-art" aria-label="克莱因瓶">
               <div class="air-plinth">
@@ -158,6 +224,7 @@ onBeforeUnmount(() => {
               </a>
             </div>
           </nav>
+          <HomeMobileApp v-if="!section" />
           <HomeContributors v-if="!section" />
         </div>
         <HomeBrowse v-if="section" :key="section.id" :section="section" :course-id="courseId" />
@@ -175,6 +242,11 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </footer>
+      <HomeAppQrDialog
+        :dialog-id="qrDialogId"
+        v-model:open="qrDialogOpen"
+        @jump-to-section="scrollToMobileApp(true)"
+      />
     </div>
   </div>
 </template>

@@ -2,10 +2,11 @@ import { readFileSync } from 'node:fs';
 import { cp } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defineConfig, type HeadConfig } from 'vitepress';
+import { defineConfig, type DefaultTheme, type HeadConfig } from 'vitepress';
 import katex from 'markdown-it-katex';
 import { emitMobileBundle, mobileBundleDevPlugin } from './mobile-bundle';
 import { nav } from './nav';
+import { MOBILE_APP_NAV_HREF, MOBILE_APP_NAV_TEXT } from './theme/home/mobile-app';
 import { getStaticPageContributors } from './page-contributors';
 import { emitPageSources, pageSourcesDevPlugin } from './page-sources';
 import { isPrivatePageUrl } from './private-pages';
@@ -18,6 +19,16 @@ const siteOrigin = 'https://scswiki.com';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 const pdfAssets = path.join(repoRoot, 'node_modules/pdfjs-dist');
+
+const facultyNavIndex = nav.findIndex((item) => item.text === '学院师资');
+const mobileAppNavItem: DefaultTheme.NavItem = {
+  text: MOBILE_APP_NAV_TEXT,
+  link: MOBILE_APP_NAV_HREF,
+};
+const themeNav: DefaultTheme.NavItem[] =
+  facultyNavIndex >= 0
+    ? [...nav.slice(0, facultyNavIndex + 1), mobileAppNavItem, ...nav.slice(facultyNavIndex + 1)]
+    : [...nav, mobileAppNavItem];
 
 function canonicalPathFromRelative(relativePath: string) {
   const clean = relativePath.replace(/(?:^|\/)index\.md$/, '/').replace(/\.md$/, '');
@@ -175,7 +186,7 @@ export default defineConfig({
     darkModeSwitchLabel: '外观',
     lightModeSwitchTitle: '切换到浅色模式',
     darkModeSwitchTitle: '切换到深色模式',
-    nav,
+    nav: themeNav,
     sidebar,
     outline: {
       level: [2, 3],

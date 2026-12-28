@@ -10,6 +10,7 @@ import {
 } from 'vue';
 import { getScrollOffset, useData, withBase } from 'vitepress';
 import { sectionHref, siteSections } from '../../site-map';
+import { MOBILE_APP_NAV_HREF, MOBILE_APP_NAV_TEXT } from '../home/mobile-app';
 import SelectionMarker from '../home/SelectionMarker.vue';
 import AccountMenu from './AccountMenu.vue';
 import '../home/home.css';
@@ -55,7 +56,12 @@ function followLink(event: MouseEvent) {
     if (details) details.open = true;
     target.tabIndex = -1;
     target.focus({ preventScroll: true });
-    window.scrollTo(0, window.scrollY + target.getBoundingClientRect().top - getScrollOffset());
+    const top = Math.max(
+      0,
+      window.scrollY + target.getBoundingClientRect().top - getScrollOffset(),
+    );
+    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top, behavior: reduceMotion ? 'auto' : 'smooth' });
   });
 }
 
@@ -150,6 +156,7 @@ defineExpose({ toggleSearch });
           :aria-current="active === item.id ? 'page' : undefined"
           >{{ item.title }}</a
         >
+        <a :href="withBase(MOBILE_APP_NAV_HREF)" class="air-topic-app">{{ MOBILE_APP_NAV_TEXT }}</a>
       </nav>
       <div class="air-actions">
         <span class="air-assistant" ref="assistantTarget"></span>
