@@ -13,9 +13,11 @@ import { guard } from '../../http/guards';
 import { fail } from '../../http/errors';
 import { audit, jobColumns, page, syncColumns, syncFrom } from './repo';
 import { detail, retrySync, system } from './service';
+import { registerBotPush } from './bot-push';
 
 const routeId = (req: FastifyRequest) => z.object({ id: uuidSchema }).parse(req.params).id;
 export function registerRoutes(app: FastifyInstance, ctx: Context) {
+  registerBotPush(app, ctx);
   app.get(ROUTES.adminSystem, async (req) => {
     await guard(ctx, req, 'admin');
     return system(ctx);

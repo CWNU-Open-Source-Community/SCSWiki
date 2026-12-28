@@ -86,7 +86,10 @@ function expectDenied(key: string, res: LightMyRequestResponse) {
     expect(headErrors.get(String(res.headers['x-request-id'])), key).toBe('token_scope_forbidden');
   } else {
     expect(res.json().error.code, key).toBe('token_scope_forbidden');
-    if (/\/(bot|webhooks)\//.test(key)) expect(res.json().error.details.text, key).toBeTruthy();
+    // /admin/bot/* are human session routes. Only root machine endpoints carry QQ text.
+    if (/^\S+ \/api\/v1\/(bot|webhooks)\//.test(key))
+      expect(res.json().error.details.text, key).toBeTruthy();
+    if (key.includes(' /api/v1/admin/bot/')) expect(res.json().error.details, key).toBeUndefined();
   }
 }
 
@@ -101,6 +104,9 @@ async function state() {
     'attachments',
     'audit_logs',
     'idempotency_keys',
+    'bot_groups',
+    'bot_broadcasts',
+    'bot_broadcast_deliveries',
   ];
   const columns = tables.map(
     (t) => `(SELECT jsonb_agg(r ORDER BY to_jsonb(r)::text) FROM ${t} r) AS ${t}`,

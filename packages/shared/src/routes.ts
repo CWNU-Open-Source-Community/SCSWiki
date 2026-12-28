@@ -90,6 +90,9 @@ export const ROUTES = {
   adminBotClientRotateSecret: (id: string) => at(`/admin/bot-clients/${part(id)}/rotate-secret`),
   adminBotClientGroups: (id: string) => at(`/admin/bot-clients/${part(id)}/groups`),
   adminBotGroup: (id: string) => at(`/admin/bot-groups/${part(id)}`),
+  adminBotGroups: at('/admin/bot/groups'),
+  adminBotGroupPush: (id: string) => at(`/admin/bot/groups/${part(id)}`),
+  adminBotBroadcast: at('/admin/bot/broadcast'),
 
   // Public data and the signed-in user (B3.6)
   leaderboard: at('/leaderboard'),
