@@ -51,6 +51,7 @@ const MODIFIED_EXISTING_PAGES: readonly A11yTarget[] = [
 ];
 
 const DARK_MODE_SPOT_CHECK_PAGES: readonly A11yTarget[] = [
+  { url: '/', waitForSelector: '#scs-air' },
   { url: '/contribute/', waitForSelector: 'h1' },
   { url: '/contribute/material?course=computer-os', waitForSelector: '#title' },
   { url: '/account/', waitForSelector: 'h1' },

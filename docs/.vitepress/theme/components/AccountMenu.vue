@@ -535,7 +535,7 @@ onBeforeUnmount(() => {
 }
 
 /* Allow room for the full topic list when it replaces the mobile menu above 920px. */
-@container air (width <= 560px) or (920px < width <= 1120px) {
+@container air (width <= 560px) or (920px < width <= 1220px) {
   .scs-account-trigger__points {
     display: none;
   }
