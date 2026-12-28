@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { readOptionalBooleanEnv } from '../../assistant-api/src/assistant/runtime';
 import {
   createChatCompletionClient,
   createEmbeddingClient,
@@ -42,12 +43,15 @@ describe('assistant model clients', () => {
       model: 'deepseek-v4-flash',
       thinking: { type: 'disabled' },
     });
+    expect(body).not.toHaveProperty('reasoning_effort');
   });
 
   it('streams DeepSeek-compatible deltas', async () => {
+    const calls: Array<{ init: RequestInit; url: string }> = [];
     const encoder = new TextEncoder();
-    const fetchImpl: FetchLike = async () =>
-      new Response(
+    const fetchImpl: FetchLike = async (url, init) => {
+      calls.push({ init, url });
+      return new Response(
         new ReadableStream({
           start(controller) {
             controller.enqueue(
@@ -69,6 +73,7 @@ describe('assistant model clients', () => {
           headers: { 'content-type': 'text/event-stream' },
         },
       );
+    };
     const client = createChatCompletionClient({
       apiKey: 'chat-key',
       endpoint: 'https://api.deepseek.com/chat/completions',
@@ -82,7 +87,160 @@ describe('assistant model clients', () => {
       content += delta;
     });
 
+    const streamBody = JSON.parse(String(calls[0]?.init.body)) as Record<string, unknown>;
+
     expect(content).toBe('你好');
+    expect(streamBody).toMatchObject({
+      max_tokens: 512,
+      model: 'deepseek-v4-flash',
+      stream: true,
+      thinking: { type: 'disabled' },
+    });
+    expect(streamBody).not.toHaveProperty('reasoning_effort');
+  });
+
+  it('omits thinking and sends reasoning_effort for OpenAI-compatible Gemini chat requests', async () => {
+    const calls: Array<{ init: RequestInit; url: string }> = [];
+    const encoder = new TextEncoder();
+    const fetchImpl: FetchLike = async (url, init) => {
+      calls.push({ init, url });
+      const parsed = JSON.parse(String(init.body)) as { stream?: boolean };
+      if (parsed.stream) {
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(
+                encoder.encode(
+                  'data: {"choices":[{"delta":{"content":"流式"}}]}\n\ndata: [DONE]\n\n',
+                ),
+              );
+              controller.close();
+            },
+          }),
+          { headers: { 'content-type': 'text/event-stream' } },
+        );
+      }
+      return new Response(JSON.stringify({ choices: [{ message: { content: '非流式' } }] }), {
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+
+    const client = createChatCompletionClient({
+      apiKey: 'gemini-key',
+      disableThinking: false,
+      endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+      fetchImpl,
+      maxTokens: 768,
+      model: 'gemini-3.5-flash-lite',
+      reasoningEffort: 'minimal',
+    });
+
+    const answer = await client.complete([{ content: '你好', role: 'user' }]);
+    let streamed = '';
+    await client.completeStream([{ content: '你好', role: 'user' }], (delta) => {
+      streamed += delta;
+    });
+
+    const nonStreamBody = JSON.parse(String(calls[0]?.init.body)) as Record<string, unknown>;
+    const streamBody = JSON.parse(String(calls[1]?.init.body)) as Record<string, unknown>;
+
+    expect(answer).toBe('非流式');
+    expect(streamed).toBe('流式');
+    expect(nonStreamBody).not.toHaveProperty('thinking');
+    expect(nonStreamBody).not.toHaveProperty('stream');
+    expect(nonStreamBody.reasoning_effort).toBe('minimal');
+    expect(streamBody).not.toHaveProperty('thinking');
+    expect(streamBody.reasoning_effort).toBe('minimal');
+    expect(streamBody.stream).toBe(true);
+  });
+
+  it('omits thinking automatically when reasoningEffort is set or disableThinking is false', async () => {
+    const calls: Array<{ init: RequestInit; url: string }> = [];
+    const fetchImpl: FetchLike = async (url, init) => {
+      calls.push({ init, url });
+      return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), {
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+
+    const effortOnlyClient = createChatCompletionClient({
+      apiKey: 'gemini-key',
+      endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+      fetchImpl,
+      maxTokens: 512,
+      model: 'gemini-3.5-flash-lite',
+      reasoningEffort: ' minimal ',
+    });
+    const disableFalseClient = createChatCompletionClient({
+      apiKey: 'gemini-key',
+      disableThinking: false,
+      endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+      fetchImpl,
+      maxTokens: 512,
+      model: 'gemini-3.5-flash-lite',
+    });
+    const blankEffortClient = createChatCompletionClient({
+      apiKey: 'chat-key',
+      endpoint: 'https://api.deepseek.com/chat/completions',
+      fetchImpl,
+      maxTokens: 512,
+      model: 'deepseek-v4-flash',
+      reasoningEffort: '   ',
+    });
+
+    await effortOnlyClient.complete([{ content: 'hi', role: 'user' }]);
+    await disableFalseClient.complete([{ content: 'hi', role: 'user' }]);
+    await blankEffortClient.complete([{ content: 'hi', role: 'user' }]);
+
+    const effortOnlyBody = JSON.parse(String(calls[0]?.init.body)) as Record<string, unknown>;
+    const disableFalseBody = JSON.parse(String(calls[1]?.init.body)) as Record<string, unknown>;
+    const blankEffortBody = JSON.parse(String(calls[2]?.init.body)) as Record<string, unknown>;
+
+    expect(effortOnlyBody).not.toHaveProperty('thinking');
+    expect(effortOnlyBody.reasoning_effort).toBe('minimal');
+    expect(disableFalseBody).not.toHaveProperty('thinking');
+    expect(disableFalseBody).not.toHaveProperty('reasoning_effort');
+    expect(blankEffortBody.thinking).toEqual({ type: 'disabled' });
+    expect(blankEffortBody).not.toHaveProperty('reasoning_effort');
+  });
+
+  it('parses SCS_ASSISTANT_CHAT_DISABLE_THINKING boolean env values', () => {
+    expect(
+      readOptionalBooleanEnv('SCS_ASSISTANT_CHAT_DISABLE_THINKING', {
+        SCS_ASSISTANT_CHAT_DISABLE_THINKING: 'true',
+      }),
+    ).toBe(true);
+    expect(
+      readOptionalBooleanEnv('SCS_ASSISTANT_CHAT_DISABLE_THINKING', {
+        SCS_ASSISTANT_CHAT_DISABLE_THINKING: ' TRUE ',
+      }),
+    ).toBe(true);
+    expect(
+      readOptionalBooleanEnv('SCS_ASSISTANT_CHAT_DISABLE_THINKING', {
+        SCS_ASSISTANT_CHAT_DISABLE_THINKING: '1',
+      }),
+    ).toBe(true);
+    expect(
+      readOptionalBooleanEnv('SCS_ASSISTANT_CHAT_DISABLE_THINKING', {
+        SCS_ASSISTANT_CHAT_DISABLE_THINKING: 'false',
+      }),
+    ).toBe(false);
+    expect(
+      readOptionalBooleanEnv('SCS_ASSISTANT_CHAT_DISABLE_THINKING', {
+        SCS_ASSISTANT_CHAT_DISABLE_THINKING: ' 0 ',
+      }),
+    ).toBe(false);
+    expect(
+      readOptionalBooleanEnv('SCS_ASSISTANT_CHAT_DISABLE_THINKING', {
+        SCS_ASSISTANT_CHAT_DISABLE_THINKING: '  ',
+      }),
+    ).toBeUndefined();
+    expect(
+      readOptionalBooleanEnv('SCS_ASSISTANT_CHAT_DISABLE_THINKING', {
+        SCS_ASSISTANT_CHAT_DISABLE_THINKING: 'yes',
+      }),
+    ).toBeUndefined();
+    expect(readOptionalBooleanEnv('SCS_ASSISTANT_CHAT_DISABLE_THINKING', {})).toBeUndefined();
   });
 
   it('aborts and rejects when a streaming response stalls past streamIdleTimeoutMs (P2-2)', async () => {

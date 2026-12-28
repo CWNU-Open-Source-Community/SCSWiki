@@ -4,10 +4,12 @@ export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
 export type ChatClientOptions = {
   apiKey: string;
+  disableThinking?: boolean;
   endpoint: string;
   fetchImpl?: FetchLike;
   maxTokens: number;
   model: string;
+  reasoningEffort?: string;
   requestTimeoutMs?: number;
   streamIdleTimeoutMs?: number;
   temperature?: number;
@@ -64,21 +66,27 @@ export function createChatCompletionClient(options: ChatClientOptions) {
   const temperature = options.temperature ?? 0.2;
   const defaultIdleTimeout = options.streamIdleTimeoutMs ?? defaultStreamIdleTimeoutMs;
   const streamRequestTimeoutMs = options.requestTimeoutMs ?? 90_000;
+  const reasoningEffort = options.reasoningEffort?.trim() || undefined;
+  const disableThinking = !reasoningEffort && options.disableThinking !== false;
+
+  function buildChatRequestBody(messages: ModelMessage[], maxTokens: number, stream = false) {
+    return {
+      max_tokens: maxTokens,
+      messages,
+      model: options.model,
+      ...(stream ? { stream: true } : {}),
+      temperature,
+      ...(disableThinking ? { thinking: { type: 'disabled' } } : {}),
+      ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
+    };
+  }
 
   async function complete(messages: ModelMessage[]) {
     const response = await requestWithTimeout(
       fetchImpl,
       options.endpoint,
       {
-        body: JSON.stringify({
-          max_tokens: options.maxTokens,
-          messages,
-          model: options.model,
-          temperature,
-          thinking: {
-            type: 'disabled',
-          },
-        }),
+        body: JSON.stringify(buildChatRequestBody(messages, options.maxTokens)),
         headers: buildJsonHeaders(options.apiKey, 'SCS_ASSISTANT_CHAT_API_KEY'),
         method: 'POST',
       },
@@ -119,16 +127,9 @@ export function createChatCompletionClient(options: ChatClientOptions) {
 
     try {
       response = await fetchImpl(options.endpoint, {
-        body: JSON.stringify({
-          max_tokens: callOptions.maxTokens ?? options.maxTokens,
-          messages,
-          model: options.model,
-          stream: true,
-          temperature,
-          thinking: {
-            type: 'disabled',
-          },
-        }),
+        body: JSON.stringify(
+          buildChatRequestBody(messages, callOptions.maxTokens ?? options.maxTokens, true),
+        ),
         headers: {
           ...buildJsonHeaders(options.apiKey, 'SCS_ASSISTANT_CHAT_API_KEY'),
           accept: 'text/event-stream',
