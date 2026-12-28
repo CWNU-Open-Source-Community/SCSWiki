@@ -3,8 +3,8 @@ import path from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
-const ARM64_APK_URL = 'https://files.scswiki.com/public/app/scswiki-v1.0.0-arm64-v8a.apk';
-const UNIVERSAL_APK_URL = 'https://files.scswiki.com/public/app/scswiki-v1.0.0.apk';
+const ARM64_APK_URL = 'https://files.scswiki.com/public/app/scswiki-v1.0.1-arm64-v8a.apk';
+const UNIVERSAL_APK_URL = 'https://files.scswiki.com/public/app/scswiki-v1.0.1.apk';
 
 test.describe('Homepage v02 Seamless Mobile App Showcase & Cloud Direct-Download Strip', () => {
   test.beforeEach(async ({ page }) => {
@@ -55,7 +55,7 @@ test.describe('Homepage v02 Seamless Mobile App Showcase & Cloud Direct-Download
     const band = page.locator('#mobile-app');
     await expect(band).toBeVisible();
     await expect(band.locator('h2')).toHaveText('SCSWiki 手机版');
-    await expect(band).toContainText('Android v1.0 · 云服务器高速直连，免开浏览器随身秒查');
+    await expect(band).toContainText('Android v1.0.1 · 云服务器高速直连，免开浏览器随身秒查');
     await expect(band).toContainText('年级×专业定制');
     await expect(band).toContainText('匹配培养方案与核心课');
     await expect(band).toContainText('试卷在线直开');
@@ -123,10 +123,27 @@ test.describe('Homepage v02 Seamless Mobile App Showcase & Cloud Direct-Download
     await heroQrTrigger.click();
     await expect(qrDialog).toBeVisible();
     await expect(qrDialog).toContainText('手机浏览器或相机扫码直连下载');
+    await expect(qrDialog).toContainText('Android v1.0.1 · 推荐安装包 27 MB · 云服务器直连');
     await expect(qrDialog.locator('.scs-app-qr-dialog__primary')).toHaveAttribute(
       'href',
       ARM64_APK_URL,
     );
+
+    // Verify /mobile-bundle/v1/app-release.json endpoint matches homepage links
+    const releaseResp = await page.request.get('/mobile-bundle/v1/app-release.json');
+    expect(releaseResp.status()).toBe(200);
+    expect(releaseResp.headers()['content-type']).toContain('application/json');
+    const releaseJson = (await releaseResp.json()) as {
+      version: string;
+      buildNumber: number;
+      android: { arm64: { url: string; bytes: number }; universal: { url: string; bytes: number } };
+    };
+    expect(releaseJson.version).toBe('1.0.1');
+    expect(releaseJson.buildNumber).toBe(2);
+    expect(releaseJson.android.arm64.url).toBe(ARM64_APK_URL);
+    expect(releaseJson.android.arm64.bytes).toBe(28292258);
+    expect(releaseJson.android.universal.url).toBe(UNIVERSAL_APK_URL);
+    expect(releaseJson.android.universal.bytes).toBe(80033328);
     await page.keyboard.press('Escape');
     await expect(qrDialog).toBeHidden();
     await expect(heroQrTrigger).toBeFocused();
@@ -228,6 +245,7 @@ test.describe('Homepage v02 Seamless Mobile App Showcase & Cloud Direct-Download
       window.localStorage.setItem('vitepress-theme-appearance', 'dark');
       document.documentElement.classList.add('dark');
     });
+    await expect(page.locator('.air-page')).toHaveCSS('background-color', 'rgb(19, 22, 31)');
     const darkStyles = await page.evaluate(() => {
       const appBand = document.getElementById('mobile-app')!;
       const qrPlate = document.querySelector('.air-mobile-app__qr-bg')!;

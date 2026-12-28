@@ -10,6 +10,12 @@ import electives from './data/electives-2026-2027-1.json';
 import { eventSchema, type EventInfo } from './event-schema';
 import { courseMaterials, type CourseMaterials } from './materials';
 import materialSizes from './materials-sizes.data';
+import {
+  MOBILE_APP_RELEASE_FILE,
+  MOBILE_APP_RELEASE_MANIFEST,
+  serializeMobileAppReleaseManifest,
+  type MobileAppReleaseManifest,
+} from './mobile-app-release';
 import { resolvePageSourcesCommit, shouldIncludePageSource } from './page-sources';
 import { isPrivatePageUrl } from './private-pages';
 import { aboutSection, siteSections } from './site-map';
@@ -1112,6 +1118,13 @@ async function render(docsDir: string) {
   };
 }
 
+export {
+  MOBILE_APP_RELEASE_FILE,
+  MOBILE_APP_RELEASE_MANIFEST,
+  serializeMobileAppReleaseManifest,
+  type MobileAppReleaseManifest,
+};
+
 export async function emitMobileBundle(docsDir: string, outDir: string): Promise<MobileManifest> {
   const { bundle, bytes, manifest } = await render(docsDir);
   for (const problem of findBundleProblems(bundle)) console.warn('[mobile-bundle] ' + problem);
@@ -1119,6 +1132,7 @@ export async function emitMobileBundle(docsDir: string, outDir: string): Promise
   await mkdir(target, { recursive: true });
   await writeFile(path.join(target, 'bundle.json'), bytes);
   await writeFile(path.join(target, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
+  await writeFile(path.join(target, MOBILE_APP_RELEASE_FILE), serializeMobileAppReleaseManifest());
   return manifest;
 }
 
@@ -1134,24 +1148,23 @@ export function mobileBundleDevPlugin(docsDir: string): VitePlugin {
           .map((prefix) => pathname.slice(prefix.length))[0];
         if (
           (req.method !== 'GET' && req.method !== 'HEAD') ||
-          (name !== 'manifest.json' && name !== 'bundle.json')
+          (name !== 'manifest.json' && name !== 'bundle.json' && name !== MOBILE_APP_RELEASE_FILE)
         ) {
           next();
           return;
         }
         try {
-          const { bytes, manifest } = await render(docsDir);
+          const body =
+            name === MOBILE_APP_RELEASE_FILE
+              ? serializeMobileAppReleaseManifest()
+              : await render(docsDir).then(({ bytes, manifest }) =>
+                  name === 'bundle.json' ? bytes : JSON.stringify(manifest, null, 2) + '\n',
+                );
           res.statusCode = 200;
           res.setHeader('Content-Type', 'application/json; charset=utf-8');
           res.setHeader('Cache-Control', 'no-store');
           res.setHeader('Access-Control-Allow-Origin', '*');
-          res.end(
-            req.method === 'HEAD'
-              ? undefined
-              : name === 'bundle.json'
-                ? bytes
-                : JSON.stringify(manifest, null, 2) + '\n',
-          );
+          res.end(req.method === 'HEAD' ? undefined : body);
         } catch (error) {
           next(error);
         }

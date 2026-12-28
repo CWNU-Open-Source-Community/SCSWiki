@@ -5,6 +5,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
+import siteConfig from '../config';
 import {
   buildMobileBundle,
   courseRules,
@@ -12,9 +13,12 @@ import {
   findBundleProblems,
   goalPins,
   mathToText,
+  MOBILE_APP_RELEASE_MANIFEST,
   mobileBundleDevPlugin,
   resolveHref,
+  serializeMobileAppReleaseManifest,
   toCleanMarkdown,
+  type MobileAppReleaseManifest,
   type MobileBundle,
   type MobileManifest,
 } from '../mobile-bundle';
@@ -98,7 +102,37 @@ describe('mobile bundle', () => {
       const manifest = await emitMobileBundle(docs, out);
       const bytes = await readFile(path.join(out, 'mobile-bundle/v1/bundle.json'));
       const manifestRaw = await readFile(path.join(out, 'mobile-bundle/v1/manifest.json'), 'utf8');
+      const releaseRaw = await readFile(
+        path.join(out, 'mobile-bundle/v1/app-release.json'),
+        'utf8',
+      );
       expect(manifestRaw).toBe(JSON.stringify(manifest, null, 2) + '\n');
+      expect(releaseRaw).toBe(serializeMobileAppReleaseManifest());
+      const parsedRelease = JSON.parse(releaseRaw) as MobileAppReleaseManifest;
+      expect(parsedRelease).toEqual({
+        schemaVersion: 1,
+        version: '1.0.1',
+        buildNumber: 2,
+        minSupportedBuildNumber: 1,
+        publishedAt: '2026-12-28T17:55:00Z',
+        releaseNotes: [
+          '新增客户端版本自动检测、应用内云服务器高速下载与一键覆盖升级',
+          '优化课程试卷 PDF 在线流式预览与按需离线下载体验',
+          '完善全面屏底部弹出面板安全区间距与官网莫比乌斯品牌视觉',
+        ],
+        android: {
+          arm64: {
+            url: 'https://files.scswiki.com/public/app/scswiki-v1.0.1-arm64-v8a.apk',
+            bytes: 28292258,
+            sha256: '134fd9ebdca0c7a056967c95c690a0b5b1f9b65a863cda8cb78740f2011c9d44',
+          },
+          universal: {
+            url: 'https://files.scswiki.com/public/app/scswiki-v1.0.1.apk',
+            bytes: 80033328,
+            sha256: '91cd0d6c8acfda0ec4f985257ec2b0e8d7d041dc0736bfae76031befce8388cf',
+          },
+        },
+      });
       expect(createHash('sha256').update(bytes).digest('hex')).toBe(manifest.bundleSha256);
       expect(bytes.byteLength).toBe(manifest.bundleBytes);
       expect(bytes.byteLength).toBeLessThan(6 * 1024 * 1024);
@@ -203,11 +237,43 @@ describe('mobile bundle', () => {
     expect(headRes.statusCode).toBe(200);
     expect(headRes.endedBody).toBeUndefined();
 
+    const releaseRes = await invoke('GET', '/preview/mobile-bundle/v1/app-release.json?t=1');
+    expect(releaseRes.nextCalled).toBe(false);
+    expect(releaseRes.statusCode).toBe(200);
+    expect(releaseRes.headers['content-type']).toBe('application/json; charset=utf-8');
+    expect(releaseRes.headers['cache-control']).toBe('no-store');
+    expect(releaseRes.headers['access-control-allow-origin']).toBe('*');
+    expect(releaseRes.endedBody).toBe(serializeMobileAppReleaseManifest());
+    expect(JSON.parse(releaseRes.endedBody as string)).toEqual(MOBILE_APP_RELEASE_MANIFEST);
+
+    const releaseHeadRes = await invoke('HEAD', '/mobile-bundle/v1/app-release.json');
+    expect(releaseHeadRes.nextCalled).toBe(false);
+    expect(releaseHeadRes.statusCode).toBe(200);
+    expect(releaseHeadRes.headers['content-type']).toBe('application/json; charset=utf-8');
+    expect(releaseHeadRes.headers['cache-control']).toBe('no-store');
+    expect(releaseHeadRes.headers['access-control-allow-origin']).toBe('*');
+    expect(releaseHeadRes.endedBody).toBeUndefined();
+
+    const releasePostRes = await invoke('POST', '/mobile-bundle/v1/app-release.json');
+    expect(releasePostRes.nextCalled).toBe(true);
+
     const postRes = await invoke('POST', '/mobile-bundle/v1/manifest.json');
     expect(postRes.nextCalled).toBe(true);
 
     const missRes = await invoke('GET', '/mobile-bundle/v1/unknown.json');
     expect(missRes.nextCalled).toBe(true);
+  });
+
+  it('excludes all /mobile-bundle/* endpoints from sitemap.xml items', async () => {
+    const transformItems = siteConfig.sitemap?.transformItems;
+    expect(transformItems).toBeTypeOf('function');
+    const filtered = await transformItems!([
+      { url: 'start/faq' },
+      { url: 'mobile-bundle/v1/app-release.json' },
+      { url: '/mobile-bundle/v1/manifest.json' },
+      { url: 'https://scswiki.com/mobile-bundle/v1/bundle.json' },
+    ]);
+    expect(filtered).toEqual([{ url: 'start/faq' }]);
   });
 });
 
