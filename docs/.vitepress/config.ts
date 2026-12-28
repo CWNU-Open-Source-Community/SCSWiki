@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type HeadConfig } from 'vitepress';
 import katex from 'markdown-it-katex';
+import { emitMobileBundle, mobileBundleDevPlugin } from './mobile-bundle';
 import { nav } from './nav';
 import { getStaticPageContributors } from './page-contributors';
 import { emitPageSources, pageSourcesDevPlugin } from './page-sources';
@@ -37,7 +38,11 @@ export default defineConfig({
   },
   vite: {
     envDir: repoRoot,
-    plugins: [pageSourcesDevPlugin(path.join(repoRoot, 'docs')), skillAssetDevPlugin(repoRoot)],
+    plugins: [
+      pageSourcesDevPlugin(path.join(repoRoot, 'docs')),
+      skillAssetDevPlugin(repoRoot),
+      mobileBundleDevPlugin(path.join(repoRoot, 'docs')),
+    ],
     define: {
       __PDF_DEV_ROOT__: JSON.stringify('/@fs/' + pdfAssets.replaceAll('\\', '/') + '/'),
     },
@@ -80,6 +85,7 @@ export default defineConfig({
     }
     await emitPageSources(path.join(repoRoot, 'docs'), outDir);
     await emitSkill(repoRoot, outDir);
+    await emitMobileBundle(path.join(repoRoot, 'docs'), outDir);
   },
   transformPageData(page) {
     if (page.params?.sectionId) {
