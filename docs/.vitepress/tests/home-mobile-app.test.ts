@@ -1,13 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import siteConfig from '../config';
+import { MOBILE_APP_RELEASE_MANIFEST } from '../mobile-app-release';
 import {
   getMobileAppBandQr,
   getMobileAppModalQr,
+  MOBILE_APP_ARM64_APK_BYTES,
   MOBILE_APP_ARM64_APK_URL,
+  MOBILE_APP_ARM64_FILENAME,
+  MOBILE_APP_ARM64_SIZE_LABEL,
   MOBILE_APP_FEATURES,
   MOBILE_APP_NAV_HREF,
   MOBILE_APP_NAV_TEXT,
+  MOBILE_APP_UNIVERSAL_APK_BYTES,
   MOBILE_APP_UNIVERSAL_APK_URL,
+  MOBILE_APP_UNIVERSAL_FILENAME,
+  MOBILE_APP_UNIVERSAL_SIZE_LABEL,
+  MOBILE_APP_VERSION,
 } from '../theme/home/mobile-app';
 import { encodeQrMatrix, renderQrSvg, type QrMatrix } from '../theme/home/qr-svg';
 
@@ -172,13 +180,24 @@ function decodeByteModeVersion5M(qr: QrMatrix): string {
 }
 
 describe('v02 homepage mobile app config, cloud direct URLs & pure-SVG QR encoder', () => {
-  it('uses exact files.scswiki.com cloud direct-download APK URLs with zero GitHub links', () => {
+  it('uses exact files.scswiki.com cloud direct-download APK URLs synced 1:1 with MOBILE_APP_RELEASE_MANIFEST and zero GitHub links', () => {
+    expect(MOBILE_APP_VERSION).toBe('Android v1.0.1');
     expect(MOBILE_APP_ARM64_APK_URL).toBe(
-      'https://files.scswiki.com/public/app/scswiki-v1.0.0-arm64-v8a.apk',
+      'https://files.scswiki.com/public/app/scswiki-v1.0.1-arm64-v8a.apk',
     );
+    expect(MOBILE_APP_ARM64_APK_URL).toBe(MOBILE_APP_RELEASE_MANIFEST.android.arm64.url);
+    expect(MOBILE_APP_ARM64_APK_BYTES).toBe(28292258);
+    expect(MOBILE_APP_ARM64_FILENAME).toBe('scswiki-v1.0.1-arm64-v8a.apk');
+    expect(MOBILE_APP_ARM64_SIZE_LABEL).toBe('27 MB');
+
     expect(MOBILE_APP_UNIVERSAL_APK_URL).toBe(
-      'https://files.scswiki.com/public/app/scswiki-v1.0.0.apk',
+      'https://files.scswiki.com/public/app/scswiki-v1.0.1.apk',
     );
+    expect(MOBILE_APP_UNIVERSAL_APK_URL).toBe(MOBILE_APP_RELEASE_MANIFEST.android.universal.url);
+    expect(MOBILE_APP_UNIVERSAL_APK_BYTES).toBe(80033328);
+    expect(MOBILE_APP_UNIVERSAL_FILENAME).toBe('scswiki-v1.0.1.apk');
+    expect(MOBILE_APP_UNIVERSAL_SIZE_LABEL).toBe('76 MB');
+
     expect(MOBILE_APP_ARM64_APK_URL.toLowerCase()).not.toContain('github.com');
     expect(MOBILE_APP_UNIVERSAL_APK_URL.toLowerCase()).not.toContain('github.com');
 

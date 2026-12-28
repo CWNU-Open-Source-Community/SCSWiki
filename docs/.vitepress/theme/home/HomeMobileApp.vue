@@ -3,10 +3,13 @@ import {
   getMobileAppBandQr,
   MOBILE_APP_ARM64_APK_URL,
   MOBILE_APP_ARM64_FILENAME,
+  MOBILE_APP_ARM64_SIZE_LABEL,
   MOBILE_APP_FEATURES,
   MOBILE_APP_SECTION_ID,
   MOBILE_APP_UNIVERSAL_APK_URL,
   MOBILE_APP_UNIVERSAL_FILENAME,
+  MOBILE_APP_UNIVERSAL_SIZE_LABEL,
+  MOBILE_APP_VERSION,
 } from './mobile-app';
 
 const bandQr = getMobileAppBandQr();
@@ -27,7 +30,9 @@ const iconHrefById = {
     <div class="air-wrap air-mobile-app__inner">
       <div class="air-mobile-app__intro">
         <h2 id="scs-mobile-app-heading" class="air-mobile-app__title">SCSWiki 手机版</h2>
-        <p class="air-mobile-app__subtitle">Android v1.0 · 云服务器高速直连，免开浏览器随身秒查</p>
+        <p class="air-mobile-app__subtitle">
+          {{ MOBILE_APP_VERSION }} · 云服务器高速直连，免开浏览器随身秒查
+        </p>
       </div>
 
       <ul class="air-mobile-app__features" role="list">
@@ -52,14 +57,14 @@ const iconHrefById = {
             <svg class="air-app-pill__icon" viewBox="0 0 24 24" aria-hidden="true">
               <use href="#air-download" />
             </svg>
-            <span>极速直连 APK (27 MB)</span>
+            <span>极速直连 APK ({{ MOBILE_APP_ARM64_SIZE_LABEL }})</span>
           </a>
           <a
             class="air-mobile-app__fallback"
             :href="MOBILE_APP_UNIVERSAL_APK_URL"
             :download="MOBILE_APP_UNIVERSAL_FILENAME"
           >
-            全架构兼容包 76 MB
+            全架构兼容包 {{ MOBILE_APP_UNIVERSAL_SIZE_LABEL }}
           </a>
         </div>
 

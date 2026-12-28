@@ -5,7 +5,10 @@ import {
   getMobileAppModalQr,
   MOBILE_APP_ARM64_APK_URL,
   MOBILE_APP_ARM64_FILENAME,
+  MOBILE_APP_ARM64_SIZE_LABEL,
   MOBILE_APP_NAV_HREF,
+  MOBILE_APP_UNIVERSAL_SIZE_LABEL,
+  MOBILE_APP_VERSION,
 } from './mobile-app';
 
 defineProps<{ dialogId: string }>();
@@ -158,7 +161,9 @@ onMounted(() => {
 
       <div class="scs-app-qr-dialog__copy">
         <p class="scs-app-qr-dialog__lead">手机浏览器或相机扫码直连下载</p>
-        <p class="scs-app-qr-dialog__meta">Android v1.0 · 推荐安装包 27 MB · 云服务器直连</p>
+        <p class="scs-app-qr-dialog__meta">
+          {{ MOBILE_APP_VERSION }} · 推荐安装包 {{ MOBILE_APP_ARM64_SIZE_LABEL }} · 云服务器直连
+        </p>
       </div>
 
       <div class="scs-app-qr-dialog__actions">
@@ -180,14 +185,14 @@ onMounted(() => {
           >
             <path d="M12 4v10.5m0 0-4-4m4 4 4-4M5 19h14" />
           </svg>
-          <span>直接下载 APK (27 MB)</span>
+          <span>直接下载 APK ({{ MOBILE_APP_ARM64_SIZE_LABEL }})</span>
         </a>
         <a
           class="scs-app-qr-dialog__fallback"
           :href="withBase(MOBILE_APP_NAV_HREF)"
           @click="handleFallbackClick"
         >
-          查看功能介绍与全架构兼容包（76 MB）
+          查看功能介绍与全架构兼容包（{{ MOBILE_APP_UNIVERSAL_SIZE_LABEL }}）
         </a>
       </div>
     </div>

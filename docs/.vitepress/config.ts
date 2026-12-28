@@ -45,7 +45,12 @@ export default defineConfig({
   base,
   sitemap: {
     hostname: siteOrigin,
-    transformItems: (items) => items.filter((item) => !isPrivatePageUrl(item.url)),
+    transformItems: (items) =>
+      items.filter(
+        (item) =>
+          !isPrivatePageUrl(item.url) &&
+          !/^\/?mobile-bundle(?:\/|$)/i.test(item.url.replace(/^https?:\/\/[^/]+/i, '')),
+      ),
   },
   vite: {
     envDir: repoRoot,

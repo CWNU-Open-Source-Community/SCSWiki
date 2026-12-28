@@ -8,6 +8,7 @@ import { playIntro } from '../home/channel';
 import {
   MOBILE_APP_ARM64_APK_URL,
   MOBILE_APP_ARM64_FILENAME,
+  MOBILE_APP_ARM64_SIZE_LABEL,
   MOBILE_APP_SECTION_ID,
 } from '../home/mobile-app';
 import HomeAppQrDialog from '../home/HomeAppQrDialog.vue';
@@ -141,7 +142,7 @@ onBeforeUnmount(() => {
                   <svg class="air-app-pill__icon" viewBox="0 0 24 24" aria-hidden="true">
                     <use href="#air-download" />
                   </svg>
-                  <span>下载手机版 App (27 MB)</span>
+                  <span>下载手机版 App ({{ MOBILE_APP_ARM64_SIZE_LABEL }})</span>
                 </a>
                 <button
                   type="button"
