@@ -567,7 +567,7 @@ defineExpose({
       <div class="scs-account-section__head">
         <h2 class="scs-account-section__title">AI 客户端与终端接入</h2>
         <p class="scs-account-section__sub">
-          先在终端运行一次登录接入，再复制下方提示词发给 AI 即可快速投稿。
+          直接复制安装提示词发给 AI 自动配置，或在终端运行下方命令手动接入。
         </p>
       </div>
 

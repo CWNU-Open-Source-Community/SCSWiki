@@ -7,6 +7,59 @@ description: 向 SCSWiki（西华师范大学计算机学院学生知识库）�
 
 SCSWiki 的读者是会照着内容去报名、选课和办手续的同学。写错一个日期，就可能有人错过报名。所有投稿都由人工审核，质量差的稿件只会占用审核员的时间。
 
+## 安装与配置（首次接入）
+
+当用户要求将 SCSWiki MCP 服务和投稿技能安装到本机时，按以下 3 步执行（需 Node.js `>= 20`，可先运行 `node -v` 检查）：
+
+### 1. 检测操作系统与当前 AI 客户端并注册 `scswiki` MCP 服务
+
+所有配置均不含任何密钥或令牌：
+
+- **Claude Code**：执行 `claude mcp add -s user --transport stdio scswiki -- npx -y scswiki mcp`（Windows 若直调 `npx` 失败则用 `claude mcp add -s user --transport stdio scswiki -- cmd /c npx -y scswiki mcp`）。
+- **Codex**：执行 `codex mcp add scswiki -- npx -y scswiki mcp`（Windows 同上可用 `codex mcp add scswiki -- cmd /c npx -y scswiki mcp`）。
+- **Cursor / Windsurf / Trae / Antigravity / Cherry Studio**：读取对应客户端的 MCP 配置文件（如 Cursor `~/.cursor/mcp.json`、Windsurf `~/.codeium/windsurf/mcp_config.json`、Antigravity `~/.gemini/config/mcp_config.json`，Windows 对应 `%USERPROFILE%` 下同名路径；Trae、Cherry Studio 若无本地配置文件则引导用户在客户端设置的 MCP 页面粘贴）。**仅合并新增 `mcpServers.scswiki` 节点，严禁覆盖用户已有的其他 MCP 服务**：
+
+macOS / Linux：
+
+```json
+{
+  "mcpServers": {
+    "scswiki": {
+      "command": "npx",
+      "args": ["-y", "scswiki", "mcp"]
+    }
+  }
+}
+```
+
+Windows：
+
+```json
+{
+  "mcpServers": {
+    "scswiki": {
+      "command": "cmd",
+      "args": ["/c", "npx", "-y", "scswiki", "mcp"]
+    }
+  }
+}
+```
+
+### 2. 将本 `SKILL.md` 保存到对应客户端的本地技能目录
+
+从 `https://scswiki.com/skills/scswiki-contribute/SKILL.md` 下载并保存到当前客户端读取的技能目录（若父目录不存在先自动创建）：
+
+- **Claude Code**：`~/.claude/skills/scswiki-contribute/SKILL.md`
+- **Codex**：`~/.codex/skills/scswiki-contribute/SKILL.md`
+- **通用 Agent 技能目录**（Cursor / Antigravity 等）：`~/.agents/skills/scswiki-contribute/SKILL.md`
+- Windows 对应 `%USERPROFILE%\.claude\skills\scswiki-contribute\SKILL.md`、`%USERPROFILE%\.codex\skills\scswiki-contribute\SKILL.md` 或 `%USERPROFILE%\.agents\skills\scswiki-contribute\SKILL.md`。
+
+### 3. 检查登录状态并引导用户完成授权
+
+1. 运行 `npx -y scswiki whoami` 检查是否已登录。
+2. 若未登录（退出码 `3`），引导用户在终端运行 `npx -y scswiki login`，在浏览器核对设备码并一键点击「确认授权」（无浏览器远程环境可在 `https://scswiki.com/account/#tokens` 创建专用投稿令牌，再由用户通过无回显方式传入 `npx -y scswiki login --token-stdin`）。**绝不向用户索要明文令牌，绝不读取或输出 `~/.config/scswiki/credentials.json`。**
+3. 登录完成后再次运行 `npx -y scswiki whoami` 确认账号，并提醒用户刷新或重连客户端 MCP 工具列表后即可开始用自然语言投稿。
+
 ## 先连接
 
 优先使用名称以 `scswiki_` 开头的 MCP 工具。没有这些工具时使用命令行 `npx -y scswiki <命令>`。

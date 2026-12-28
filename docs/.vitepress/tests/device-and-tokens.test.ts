@@ -106,7 +106,7 @@ describe('device code sessionStorage security, channelBadge, McpSetupPanel & Acc
     expect(channelBadge(null)).toBeNull();
   });
 
-  it('renders McpSetupPanel v02 two-step structure: 4 setup tabs (-s user, login-first, zero token leak, compact SKILL.md bar) and 5 copyable prompt scenarios', async () => {
+  it('renders McpSetupPanel v03 two-step structure: 4 setup tabs (-s user, login-first, zero token leak, SKILL.md link + one-click AI install prompt button) and 5 copyable prompt scenarios', async () => {
     const clipboardSpy = vi.fn<(text: string) => Promise<void>>(async () => undefined);
     Object.defineProperty(window.navigator, 'clipboard', {
       configurable: true,
@@ -144,18 +144,21 @@ describe('device code sessionStorage security, channelBadge, McpSetupPanel & Acc
     expect(wrapper.text()).toContain('"command": "cmd"');
     expect(wrapper.text()).toContain('"/c"');
 
-    // Compact single-row SKILL.md link + copy button
+    // Compact single-row SKILL.md link + Klein-blue secondary emphasis AI install prompt button
     const skillLink = wrapper.get('.scs-mcp-skill__link');
-    expect(skillLink.text()).toContain('给 AI 助手的投稿说明（SKILL.md）');
+    expect(skillLink.text()).toContain('给 AI 助手的安装与投稿说明（SKILL.md）');
     expect(skillLink.attributes('href')).toBe('/skills/scswiki-contribute/SKILL.md');
 
     const skillCopyBtn = wrapper.get('.scs-mcp-skill__btn');
-    expect(skillCopyBtn.text()).toBe('复制 Skill 安装命令');
+    expect(skillCopyBtn.classes()).toContain('scs-mcp-copy-btn--brand');
+    expect(skillCopyBtn.text()).toBe('复制 AI 安装提示词');
     await skillCopyBtn.trigger('click');
     await flushPromises();
-    expect(skillCopyBtn.text()).toBe('已复制');
+    expect(skillCopyBtn.text()).toBe('已复制安装提示词');
+    expect(wrapper.get('[role="status"]').attributes('aria-live')).toBe('polite');
+    expect(wrapper.get('[role="status"]').text()).toContain('已复制安装提示词');
     expect(clipboardSpy).toHaveBeenLastCalledWith(
-      'mkdir -p ~/.claude/skills/scswiki-contribute && curl -fsSL https://scswiki.com/skills/scswiki-contribute/SKILL.md -o ~/.claude/skills/scswiki-contribute/SKILL.md',
+      '请参照 https://scswiki.com/skills/scswiki-contribute/SKILL.md 文件将 SCSWiki MCP 服务和投稿技能安装到本电脑，并引导我完成登录授权。',
     );
 
     // Section 2: 5 scenario prompt pills/tabs + keyboard arrow navigation + copy button + guide link
@@ -225,6 +228,9 @@ describe('device code sessionStorage security, channelBadge, McpSetupPanel & Acc
     await nextTick();
 
     expect(wrapper.text()).toContain('该功能正在上线，请稍后再来。');
+    expect(wrapper.text()).toContain(
+      '直接复制安装提示词发给 AI 自动配置，或在终端运行下方命令手动接入。',
+    );
     expect(wrapper.find('[role="alert"]').exists()).toBe(false);
     wrapper.unmount();
   });

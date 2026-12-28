@@ -86,8 +86,8 @@ const JSON_WINDOWS = `{
   }
 }`;
 
-const SKILL_INSTALL_CMD =
-  'mkdir -p ~/.claude/skills/scswiki-contribute && curl -fsSL https://scswiki.com/skills/scswiki-contribute/SKILL.md -o ~/.claude/skills/scswiki-contribute/SKILL.md';
+const AI_INSTALL_PROMPT =
+  '请参照 https://scswiki.com/skills/scswiki-contribute/SKILL.md 文件将 SCSWiki MCP 服务和投稿技能安装到本电脑，并引导我完成登录授权。';
 
 const GUIDE_AI_ANCHOR = '/about/contribute#使用-ai-助手或命令行快速投稿';
 
@@ -411,7 +411,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- Compact Single-Row Skill Bar -->
+      <!-- Compact Single-Row Skill & AI Auto-Install Prompt Bar -->
       <div class="scs-mcp-skill-bar">
         <a
           :href="withSiteBase('/skills/scswiki-contribute/SKILL.md')"
@@ -419,16 +419,16 @@ onBeforeUnmount(() => {
           rel="noopener"
           class="scs-mcp-skill__link"
         >
-          <span>给 AI 助手的投稿说明（SKILL.md）</span>
+          <span>给 AI 助手的安装与投稿说明（SKILL.md）</span>
           <span aria-hidden="true">→</span>
         </a>
 
         <button
           type="button"
-          class="scs-mcp-copy-btn scs-mcp-skill__btn"
-          @click="copySnippet('skill', SKILL_INSTALL_CMD, ' Skill 安装命令')"
+          class="scs-mcp-copy-btn scs-mcp-copy-btn--brand scs-mcp-skill__btn"
+          @click="copySnippet('skill', AI_INSTALL_PROMPT, '安装提示词')"
         >
-          {{ copiedKey === 'skill' ? '已复制' : '复制 Skill 安装命令' }}
+          {{ copiedKey === 'skill' ? '已复制安装提示词' : '复制 AI 安装提示词' }}
         </button>
       </div>
     </div>
@@ -493,7 +493,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <span class="scs-visually-hidden" role="status">{{ liveAnnouncement }}</span>
+    <span class="scs-visually-hidden" role="status" aria-live="polite">{{ liveAnnouncement }}</span>
   </div>
 </template>
 
@@ -733,11 +733,18 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
+  max-width: 100%;
   color: var(--scs-brand) !important;
   font-size: 13px;
   font-weight: 600;
   line-height: 1.4;
   text-decoration: none !important;
+}
+
+.scs-mcp-skill__link > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .scs-mcp-skill__link:hover,

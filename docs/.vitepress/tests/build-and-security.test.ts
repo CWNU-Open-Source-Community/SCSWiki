@@ -166,6 +166,13 @@ describe('build hooks, privatePages parity, page-source hashes, zero-email contr
 
       const sourceBytes = await readFile(resolveSkillSourcePath(repoRoot));
       expect(sourceBytes.byteLength).toBeGreaterThan(500);
+      const sourceText = sourceBytes.toString('utf8');
+      expect(sourceText).toContain('## 安装与配置（首次接入）');
+      expect(sourceText).toContain('claude mcp add -s user');
+      expect(sourceText).toContain('codex mcp add');
+      expect(sourceText).toContain('mcpServers');
+      expect(sourceText).toContain('"command": "cmd"');
+      expect(sourceText).toContain('"/c"');
 
       const tempOutDir = await mkdtemp(path.join(os.tmpdir(), 'scswiki-skill-emit-'));
       try {
