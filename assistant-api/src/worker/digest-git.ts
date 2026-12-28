@@ -48,10 +48,15 @@ async function pageTitle(root: string, head: string, file: string) {
     return null;
   const { front } = splitPage(await git(root, ['show', head + ':' + file]));
   const meta = matter(front).data;
-  if (meta.meta_exempt || meta.scsApp || (meta.status && meta.status !== 'active')) return null;
-  if (typeof meta.title === 'string' && meta.title.trim()) return meta.title.trim();
+  if (meta.meta_exempt || meta.scsApp || meta.scsPrivate) return null;
+  if (meta.status && !['active', 'needs-review'].includes(meta.status)) return null;
   const path = pagePathOfDocFile(file.slice(5));
-  return quickCodeOf(path)?.title ?? (path.split('/').filter(Boolean).pop() || '首页');
+  const title =
+    (typeof meta.title === 'string' && meta.title.trim()) ||
+    quickCodeOf(path)?.title ||
+    path.split('/').filter(Boolean).pop() ||
+    '首页';
+  return meta.status === 'needs-review' ? title + '（待核验）' : title;
 }
 
 export async function docHistory(root: string, from: string, head: string) {

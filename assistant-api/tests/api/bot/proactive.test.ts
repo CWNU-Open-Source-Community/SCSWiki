@@ -298,7 +298,7 @@ describe('durable Shanghai daily knowledge digest', () => {
     const text = JSON.parse(sent[0].body).markdown.content;
     expect(text).toContain('### ☀️ SCSWiki 知识库今日更新早报');
     expect(text).toContain('计算机操作系统 · 期末试卷（测试同学）');
-    expect(text).toContain('新增赛事**：算法竞赛');
+    expect(text).toContain('新增赛事**：算法竞赛（待核验）');
     expect(text.match(/测试同学/g)).toHaveLength(1);
     expect(text).toContain('选课指南');
     expect(text).toContain('图书馆指南');
@@ -367,6 +367,24 @@ describe('durable Shanghai daily knowledge digest', () => {
     const head = await commit(null, 'mixed');
     expect(await docHistory(root, base, head)).toEqual([
       { sha: head, pr: null, title: '新生学习指南' },
+    ]);
+  });
+
+  it('includes public needs-review competitions and excludes scsPrivate and archived pages', async () => {
+    const base = await commit('docs/start.md', 'before');
+    await stage(
+      'docs/materials/computer-os.md',
+      '---\ntitle: 私有资料\nstatus: active\nscsPrivate: true\n---\n内容',
+    );
+    await stage('docs/events/archived.md', '---\ntitle: 历史活动\nstatus: archived\n---\n内容');
+    await commit(null, 'private and archived');
+    await stage(
+      'docs/events/icpc.md',
+      '---\ntitle: 国际大学生程序设计竞赛（ICPC）\nstatus: needs-review\n---\n赛事更新',
+    );
+    const head = await commit(null, 'event');
+    expect(await docHistory(root, base, head)).toEqual([
+      { sha: head, pr: null, title: '国际大学生程序设计竞赛（ICPC）（待核验）' },
     ]);
   });
 

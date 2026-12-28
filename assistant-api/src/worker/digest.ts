@@ -64,7 +64,9 @@ async function digestEntries(ctx: Context, key: string): Promise<DigestEntry[]> 
       const course = quickCodeOf('/materials/' + row.course)?.title ?? row.course ?? '课程资料';
       return { category: '新增资料', title: `${course} · ${row.file || title}`, author };
     }
-    if (row.type === 'event_entry') return { category: '新增赛事', title, author };
+    // New event entries are published with status needs-review by the Git mutator.
+    if (row.type === 'event_entry')
+      return { category: '新增赛事', title: title + '（待核验）', author };
     // A quick fix's stored title can include the private comment to reviewers.
     const guide = row.type === 'quick_fix' ? (quickCodeOf(row.page)?.title ?? '页面纠错') : title;
     return { category: '指南更新', title: guide, author };
