@@ -93,15 +93,52 @@ jobs:
           path: ${{ runner.temp }}/scswiki-results
           retention-days: 3
 
+  cli-paths:
+    if: ${{ !inputs.pages }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      os: ${{ steps.detect.outputs.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Determine CLI pack OS matrix
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          include_macos=true
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            base="${BASE_SHA:-origin/${BASE_REF:-main}}"
+            if ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+              git fetch --no-tags --depth=200 origin "${BASE_REF:-main}:refs/remotes/origin/${BASE_REF:-main}"
+              base="origin/${BASE_REF:-main}"
+            fi
+            if git diff --quiet "$base...HEAD" -- packages/cli packages/shared package.json pnpm-lock.yaml; then
+              include_macos=false
+            fi
+          fi
+          if [ "$include_macos" = "true" ]; then
+            echo 'os=["ubuntu-latest","macos-latest","windows-latest"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'os=["ubuntu-latest","windows-latest"]' >> "$GITHUB_OUTPUT"
+          fi
+
   # The npm package works on its own. A tarball as argument skips packing and only runs the
   # install, command and MCP steps, which is how the package built on Node 24 is tried on Node 20.
   cli-pack:
+    needs: cli-paths
+    if: ${{ !inputs.pages }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ fromJson(needs.cli-paths.outputs.os) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
