@@ -119,7 +119,10 @@ export type Destination = {
   id: string;
   messageId?: string;
   messageRefId?: string;
+  canSend?: () => boolean;
 };
+
+export class QqDeliveryExpired extends Error {}
 
 export type QqDeliveryTier =
   | 'markdown_links_kb'
@@ -235,6 +238,8 @@ async function postMessageWithRetry(
   let refresh = false;
   for (let n = 0; n <= 3; n++) {
     const token = await access(appId, secret, refresh);
+    // Token refresh and fallback responses can cross the digest deadline.
+    if (to.canSend && !to.canSend()) throw new QqDeliveryExpired();
     let res: Response;
     try {
       res = await fetch(endpoint, {
@@ -649,8 +654,9 @@ export function sendQqProactiveGroup(
   secret: string,
   groupOpenId: string,
   payload: QqSmartPayload,
+  canSend?: () => boolean,
 ) {
-  return sendQqSmart(appId, secret, { kind: 'groups', id: groupOpenId }, payload);
+  return sendQqSmart(appId, secret, { kind: 'groups', id: groupOpenId, canSend }, payload);
 }
 
 export async function sendQq(

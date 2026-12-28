@@ -2,6 +2,8 @@ import { execFile } from 'node:child_process';
 import { realpath } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { commitSchema, pagePathOfDocFile, quickCodeOf } from '@scswiki/shared';
+import matter from 'gray-matter';
+import { splitPage } from '../content/front-matter';
 import { git } from '../content/page-source';
 import type { Sql } from '../db/client';
 import { communityMaterials } from '../git-sync/render';
@@ -30,8 +32,24 @@ export async function contentHead(root: string) {
 
 type DocCommit = { sha: string; pr: number | null; title: string };
 
-function pageTitle(file: string) {
-  if (!file.endsWith('.md')) return '课程资料库';
+async function pageTitle(root: string, head: string, file: string) {
+  if (
+    file === communityMaterials ||
+    file === 'docs/.vitepress/materials.ts' ||
+    file.startsWith('docs/public/materials/')
+  )
+    return '课程资料库';
+  if (
+    !/^docs\/[a-z0-9_/-]+\.md$/.test(file) ||
+    /^docs\/(?:(?:account|review|contributors|contribute|leaderboard|public)\/|(?:404|go|index)\.md$)/.test(
+      file,
+    )
+  )
+    return null;
+  const { front } = splitPage(await git(root, ['show', head + ':' + file]));
+  const meta = matter(front).data;
+  if (meta.meta_exempt || meta.scsApp || (meta.status && meta.status !== 'active')) return null;
+  if (typeof meta.title === 'string' && meta.title.trim()) return meta.title.trim();
   const path = pagePathOfDocFile(file.slice(5));
   return quickCodeOf(path)?.title ?? (path.split('/').filter(Boolean).pop() || '首页');
 }
@@ -42,11 +60,28 @@ export async function docHistory(root: string, from: string, head: string) {
   commitSchema.parse(head);
   // Abort on missing history, force-push or a stale clone. Never replay unrelated history.
   await git(root, ['merge-base', '--is-ancestor', from, head]);
+  // A file created and taken down inside the same interval must stay silent too.
+  const liveChanges = new Set(
+    (
+      await git(root, [
+        'diff',
+        '--name-only',
+        '--no-renames',
+        '--diff-filter=AM',
+        from,
+        head,
+        '--',
+        'docs/',
+      ])
+    ).split('\n'),
+  );
+  const titles = new Map<string, string | null>();
   const log = await git(root, [
     'log',
     '--first-parent',
     '--name-only',
     '--no-renames',
+    '--diff-filter=AM',
     '--format=%x00%H%x00%an <%ae> %cn <%ce>%x00%B%x00',
     from + '..' + head,
     '--',
@@ -70,13 +105,19 @@ export async function docHistory(root: string, from: string, head: string) {
       continue;
     const subject = message.split('\n')[0];
     const pr = /^Merge pull request #(\d+)\b|\(#(\d+)\)\s*$/i.exec(subject);
-    const file = files.trim().split('\n')[0];
-    if (!file) continue;
+    let title: string | null = null;
+    for (const file of files.trim().split('\n')) {
+      if (!liveChanges.has(file)) continue;
+      if (!titles.has(file)) titles.set(file, await pageTitle(root, head, file));
+      title = titles.get(file) ?? null;
+      if (title) break;
+    }
+    if (!title) continue;
     const number = pr ? Number(pr[1] ?? pr[2]) : 0;
     commits.push({
       sha,
       pr: number > 0 && number <= 2147483647 ? number : null,
-      title: pageTitle(file),
+      title,
     });
   }
   return commits;

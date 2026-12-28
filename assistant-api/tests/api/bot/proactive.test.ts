@@ -10,6 +10,7 @@ import { closeContext, type Context } from '../../../src/context';
 import { TOKEN_ROUTES } from '../../../src/http/token';
 import { seal } from '../../../src/lib/crypto-box';
 import { runDailyDigest } from '../../../src/worker/digest';
+import { docHistory } from '../../../src/worker/digest-git';
 import { testContext, testEnv, testUser } from '../../fixtures/app';
 
 let ctx: Context;
@@ -187,10 +188,13 @@ describe('session-only QQ push management', () => {
   });
 });
 
-async function commit(file: string, subject: string, author = 'Local') {
+async function stage(file: string, body: string = randomUUID()) {
   await mkdir(dirname(join(root, file)), { recursive: true });
-  await writeFile(join(root, file), randomUUID());
+  await writeFile(join(root, file), body);
   await git(root, ['add', '--', file]);
+}
+async function commit(file: string | null, subject: string, author = 'Local') {
+  if (file) await stage(file);
   await git(root, [
     '-c',
     'user.name=' + author,
@@ -229,11 +233,15 @@ async function approved(
   );
   return id;
 }
-const tick = (utc: string) => runDailyDigest(ctx, new Date(utc));
+const tick = (utc: string) => runDailyDigest(ctx, () => new Date(utc));
 
 describe('durable Shanghai daily knowledge digest', () => {
-  it('baselines silently after 09:05, skips empty windows and deduplicates synced contributions and git', async () => {
+  beforeEach(async () => {
+    await ctx.db.query('DELETE FROM bot_digest_state');
     await ctx.db.query('UPDATE bot_groups SET proactive_enabled=true');
+  });
+
+  it('baselines silently after 09:05, skips empty windows and deduplicates synced contributions and git', async () => {
     const start = await commit('docs/old.md', 'history');
     await approved('历史指南');
     await tick('2027-01-01T07:45:00Z');
@@ -243,7 +251,7 @@ describe('durable Shanghai daily knowledge digest', () => {
     await commit('docs/.vitepress/theme/example.ts', 'ui only');
     await tick('2027-01-02T00:59:55Z');
     expect(
-      await ctx.db.query("SELECT key FROM bot_broadcasts WHERE key LIKE 'digest:%'"),
+      await ctx.db.query("SELECT key FROM bot_broadcasts WHERE key LIKE 'digest:2027-01-%'"),
     ).toHaveLength(0);
     await tick('2027-01-02T01:00:05Z');
     expect(
@@ -258,6 +266,12 @@ describe('durable Shanghai daily knowledge digest', () => {
       [admin.id],
     );
     await approved('选课指南', 'faq_guide', 'public', admin.id);
+    const reviewOnly = await testUser(ctx);
+    await ctx.db.query(
+      "UPDATE users SET handle='scswiki-admin',display_name='专职审核' WHERE id=$1",
+      [reviewOnly.id],
+    );
+    await approved('图书馆指南', 'faq_guide', 'public', reviewOnly.id);
     await approved('尚未合并', 'faq_guide', 'public', student.id, 'pr_open');
     const sha = await commit('docs/generated.md', 'generated');
     await ctx.db.query(
@@ -287,6 +301,8 @@ describe('durable Shanghai daily knowledge digest', () => {
     expect(text).toContain('新增赛事**：算法竞赛');
     expect(text.match(/测试同学/g)).toHaveLength(1);
     expect(text).toContain('选课指南');
+    expect(text).toContain('图书馆指南');
+    expect(text).not.toContain('专职审核');
     expect(text).toContain('new-guide');
     expect(text).not.toMatch(/历史指南|尚未合并|隐藏姓名|generated|from-pr|trailer|sync/);
     expect(
@@ -309,7 +325,8 @@ describe('durable Shanghai daily knowledge digest', () => {
   });
 
   it('resumes pending recipients, never replays an uncertain send and expires outside the window', async () => {
-    await ctx.db.query('UPDATE bot_groups SET proactive_enabled=true');
+    await commit('docs/initial.md', 'initial');
+    await tick('2027-01-31T07:45:00Z');
     for (const date of ['2027-02-01', '2027-02-02']) {
       const key = 'digest:' + date;
       await ctx.db.query(
@@ -330,5 +347,55 @@ describe('durable Shanghai daily knowledge digest', () => {
         "SELECT status FROM bot_broadcasts WHERE key LIKE 'digest:2027-02-%' ORDER BY key",
       ),
     ).toEqual([{ status: 'partial' }, { status: 'expired' }]);
+  });
+
+  it('excludes UI, metadata-only app pages and removed files even in mixed commits', async () => {
+    const base = await commit('docs/events/icpc.md', 'before');
+    await git(root, ['rm', 'docs/events/icpc.md']);
+    await commit(null, 'remove');
+    await commit('docs/account/login.md', 'login');
+    await commit('docs/review/index.md', 'review');
+    await commit('docs/404.md', 'error page');
+    await stage('docs/app.md', '---\nmeta_exempt: true\n---\nApp');
+    await stage('docs/old-index.md', '---\nscsApp: true\n---\nApp');
+    await commit('docs/removed.md', 'temporary');
+    await git(root, ['rm', 'docs/removed.md']);
+    const removed = await commit(null, 'taken down');
+    expect(await docHistory(root, base, removed)).toEqual([]);
+    await stage('docs/account/device.md');
+    await stage('docs/study/guide.md', '---\ntitle: 新生学习指南\nstatus: active\n---\n指南正文');
+    const head = await commit(null, 'mixed');
+    expect(await docHistory(root, base, head)).toEqual([
+      { sha: head, pr: null, title: '新生学习指南' },
+    ]);
+  });
+
+  it('rechecks the Shanghai deadline after git and before each group, preserving partial sends', async () => {
+    const base = await commit('docs/base.md', 'baseline');
+    await tick('2027-02-28T07:45:00Z');
+    await commit('docs/late.md', 'late change');
+    let started = false;
+    await runDailyDigest(ctx, () => {
+      const time = started ? '2027-03-01T02:00:01Z' : '2027-03-01T01:59:59Z';
+      started = true;
+      return new Date(time);
+    });
+    expect(sent).toHaveLength(0);
+    expect(await ctx.db.query('SELECT last_git_commit FROM bot_digest_state')).toEqual([
+      { last_git_commit: base },
+    ]);
+    await runDailyDigest(
+      ctx,
+      () => new Date(sent.length ? '2027-03-02T02:00:01Z' : '2027-03-02T01:59:59Z'),
+    );
+    expect(sent).toHaveLength(1);
+    expect(
+      await ctx.db.query("SELECT status,sent FROM bot_broadcasts WHERE key='digest:2027-03-02'"),
+    ).toEqual([{ status: 'expired', sent: 1 }]);
+    expect(
+      await ctx.db.query(
+        "SELECT status FROM bot_broadcast_deliveries WHERE broadcast_key='digest:2027-03-02' ORDER BY status",
+      ),
+    ).toEqual([{ status: 'sent' }, { status: 'skipped' }]);
   });
 });

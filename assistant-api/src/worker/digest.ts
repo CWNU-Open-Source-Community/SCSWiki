@@ -37,8 +37,8 @@ async function snapshotSubmissions(tx: Sql, key: string | null) {
   );
 }
 
-async function digestEntries(db: Sql, key: string): Promise<DigestEntry[]> {
-  const rows = await db.query<{
+async function digestEntries(ctx: Context, key: string): Promise<DigestEntry[]> {
+  const rows = await ctx.db.query<{
     type: string;
     title: string;
     course: string | null;
@@ -48,6 +48,7 @@ async function digestEntries(db: Sql, key: string): Promise<DigestEntry[]> {
   }>(
     `SELECT s.type,s.title,s.payload->>'courseKey' AS course,s.payload#>>'{files,0,title}' AS file,
     s.page_path AS page, CASE WHEN s.credit_mode='public' AND u.status='active' AND u.is_profile_public
+      AND NOT (u.handle=ANY($2::text[])) AND position('@' in u.display_name)=0
       THEN coalesce(nullif(u.display_name,''),u.handle) END AS author
     FROM bot_digest_submissions d JOIN submissions s ON d.submission_id=s.id
     JOIN users u ON u.id=s.author_user_id
@@ -55,7 +56,7 @@ async function digestEntries(db: Sql, key: string): Promise<DigestEntry[]> {
       AND NOT EXISTS(SELECT 1 FROM knowledge_patches p WHERE p.submission_id=s.id
         AND (p.status='revoked' OR p.page_source=''))
     ORDER BY s.updated_at DESC,s.id`,
-    [key],
+    [key, [...ctx.env.reviewOnlyHandles]],
   );
   return rows.map((row) => {
     const { author, title } = row;
@@ -81,8 +82,8 @@ async function completeDigest(tx: Sql, key: string, override?: 'skipped_no_updat
   await audit(tx, null, 'bot_digest.completed', 'bot_broadcast', key, result);
 }
 
-async function sendDigest(ctx: Context, key: string, docs: Docs) {
-  const entries = await digestEntries(ctx.db, key);
+async function sendDigest(ctx: Context, key: string, docs: Docs, canSend: () => boolean) {
+  const entries = await digestEntries(ctx, key);
   if (!entries.length && !docs.count) {
     await ctx.db.tx((tx) => completeDigest(tx, key, 'skipped_no_updates'));
     return;
@@ -92,19 +93,29 @@ async function sendDigest(ctx: Context, key: string, docs: Docs) {
     WHERE broadcast_key=$1 AND status='pending' ORDER BY group_id`,
     [key],
   );
-  if (groups.length)
-    await deliverBroadcast(
+  if (groups.length) {
+    const { sent, failed } = await deliverBroadcast(
       ctx,
       key,
       groups.map((g) => g.id),
       digestCard(entries, docs),
+      canSend,
     );
+    if (sent + failed < groups.length && !canSend()) {
+      await ctx.db.tx((tx) => completeDigest(tx, key, 'expired'));
+      return;
+    }
+  }
   await ctx.db.tx((tx) => completeDigest(tx, key));
 }
 
-export async function runDailyDigest(ctx: Context, now = new Date()) {
+export async function runDailyDigest(ctx: Context, clock: () => Date = () => new Date()) {
   const root = ctx.env.contentRepoDir ?? process.cwd();
-  const { date, inWindow, pastStart } = digestWindow(now);
+  const { date, inWindow, pastStart } = digestWindow(clock());
+  const canSend = () => {
+    const current = digestWindow(clock());
+    return current.date === date && current.inWindow;
+  };
   const key = 'digest:' + date;
   await ctx.db.withLock('scs:qq-digest', async () => {
     const [state] = await ctx.db.query<State>(`SELECT last_git_commit,last_checked_date::text
@@ -139,11 +150,13 @@ export async function runDailyDigest(ctx: Context, now = new Date()) {
         );
         if (!resume) await completeDigest(tx, unfinished.key, 'expired');
       });
-      if (resume) return sendDigest(ctx, key, unfinished.docs);
+      if (resume) return sendDigest(ctx, key, unfinished.docs, canSend);
     }
     if (!inWindow || (state.last_checked_date && state.last_checked_date >= date)) return;
     const head = await contentHead(root);
     const commits = await docHistory(root, state.last_git_commit, head);
+    // If fetching ran past the window, leave the cursor for tomorrow.
+    if (!canSend()) return;
     // Commit the daily claim, both cursors and the outbox together. Git and QQ I/O
     // stay outside transactions. A thrown error before commit leaves the slot open.
     const docs = await ctx.db.tx(async (tx) => {
@@ -163,6 +176,6 @@ export async function runDailyDigest(ctx: Context, now = new Date()) {
       );
       return changes;
     });
-    if (docs) await sendDigest(ctx, key, docs);
+    if (docs) await sendDigest(ctx, key, docs, canSend);
   });
 }

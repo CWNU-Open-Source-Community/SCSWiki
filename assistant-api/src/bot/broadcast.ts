@@ -3,6 +3,7 @@ import type { Sql } from '../db/client';
 import { limit } from '../http/rate-limit';
 import { open } from '../lib/crypto-box';
 import {
+  QqDeliveryExpired,
   sendQqProactiveGroup,
   type QqSmartPayload,
   type QqDeliveryResult,
@@ -29,7 +30,13 @@ export async function queueGroups(tx: Sql, key: string, groupIds?: string[]) {
 
 type Target = { clientId: string; openId: string; appId: string; encrypted: string };
 
-async function deliverOne(ctx: Context, key: string, groupId: string, payload: QqSmartPayload) {
+async function deliverOne(
+  ctx: Context,
+  key: string,
+  groupId: string,
+  payload: QqSmartPayload,
+  canSend?: () => boolean,
+) {
   // Commit the claim before the HTTP side effect. Only pending rows can be claimed.
   // QQ offers no idempotency token for proactive messages. A crash after this point
   // leaves an uncertain delivery that must never be retried automatically.
@@ -51,7 +58,7 @@ async function deliverOne(ctx: Context, key: string, groupId: string, payload: Q
     return 'skipped';
   }
   let delivery: QqDeliveryResult | undefined;
-  let status: 'failed' | 'sent' | 'unknown' = 'failed';
+  let status: 'failed' | 'sent' | 'unknown' | 'skipped' = 'failed';
   try {
     const secret = open(
       ctx.env,
@@ -61,12 +68,19 @@ async function deliverOne(ctx: Context, key: string, groupId: string, payload: Q
     await limit(ctx, 'qq.proactive.group', groupId, 20, 60);
     await limit(ctx, 'qq.proactive.daily', groupId, 1000, 86400);
     status = 'unknown';
-    delivery = await sendQqProactiveGroup(target.appId, secret, target.openId, {
-      ...payload,
-      botClientId: target.clientId,
-    });
+    delivery = await sendQqProactiveGroup(
+      target.appId,
+      secret,
+      target.openId,
+      {
+        ...payload,
+        botClientId: target.clientId,
+      },
+      canSend,
+    );
     status = delivery.code === 0 ? 'sent' : 'failed';
-  } catch {
+  } catch (error) {
+    if (error instanceof QqDeliveryExpired) status = 'skipped';
     // Never log an openid, credential or provider response. Keep processing other groups.
   }
   await ctx.db.tx(async (tx) => {
@@ -89,7 +103,7 @@ async function deliverOne(ctx: Context, key: string, groupId: string, payload: Q
         );
     }
   });
-  return status === 'sent' ? 'sent' : 'failed';
+  return status === 'unknown' ? 'failed' : status;
 }
 
 export async function deliverBroadcast(
@@ -97,10 +111,12 @@ export async function deliverBroadcast(
   key: string,
   ids: string[],
   payload: QqSmartPayload,
+  canSend?: () => boolean,
 ) {
   const result = { sent: 0, failed: 0, skipped: 0 };
   for (const id of ids) {
-    const outcome = await deliverOne(ctx, key, id, payload);
+    if (canSend && !canSend()) break;
+    const outcome = await deliverOne(ctx, key, id, payload, canSend);
     result[outcome]++;
   }
   return result;

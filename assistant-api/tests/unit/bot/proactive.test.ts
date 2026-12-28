@@ -101,6 +101,14 @@ describe('proactive QQ delivery', () => {
     expect('keyboard' in last).toBe(tier.endsWith('_kb'));
   });
 
+  it('checks the deadline again between blocked links and a fallback POST', async () => {
+    const bodies = responses([304003, 0]);
+    await expect(
+      sendQqProactiveGroup(randomUUID(), 'secret', 'group/test', preset, () => bodies.length === 0),
+    ).rejects.toThrow();
+    expect(bodies).toHaveLength(1);
+  });
+
   it('ignores a stray REFIDX, and never retries ambiguous or global failures', async () => {
     const bodies = responses([40034105]);
     const appId = randomUUID();
