@@ -6,6 +6,7 @@
 
 - `docs/`：VitePress 站点内容。
 - `docs/.vitepress/`：站点配置、导航、侧边栏和主题扩展。
+- `docs/.vitepress/mobile-bundle.ts`：移动端离线数据包（`/mobile-bundle/v1/`）构建生成与开发预览中间件，不写入 `docs/public/`。
 - `docs/.vitepress/theme/components/`：Vue 组件。
 - `docs/public/`：静态资源。
 - `assistant-api/`：智能助手与投稿后端。
