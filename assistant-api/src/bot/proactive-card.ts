@@ -1,4 +1,5 @@
 import { assertQqSafe, toQqSafeText, type BotBroadcastInput } from '@scswiki/shared';
+import type { DigestDocs } from '../db/schema/broadcasts';
 import { buildKeyboardPair, mdLink } from './qq-markdown';
 import { cleanQqPlainText } from './sanitize';
 
@@ -63,8 +64,19 @@ export type DigestEntry = {
   author: string | null;
 };
 
-export function digestCard(entries: DigestEntry[], docs: { count: number; titles: string[] }) {
+export function digestCard(entries: DigestEntry[], docs: DigestDocs) {
   const lines: string[] = [];
+  if (docs.appRelease) {
+    const { version, notes } = docs.appRelease;
+    const summary = notes
+      .slice(0, 2)
+      .map((note) => cardText(note, 30))
+      .filter(Boolean);
+    summary.push('打开 App 自动检测升级');
+    // Punctuation can complete a URL scheme at the boundary of a note.
+    const detail = `SCSWiki 手机版 v${cardText(version, 24)}（${summary.join('，')}）`;
+    lines.push('**📱 客户端更新**：' + toQqSafeText(detail));
+  }
   for (const category of ['新增资料', '新增赛事', '指南更新'] as const) {
     const items = entries.filter((entry) => entry.category === category);
     const titles = items.slice(0, 2).map((item) => {

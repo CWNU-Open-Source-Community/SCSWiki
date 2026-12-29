@@ -21,13 +21,21 @@ export const botDigestState = pgTable('bot_digest_state', {
   lastCheckedDate: date('last_checked_date'),
 });
 
+export type DigestAppRelease = { version: string; buildNumber: number; notes: string[] };
+export type DigestDocs = {
+  // count and titles refer only to direct wiki changes, even on release days.
+  count: number;
+  titles: string[];
+  appRelease?: DigestAppRelease;
+};
+
 export const botBroadcasts = pgTable(
   'bot_broadcasts',
   {
     key: text('key').primaryKey(), // manual:<key> or digest:<Shanghai date>
     contentHash: text('content_hash'),
     // Only non-submission changes. Resolve public submission metadata at delivery time.
-    docs: jsonb('docs').$type<{ count: number; titles: string[] }>(),
+    docs: jsonb('docs').$type<DigestDocs>(),
     status: text('status').notNull().default('pending'),
     sent: integer('sent').notNull().default(0),
     failed: integer('failed').notNull().default(0),

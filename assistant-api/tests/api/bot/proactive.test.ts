@@ -2,7 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { ROUTES, botPushGroupsResponseSchema, botPushGroupResponseSchema } from '@scswiki/shared';
+import {
+  ROUTES,
+  assertQqSafe,
+  botPushGroupsResponseSchema,
+  botPushGroupResponseSchema,
+} from '@scswiki/shared';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../../../src/app';
 import { git } from '../../../src/content/page-source';
@@ -10,7 +15,7 @@ import { closeContext, type Context } from '../../../src/context';
 import { TOKEN_ROUTES } from '../../../src/http/token';
 import { seal } from '../../../src/lib/crypto-box';
 import { runDailyDigest } from '../../../src/worker/digest';
-import { docHistory } from '../../../src/worker/digest-git';
+import { digestHistory } from '../../../src/worker/digest-git';
 import { testContext, testEnv, testUser } from '../../fixtures/app';
 
 let ctx: Context;
@@ -234,11 +239,108 @@ async function approved(
   return id;
 }
 const tick = (utc: string) => runDailyDigest(ctx, () => new Date(utc));
+const releaseFile = 'docs/.vitepress/mobile-app-release.ts';
+const original = `export const MOBILE_APP_RELEASE_MANIFEST: MobileAppReleaseManifest = {
+  version: '1.0.1', buildNumber: 2, releaseNotes: ['新增版本检测'],
+};`;
+const release = {
+  version: '1.1.0',
+  buildNumber: 3,
+  notes: ['新增收藏', '优化 PDF 预览', '改进下载'],
+};
+const upgraded = `export const MOBILE_APP_RELEASE_MANIFEST: MobileAppReleaseManifest = {
+  version: '1.1.0', buildNumber: 3, releaseNotes: ${JSON.stringify(release.notes)},
+};`;
 
 describe('durable Shanghai daily knowledge digest', () => {
   beforeEach(async () => {
     await ctx.db.query('DELETE FROM bot_digest_state');
     await ctx.db.query('UPDATE bot_groups SET proactive_enabled=true');
+  });
+
+  it('sends an app-only bump once per group from committed snapshots, without a guide entry', async () => {
+    await stage(releaseFile, original);
+    await commit('docs/app-baseline.md', 'before release');
+    await tick('2027-04-01T00:59:59Z');
+    await stage(releaseFile, upgraded);
+    const head = await commit(null, 'release');
+    await writeFile(join(root, releaseFile), original);
+    await Promise.all([tick('2027-04-01T01:00:00Z'), tick('2027-04-01T01:00:01Z')]);
+    await tick('2027-04-02T01:00:00Z');
+    expect(sent).toHaveLength(2);
+    for (const { body } of sent) {
+      const text = JSON.parse(body).markdown.content;
+      expect(text).toContain(
+        '• **📱 客户端更新**：SCSWiki 手机版 v1.1.0（新增收藏，优化 PDF 预览，打开 App 自动检测升级）',
+      );
+      expect(text).not.toMatch(/指南更新|新增资料|改进下载/);
+    }
+    expect(
+      await ctx.db.query(
+        "SELECT status,sent,docs FROM bot_broadcasts WHERE key LIKE 'digest:2027-04-%' ORDER BY key",
+      ),
+    ).toEqual([
+      { status: 'sent', sent: 2, docs: { count: 0, titles: [], appRelease: release } },
+      { status: 'skipped_no_updates', sent: 0, docs: { count: 0, titles: [] } },
+    ]);
+    expect(await ctx.db.query('SELECT last_git_commit FROM bot_digest_state')).toEqual([
+      { last_git_commit: head },
+    ]);
+  });
+
+  it('skips comment and formatting edits at the same version and build', async () => {
+    await stage(releaseFile, original);
+    await commit('docs/format-baseline.md', 'baseline');
+    await tick('2027-05-01T00:59:59Z');
+    await stage(
+      releaseFile,
+      `// version: '2.0.0', buildNumber: 20
+      export const MOBILE_APP_RELEASE_MANIFEST = {
+        version: "1.0.1",
+        buildNumber: 2,
+        releaseNotes: ["新增版本检测"],
+      };`,
+    );
+    await commit(null, 'format and comment only');
+    await tick('2027-05-01T01:00:00Z');
+    expect(sent).toHaveLength(0);
+    expect(
+      await ctx.db.query("SELECT status,docs FROM bot_broadcasts WHERE key='digest:2027-05-01'"),
+    ).toEqual([{ status: 'skipped_no_updates', docs: { count: 0, titles: [] } }]);
+  });
+
+  it('combines a course PDF submission with a direct wiki edit and release in the same commit', async () => {
+    await stage(releaseFile, original);
+    await stage('docs/study/digest.md', '---\ntitle: 选课指南\n---\n初稿');
+    await commit(null, 'baseline');
+    await tick('2027-06-01T00:59:59Z');
+    await approved('操作系统期末试卷 PDF', 'course_material');
+    await stage(releaseFile, upgraded);
+    await stage('docs/study/digest.md', '---\ntitle: 选课指南\n---\n修订');
+    await commit(null, 'guide and release');
+    await tick('2027-06-01T01:00:00Z');
+    expect(sent).toHaveLength(2);
+    const text = JSON.parse(sent[0].body).markdown.content;
+    expect(text).toContain('📱 客户端更新**：SCSWiki 手机版 v1.1.0');
+    expect(text).toContain('  \n• **新增资料**：计算机操作系统 · 期末试卷（测试同学）');
+    expect(text).toContain('  \n• **指南更新**：选课指南');
+    expect(text.length).toBeLessThan(500);
+    assertQqSafe(text.split('\n\n> ')[0]);
+    expect(
+      await ctx.db.query("SELECT status,docs FROM bot_broadcasts WHERE key='digest:2027-06-01'"),
+    ).toEqual([{ status: 'sent', docs: { count: 1, titles: ['选课指南'], appRelease: release } }]);
+  });
+
+  it('reports a newly added release file and ignores a file removed before the next check', async () => {
+    await git(root, ['rm', '--ignore-unmatch', releaseFile]);
+    const base = await commit('docs/before-release.md', 'before first release');
+    await stage(releaseFile, upgraded);
+    const added = await commit(null, 'first release');
+    await git(root, ['rm', releaseFile]);
+    const removed = await commit(null, 'withdraw');
+    expect(await digestHistory(root, base, added)).toEqual({ commits: [], appRelease: release });
+    expect(await digestHistory(root, added, removed)).toEqual({ commits: [] });
+    expect(await digestHistory(root, base, removed)).toEqual({ commits: [] });
   });
 
   it('baselines silently after 09:05, skips empty windows and deduplicates synced contributions and git', async () => {
@@ -361,11 +463,11 @@ describe('durable Shanghai daily knowledge digest', () => {
     await commit('docs/removed.md', 'temporary');
     await git(root, ['rm', 'docs/removed.md']);
     const removed = await commit(null, 'taken down');
-    expect(await docHistory(root, base, removed)).toEqual([]);
+    expect((await digestHistory(root, base, removed)).commits).toEqual([]);
     await stage('docs/account/device.md');
     await stage('docs/study/guide.md', '---\ntitle: 新生学习指南\nstatus: active\n---\n指南正文');
     const head = await commit(null, 'mixed');
-    expect(await docHistory(root, base, head)).toEqual([
+    expect((await digestHistory(root, base, head)).commits).toEqual([
       { sha: head, pr: null, title: '新生学习指南' },
     ]);
   });
@@ -383,7 +485,7 @@ describe('durable Shanghai daily knowledge digest', () => {
       '---\ntitle: 国际大学生程序设计竞赛（ICPC）\nstatus: needs-review\n---\n赛事更新',
     );
     const head = await commit(null, 'event');
-    expect(await docHistory(root, base, head)).toEqual([
+    expect((await digestHistory(root, base, head)).commits).toEqual([
       { sha: head, pr: null, title: '国际大学生程序设计竞赛（ICPC）（待核验）' },
     ]);
   });
