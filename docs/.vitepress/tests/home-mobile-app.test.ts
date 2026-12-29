@@ -181,22 +181,29 @@ function decodeByteModeVersion5M(qr: QrMatrix): string {
 
 describe('v02 homepage mobile app config, cloud direct URLs & pure-SVG QR encoder', () => {
   it('uses exact files.scswiki.com cloud direct-download APK URLs synced 1:1 with MOBILE_APP_RELEASE_MANIFEST and zero GitHub links', () => {
-    expect(MOBILE_APP_VERSION).toBe('Android v1.0.1');
+    expect(MOBILE_APP_VERSION).toBe('Android v1.0.2');
+    expect(MOBILE_APP_RELEASE_MANIFEST.buildNumber).toBe(3);
     expect(MOBILE_APP_ARM64_APK_URL).toBe(
-      'https://files.scswiki.com/public/app/scswiki-v1.0.1-arm64-v8a.apk',
+      'https://files.scswiki.com/public/app/scswiki-v1.0.2-arm64-v8a.apk',
     );
     expect(MOBILE_APP_ARM64_APK_URL).toBe(MOBILE_APP_RELEASE_MANIFEST.android.arm64.url);
-    expect(MOBILE_APP_ARM64_APK_BYTES).toBe(28292258);
-    expect(MOBILE_APP_ARM64_FILENAME).toBe('scswiki-v1.0.1-arm64-v8a.apk');
+    expect(MOBILE_APP_ARM64_APK_BYTES).toBe(28354899);
+    expect(MOBILE_APP_ARM64_FILENAME).toBe('scswiki-v1.0.2-arm64-v8a.apk');
     expect(MOBILE_APP_ARM64_SIZE_LABEL).toBe('27 MB');
+    expect(MOBILE_APP_RELEASE_MANIFEST.android.arm64.sha256).toBe(
+      '8ba9a3dfe71fc4e6c21e9eb8698795487eaaf695b77bce97a21b34c5c4ab9285',
+    );
 
     expect(MOBILE_APP_UNIVERSAL_APK_URL).toBe(
-      'https://files.scswiki.com/public/app/scswiki-v1.0.1.apk',
+      'https://files.scswiki.com/public/app/scswiki-v1.0.2.apk',
     );
     expect(MOBILE_APP_UNIVERSAL_APK_URL).toBe(MOBILE_APP_RELEASE_MANIFEST.android.universal.url);
-    expect(MOBILE_APP_UNIVERSAL_APK_BYTES).toBe(80033328);
-    expect(MOBILE_APP_UNIVERSAL_FILENAME).toBe('scswiki-v1.0.1.apk');
+    expect(MOBILE_APP_UNIVERSAL_APK_BYTES).toBe(80161505);
+    expect(MOBILE_APP_UNIVERSAL_FILENAME).toBe('scswiki-v1.0.2.apk');
     expect(MOBILE_APP_UNIVERSAL_SIZE_LABEL).toBe('76 MB');
+    expect(MOBILE_APP_RELEASE_MANIFEST.android.universal.sha256).toBe(
+      '02f60e2e69c8e5fb03792402294e1f5104398765dbbf65e1f07671fcd82e9968',
+    );
 
     expect(MOBILE_APP_ARM64_APK_URL.toLowerCase()).not.toContain('github.com');
     expect(MOBILE_APP_UNIVERSAL_APK_URL.toLowerCase()).not.toContain('github.com');
