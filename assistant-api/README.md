@@ -176,7 +176,9 @@ bash deploy/update-assistant.sh --skip-migrate
 - 新群默认关闭。审核员与管理员可通过 `GET /api/v1/admin/bot/groups` 分页查看群组，使用 `PATCH /api/v1/admin/bot/groups/:id` 修改 `displayName` 和 `proactiveEnabled`。该开关也控制已有的审核通过祝贺通知。
 - 仅管理员可以调用 `POST /api/v1/admin/bot/broadcast`。所有写操作需要网页登录会话、受信任的 Origin 和 `X-CSRF-Token`。CLI/MCP 令牌无法访问这些接口。
 - 公告使用 `preset: "mobile_app_v1"` 或自定义 `title`、`items`、可选 `footerNote`。自定义公告必填 `idempotencyKey`，预设默认使用同名键。可传非空 `groupIds` 限定接收群，省略时面向全部已开启的活跃群。同一键只能对应同一内容，按群去重。启动和定时任务都不会发送首发公告。
-- 首次启动只记录基线。此后北京时间每天 09:00 至 09:59 检查一次，无已同步投稿或直接知识更新时静默。通过 `bot_digest_state`、`bot_broadcasts`、`bot_broadcast_deliveries` 和 `audit_logs` 核对运行结果。若出现 `worker.digest_failed`，检查内容仓库、数据库权限及迁移版本。
+- 首次启动只记录基线。此后北京时间每天 09:00 至 09:59 检查一次，已同步投稿、直接知识更新或手机版发布均可触发早报，无更新时静默。
+- 早报对比上次检查与当前提交的 `docs/.vitepress/mobile-app-release.ts`。首次新增清单、`buildNumber` 增加，或构建号相同且 `version` 改变时，推送当前版本和前两条更新摘要。仅修改说明、格式或回退构建号不会触发推送。清单中的版本、构建号和更新说明请保留字面量写法。
+- 通过 `bot_digest_state`、`bot_broadcasts`、`bot_broadcast_deliveries` 和 `audit_logs` 核对运行结果。手机版发布信息保存在 `bot_broadcasts.docs.appRelease`，不计入指南数量。若出现 `worker.digest_failed`，检查内容仓库、数据库权限及迁移版本。
 - QQ 主动推送没有可供重试的回复序号。重启后仅在当天窗口内续发尚未领取的早报。投递中断且结果不明的群不会自动重发，人工核对前不要更换幂等键。
 
 ## 访问令牌与设备授权

@@ -6,6 +6,7 @@ import matter from 'gray-matter';
 import { splitPage } from '../content/front-matter';
 import { git } from '../content/page-source';
 import type { Sql } from '../db/client';
+import type { DigestAppRelease } from '../db/schema/broadcasts';
 import { communityMaterials } from '../git-sync/render';
 
 export async function contentHead(root: string) {
@@ -31,6 +32,8 @@ export async function contentHead(root: string) {
 }
 
 type DocCommit = { sha: string; pr: number | null; title: string };
+type DigestHistory = { commits: DocCommit[]; appRelease?: DigestAppRelease };
+const appReleaseFile = 'docs/.vitepress/mobile-app-release.ts';
 
 async function pageTitle(root: string, head: string, file: string) {
   if (
@@ -59,27 +62,41 @@ async function pageTitle(root: string, head: string, file: string) {
   return meta.status === 'needs-review' ? title + '（待核验）' : title;
 }
 
-export async function docHistory(root: string, from: string, head: string) {
-  if (from === head) return [];
+export async function digestHistory(
+  root: string,
+  from: string,
+  head: string,
+): Promise<DigestHistory> {
+  if (from === head) return { commits: [] };
   commitSchema.parse(from);
   commitSchema.parse(head);
   // Abort on missing history, force-push or a stale clone. Never replay unrelated history.
   await git(root, ['merge-base', '--is-ancestor', from, head]);
   // A file created and taken down inside the same interval must stay silent too.
-  const liveChanges = new Set(
-    (
-      await git(root, [
-        'diff',
-        '--name-only',
-        '--no-renames',
-        '--diff-filter=AM',
-        from,
-        head,
-        '--',
-        'docs/',
-      ])
-    ).split('\n'),
-  );
+  const changes = (
+    await git(root, [
+      'diff',
+      '--name-status',
+      '-z',
+      '--no-renames',
+      '--diff-filter=AM',
+      from,
+      head,
+      '--',
+      'docs/',
+    ])
+  ).split('\0');
+  const liveChanges = new Map<string, string>();
+  for (let i = 1; i < changes.length; i += 2) liveChanges.set(changes[i], changes[i - 1]);
+  const releaseStatus = liveChanges.get(appReleaseFile);
+  let appRelease: DigestAppRelease | undefined;
+  if (releaseStatus) {
+    // Only load the TypeScript parser on days the manifest actually changed.
+    const { appReleaseUpdate } = await import('./digest-app');
+    const previous =
+      releaseStatus === 'A' ? undefined : await git(root, ['show', from + ':' + appReleaseFile]);
+    appRelease = appReleaseUpdate(previous, await git(root, ['show', head + ':' + appReleaseFile]));
+  }
   const titles = new Map<string, string | null>();
   const log = await git(root, [
     'log',
@@ -125,7 +142,7 @@ export async function docHistory(root: string, from: string, head: string) {
       title,
     });
   }
-  return commits;
+  return { commits, appRelease };
 }
 
 export async function directDocs(tx: Sql, commits: DocCommit[]) {

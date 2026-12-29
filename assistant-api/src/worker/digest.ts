@@ -4,7 +4,8 @@ import { digestCard, type DigestEntry } from '../bot/proactive-card';
 import { audit } from '../content/actions';
 import type { Context } from '../context';
 import type { Sql } from '../db/client';
-import { contentHead, directDocs, docHistory } from './digest-git';
+import type { DigestDocs } from '../db/schema/broadcasts';
+import { contentHead, digestHistory, directDocs } from './digest-git';
 
 const shanghai = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Asia/Shanghai',
@@ -22,7 +23,6 @@ export function digestWindow(now: Date) {
 }
 
 type State = { last_git_commit: string; last_checked_date: string | null };
-type Docs = { count: number; titles: string[] };
 
 // IDs are a durable extension of watermark_at. A timestamp-only cursor misses
 // transactions committed late and repeats rows when unrelated fields change.
@@ -84,9 +84,9 @@ async function completeDigest(tx: Sql, key: string, override?: 'skipped_no_updat
   await audit(tx, null, 'bot_digest.completed', 'bot_broadcast', key, result);
 }
 
-async function sendDigest(ctx: Context, key: string, docs: Docs, canSend: () => boolean) {
+async function sendDigest(ctx: Context, key: string, docs: DigestDocs, canSend: () => boolean) {
   const entries = await digestEntries(ctx, key);
-  if (!entries.length && !docs.count) {
+  if (!entries.length && !docs.count && !docs.appRelease) {
     await ctx.db.tx((tx) => completeDigest(tx, key, 'skipped_no_updates'));
     return;
   }
@@ -139,7 +139,7 @@ export async function runDailyDigest(ctx: Context, clock: () => Date = () => new
     // groups can resume within the same window. Never replay an ambiguous POST.
     const [unfinished] = await ctx.db.query<{
       key: string;
-      docs: Docs;
+      docs: DigestDocs;
     }>(`SELECT key,docs FROM bot_broadcasts
       WHERE key LIKE 'digest:%' AND status='pending' ORDER BY key LIMIT 1`);
     if (unfinished) {
@@ -156,13 +156,13 @@ export async function runDailyDigest(ctx: Context, clock: () => Date = () => new
     }
     if (!inWindow || (state.last_checked_date && state.last_checked_date >= date)) return;
     const head = await contentHead(root);
-    const commits = await docHistory(root, state.last_git_commit, head);
+    const { commits, appRelease } = await digestHistory(root, state.last_git_commit, head);
     // If fetching ran past the window, leave the cursor for tomorrow.
     if (!canSend()) return;
     // Commit the daily claim, both cursors and the outbox together. Git and QQ I/O
     // stay outside transactions. A thrown error before commit leaves the slot open.
     const docs = await ctx.db.tx(async (tx) => {
-      const changes = await directDocs(tx, commits);
+      const changes: DigestDocs = { ...(await directDocs(tx, commits)), appRelease };
       const inserted = await tx.query(
         `INSERT INTO bot_broadcasts(key,docs) VALUES ($1,$2)
         ON CONFLICT DO NOTHING RETURNING key`,
