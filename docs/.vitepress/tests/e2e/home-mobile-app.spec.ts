@@ -3,8 +3,8 @@ import path from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
-const ARM64_APK_URL = 'https://files.scswiki.com/public/app/scswiki-v1.0.1-arm64-v8a.apk';
-const UNIVERSAL_APK_URL = 'https://files.scswiki.com/public/app/scswiki-v1.0.1.apk';
+const ARM64_APK_URL = 'https://files.scswiki.com/public/app/scswiki-v1.0.2-arm64-v8a.apk';
+const UNIVERSAL_APK_URL = 'https://files.scswiki.com/public/app/scswiki-v1.0.2.apk';
 
 test.describe('Homepage v02 Seamless Mobile App Showcase & Cloud Direct-Download Strip', () => {
   test.beforeEach(async ({ page }) => {
@@ -55,7 +55,7 @@ test.describe('Homepage v02 Seamless Mobile App Showcase & Cloud Direct-Download
     const band = page.locator('#mobile-app');
     await expect(band).toBeVisible();
     await expect(band.locator('h2')).toHaveText('SCSWiki 手机版');
-    await expect(band).toContainText('Android v1.0.1 · 云服务器高速直连，免开浏览器随身秒查');
+    await expect(band).toContainText('Android v1.0.2 · 云服务器高速直连，免开浏览器随身秒查');
     await expect(band).toContainText('年级×专业定制');
     await expect(band).toContainText('匹配培养方案与核心课');
     await expect(band).toContainText('试卷在线直开');
@@ -123,7 +123,7 @@ test.describe('Homepage v02 Seamless Mobile App Showcase & Cloud Direct-Download
     await heroQrTrigger.click();
     await expect(qrDialog).toBeVisible();
     await expect(qrDialog).toContainText('手机浏览器或相机扫码直连下载');
-    await expect(qrDialog).toContainText('Android v1.0.1 · 推荐安装包 27 MB · 云服务器直连');
+    await expect(qrDialog).toContainText('Android v1.0.2 · 推荐安装包 27 MB · 云服务器直连');
     await expect(qrDialog.locator('.scs-app-qr-dialog__primary')).toHaveAttribute(
       'href',
       ARM64_APK_URL,
@@ -136,14 +136,23 @@ test.describe('Homepage v02 Seamless Mobile App Showcase & Cloud Direct-Download
     const releaseJson = (await releaseResp.json()) as {
       version: string;
       buildNumber: number;
-      android: { arm64: { url: string; bytes: number }; universal: { url: string; bytes: number } };
+      android: {
+        arm64: { url: string; bytes: number; sha256: string };
+        universal: { url: string; bytes: number; sha256: string };
+      };
     };
-    expect(releaseJson.version).toBe('1.0.1');
-    expect(releaseJson.buildNumber).toBe(2);
+    expect(releaseJson.version).toBe('1.0.2');
+    expect(releaseJson.buildNumber).toBe(3);
     expect(releaseJson.android.arm64.url).toBe(ARM64_APK_URL);
-    expect(releaseJson.android.arm64.bytes).toBe(28292258);
+    expect(releaseJson.android.arm64.bytes).toBe(28354899);
+    expect(releaseJson.android.arm64.sha256).toBe(
+      '8ba9a3dfe71fc4e6c21e9eb8698795487eaaf695b77bce97a21b34c5c4ab9285',
+    );
     expect(releaseJson.android.universal.url).toBe(UNIVERSAL_APK_URL);
-    expect(releaseJson.android.universal.bytes).toBe(80033328);
+    expect(releaseJson.android.universal.bytes).toBe(80161505);
+    expect(releaseJson.android.universal.sha256).toBe(
+      '02f60e2e69c8e5fb03792402294e1f5104398765dbbf65e1f07671fcd82e9968',
+    );
     await page.keyboard.press('Escape');
     await expect(qrDialog).toBeHidden();
     await expect(heroQrTrigger).toBeFocused();

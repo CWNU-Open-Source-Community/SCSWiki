@@ -21,25 +21,25 @@ export const MOBILE_APP_RELEASE_FILE = 'app-release.json';
 
 export const MOBILE_APP_RELEASE_MANIFEST: MobileAppReleaseManifest = {
   schemaVersion: 1,
-  version: '1.0.1',
-  buildNumber: 2,
+  version: '1.0.2',
+  buildNumber: 3,
   minSupportedBuildNumber: 1,
-  publishedAt: '2026-12-28T17:55:00Z',
+  publishedAt: '2026-12-29T03:50:00Z',
   releaseNotes: [
-    '新增客户端版本自动检测、应用内云服务器高速下载与一键覆盖升级',
-    '优化课程试卷 PDF 在线流式预览与按需离线下载体验',
-    '完善全面屏底部弹出面板安全区间距与官网莫比乌斯品牌视觉',
+    '移动端桌面图标同步官网 ∞ 标识，全站字号收紧一档更清爽耐读',
+    '「知识库智能助手」升级大圆角提问栏，新增画像与上下文动态推荐及一键换一批',
+    '底部悬浮导航升级纯图标与按住横向滑动膨胀的水滴扩散滑块',
   ],
   android: {
     arm64: {
-      url: 'https://files.scswiki.com/public/app/scswiki-v1.0.1-arm64-v8a.apk',
-      bytes: 28292258,
-      sha256: '134fd9ebdca0c7a056967c95c690a0b5b1f9b65a863cda8cb78740f2011c9d44',
+      url: 'https://files.scswiki.com/public/app/scswiki-v1.0.2-arm64-v8a.apk',
+      bytes: 28354899,
+      sha256: '8ba9a3dfe71fc4e6c21e9eb8698795487eaaf695b77bce97a21b34c5c4ab9285',
     },
     universal: {
-      url: 'https://files.scswiki.com/public/app/scswiki-v1.0.1.apk',
-      bytes: 80033328,
-      sha256: '91cd0d6c8acfda0ec4f985257ec2b0e8d7d041dc0736bfae76031befce8388cf',
+      url: 'https://files.scswiki.com/public/app/scswiki-v1.0.2.apk',
+      bytes: 80161505,
+      sha256: '02f60e2e69c8e5fb03792402294e1f5104398765dbbf65e1f07671fcd82e9968',
     },
   },
 };
