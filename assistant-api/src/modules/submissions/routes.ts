@@ -88,7 +88,7 @@ export function registerRoutes(app: FastifyInstance, ctx: Context) {
     const who = await contributionAccess(ctx, req);
     const { userId } = who;
     const { lockVersion } = submitSubmissionSchema.parse(req.body);
-    return prepared(ctx, req, userId, 200, async () => {
+    const result = await prepared(ctx, req, userId, 200, async () => {
       const write = await prepareSubmit(
         ctx,
         paramId(req),
@@ -100,6 +100,10 @@ export function registerRoutes(app: FastifyInstance, ctx: Context) {
       await limit(ctx, 'submission.submit', userId, 10, 3600);
       return write;
     });
+    if (ctx.env.aiPrereviewEnabled) {
+      void ctx.redis.publish('scs:worker', '{"type":"wake"}').catch(() => {});
+    }
+    return result;
   });
   app.post(ROUTES.submissionWithdraw(':id'), async (req) => {
     const who = await access(ctx, req);

@@ -2,7 +2,7 @@ import { ROUTES, emptyRequestSchema, queueQuerySchema } from '@scswiki/shared';
 import type { FastifyInstance } from 'fastify';
 import { paramId, prepared } from '../../content/actions';
 import type { Context } from '../../context';
-import { guard } from '../../http/guards';
+import { guard, limit } from '../../http/guards';
 import { idempotent } from '../../http/idempotency';
 import { changed } from '../../knowledge/patch-store';
 import { listQueue } from './repo';
@@ -15,6 +15,7 @@ import {
   prepareTakedown,
   recordRemovalPublished,
   releaseSubmission,
+  triggerAiPrereview,
 } from './service';
 
 export function registerRoutes(app: FastifyInstance, ctx: Context) {
@@ -27,6 +28,14 @@ export function registerRoutes(app: FastifyInstance, ctx: Context) {
   app.get(ROUTES.adminSubmission(':id'), async (req) => {
     const { userId } = await guard(ctx, req, 'reviewer');
     return getAdminSubmission(ctx, paramId(req), userId);
+  });
+
+  app.post(ROUTES.adminSubmissionAiPrereview(':id'), async (req, reply) => {
+    const { userId } = await guard(ctx, req, 'reviewer');
+    await limit(ctx, 'admin.ai_prereview', userId, 10, 60);
+    emptyRequestSchema.parse(req.body);
+    const result = await triggerAiPrereview(ctx, paramId(req), userId, req.id);
+    return reply.code(202).send(result);
   });
 
   app.post(ROUTES.adminSubmissionClaim(':id'), async (req) => {

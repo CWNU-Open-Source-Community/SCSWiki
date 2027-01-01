@@ -2,6 +2,23 @@ import type { ModelMessage } from './rag';
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
+export type ChatContentPart =
+  | { type: 'text'; text: string }
+  | {
+      type: 'image_url';
+      image_url: {
+        url: string;
+        detail?: 'low' | 'high' | 'auto';
+      };
+    };
+
+export type CompletionMessage =
+  | ModelMessage
+  | {
+      role: 'user';
+      content: string | ChatContentPart[];
+    };
+
 export type ChatClientOptions = {
   apiKey: string;
   disableThinking?: boolean;
@@ -11,6 +28,7 @@ export type ChatClientOptions = {
   model: string;
   reasoningEffort?: string;
   requestTimeoutMs?: number;
+  responseFormat?: { type: 'json_object' | 'text' };
   streamIdleTimeoutMs?: number;
   temperature?: number;
 };
@@ -65,40 +83,65 @@ export function createChatCompletionClient(options: ChatClientOptions) {
   const fetchImpl = options.fetchImpl ?? fetch;
   const temperature = options.temperature ?? 0.2;
   const defaultIdleTimeout = options.streamIdleTimeoutMs ?? defaultStreamIdleTimeoutMs;
+  const completeRequestTimeoutMs = options.requestTimeoutMs ?? 60_000;
   const streamRequestTimeoutMs = options.requestTimeoutMs ?? 90_000;
   const reasoningEffort = options.reasoningEffort?.trim() || undefined;
   const disableThinking = !reasoningEffort && options.disableThinking !== false;
 
-  function buildChatRequestBody(messages: ModelMessage[], maxTokens: number, stream = false) {
+  function buildChatRequestBody(messages: CompletionMessage[], maxTokens: number, stream = false) {
     return {
       max_tokens: maxTokens,
       messages,
       model: options.model,
       ...(stream ? { stream: true } : {}),
       temperature,
+      ...(options.responseFormat ? { response_format: options.responseFormat } : {}),
       ...(disableThinking ? { thinking: { type: 'disabled' } } : {}),
       ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
     };
   }
 
-  async function complete(messages: ModelMessage[]) {
-    const response = await requestWithTimeout(
-      fetchImpl,
-      options.endpoint,
-      {
-        body: JSON.stringify(buildChatRequestBody(messages, options.maxTokens)),
-        headers: buildJsonHeaders(options.apiKey, 'SCS_ASSISTANT_CHAT_API_KEY'),
-        method: 'POST',
-      },
-      60_000,
-    );
+  async function complete(messages: CompletionMessage[]) {
+    const controller = new AbortController();
+    let activeResponse: Response | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
-    if (!response.ok) {
-      throw new Error(`Chat request failed with ${response.status}.`);
+    const timeoutGuard = new Promise<never>((_resolve, reject) => {
+      if (completeRequestTimeoutMs > 0 && Number.isFinite(completeRequestTimeoutMs)) {
+        timer = setTimeout(() => {
+          controller.abort();
+          void activeResponse?.body?.cancel().catch(() => {});
+          reject(createAbortError(`Chat request timed out after ${completeRequestTimeoutMs}ms.`));
+        }, completeRequestTimeoutMs);
+      }
+    });
+
+    try {
+      const work = (async () => {
+        const response = await fetchImpl(options.endpoint, {
+          body: JSON.stringify(buildChatRequestBody(messages, options.maxTokens)),
+          headers: buildJsonHeaders(options.apiKey, 'SCS_ASSISTANT_CHAT_API_KEY'),
+          method: 'POST',
+          signal: controller.signal,
+        });
+        activeResponse = response;
+
+        if (!response.ok) {
+          void response.body?.cancel().catch(() => {});
+          throw new Error(`Chat request failed with ${response.status}.`);
+        }
+
+        const data = (await response.json()) as ChatCompletionResponse;
+        return data.choices?.[0]?.message?.content ?? '';
+      })();
+      work.catch(() => {});
+
+      return await Promise.race([work, timeoutGuard]);
+    } finally {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
     }
-
-    const data = (await response.json()) as ChatCompletionResponse;
-    return data.choices?.[0]?.message?.content ?? '';
   }
 
   async function completeStream(

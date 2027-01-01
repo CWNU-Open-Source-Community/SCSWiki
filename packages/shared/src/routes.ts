@@ -56,8 +56,10 @@ export const ROUTES = {
 
   // Admin (B3.4, B3.5)
   adminAttachmentDownload: (id: string) => at(`/admin/attachments/${part(id)}/download`),
+  adminAttachmentRescan: (id: string) => at(`/admin/attachments/${part(id)}/rescan`),
   adminQueue: at('/admin/queue'),
   adminSubmission: (id: string) => at(`/admin/submissions/${part(id)}`),
+  adminSubmissionAiPrereview: (id: string) => at(`/admin/submissions/${part(id)}/ai-prereview`),
   adminSubmissionClaim: (id: string) => at(`/admin/submissions/${part(id)}/claim`),
   adminSubmissionRelease: (id: string) => at(`/admin/submissions/${part(id)}/release`),
   adminSubmissionApprove: (id: string) => at(`/admin/submissions/${part(id)}/approve`),

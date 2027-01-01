@@ -36,6 +36,12 @@ async function handle(ctx: Context, { topic, payload }: Job) {
       return (await import('./git-authors')).refreshAuthors(ctx);
     case 'bot.fanout':
       return (await import('./fanout')).fanout(ctx, payload.notificationId);
+    case 'submission.ai_prereview':
+      return (await import('./ai-prereview')).runAiPrereview(
+        ctx,
+        payload.submissionId,
+        payload.revisionNo ? Number(payload.revisionNo) : undefined,
+      );
   }
 }
 

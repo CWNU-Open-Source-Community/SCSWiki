@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import type { AdminSubmissionDetail } from '@scswiki/shared/contracts/admin';
+import { adminAttachmentRescanResponseSchema } from '@scswiki/shared/contracts/admin';
 import {
   attachmentDownloadResponseSchema,
   type AttachmentRejectCode,
 } from '@scswiki/shared/contracts/attachments';
 import { ROUTES } from '@scswiki/shared/routes';
+import { describeAttachmentAvScan, type AdminAttachmentItem } from '../../api/attachment-scan';
 import { ApiError, useApi } from '../../api/client';
 import { downloadCrossOriginFile } from '../../api/download';
+import { isExternalHttpHref } from '../../api/safe-links';
 import AsyncButton from './AsyncButton.vue';
 import { formatBytes } from './ReviewShell.vue';
-
-export type AdminAttachmentItem = AdminSubmissionDetail['submission']['attachments'][number];
 
 const props = withDefaults(
   defineProps<{
@@ -23,6 +23,10 @@ const props = withDefaults(
   },
 );
 
+const emit = defineEmits<{
+  rescanned: [attachment: AdminAttachmentItem];
+}>();
+
 const REJECT_CODE_LABELS: Record<AttachmentRejectCode, string> = {
   type_mismatch: '文件实际类型与扩展名不符',
   hash_mismatch: 'SHA-256 哈希校验不一致',
@@ -33,17 +37,22 @@ const REJECT_CODE_LABELS: Record<AttachmentRejectCode, string> = {
   archive_path: '压缩包内包含不安全路径',
   archive_forbidden_file: '压缩包内包含禁止的可执行文件',
   archive_nested: '不支持多层嵌套压缩包',
-  malware: '安全扫描拦截可疑文件',
+  malware: '安全扫描拦截高危报毒文件',
   corrupt: '文件损坏无法解析',
 };
 
 const pendingId = ref<string | null>(null);
+const rescanPendingId = ref<string | null>(null);
 const cooldownById = ref<Record<string, number>>({});
+const rescanCooldownById = ref<Record<string, number>>({});
 const errorMessage = ref('');
 const statusMessage = ref('');
 const detailsExpanded = ref(false);
 
 const firstAttachment = computed(() => props.attachments[0] ?? null);
+const firstPresentation = computed(() =>
+  firstAttachment.value ? describeAttachmentAvScan(firstAttachment.value) : null,
+);
 
 function isPreviewableInline(att: AdminAttachmentItem): boolean {
   const mime = att.scan?.detectedMime?.toLowerCase() ?? '';
@@ -51,6 +60,10 @@ function isPreviewableInline(att: AdminAttachmentItem): boolean {
     return true;
   }
   return /\.(?:pdf|png|jpe?g|webp|svg)$/i.test(att.fileName);
+}
+
+function safeReportUrl(url?: string): string | null {
+  return url && isExternalHttpHref(url) ? url : null;
 }
 
 async function handleOpenAttachment(att: AdminAttachmentItem): Promise<void> {
@@ -92,12 +105,46 @@ async function handleOpenAttachment(att: AdminAttachmentItem): Promise<void> {
     pendingId.value = null;
   }
 }
+
+async function handleRescanAttachment(att: AdminAttachmentItem): Promise<void> {
+  if (rescanPendingId.value) return;
+  rescanPendingId.value = att.id;
+  errorMessage.value = '';
+  statusMessage.value = '';
+
+  try {
+    const res = await useApi().request(ROUTES.adminAttachmentRescan(att.id), {
+      method: 'POST',
+      body: {},
+      schema: adminAttachmentRescanResponseSchema,
+    });
+    statusMessage.value = `已提交重新扫描任务（${att.fileName}）。`;
+    emit('rescanned', res.attachment);
+  } catch (err) {
+    if (err instanceof ApiError) {
+      if (err.retryAfterSeconds) {
+        rescanCooldownById.value = {
+          ...rescanCooldownById.value,
+          [att.id]: err.retryAfterSeconds,
+        };
+      }
+      errorMessage.value = err.message;
+    } else {
+      errorMessage.value = '重新触发病毒扫描失败，请稍后重试。';
+    }
+  } finally {
+    rescanPendingId.value = null;
+  }
+}
 </script>
 
 <template>
   <div v-if="attachments.length > 0" class="scs-admin-attachments">
-    <!-- Compact single/multi-attachment header entry matching review-console-desktop-v01.jpg -->
-    <div v-if="compact && firstAttachment" class="scs-admin-attachments__compact-wrap">
+    <!-- Compact single/multi-attachment header entry -->
+    <div
+      v-if="compact && firstAttachment && firstPresentation"
+      class="scs-admin-attachments__compact-wrap"
+    >
       <div class="scs-admin-attachments__compact-row">
         <AsyncButton
           type="button"
@@ -105,6 +152,7 @@ async function handleOpenAttachment(att: AdminAttachmentItem): Promise<void> {
           class="scs-admin-attachments__quick-btn"
           :pending="pendingId === firstAttachment.id"
           :cooldown="cooldownById[firstAttachment.id] ?? 0"
+          :disabled="firstAttachment.status === 'uploaded' || firstAttachment.status === 'scanning'"
           @click="handleOpenAttachment(firstAttachment)"
         >
           <svg
@@ -123,19 +171,9 @@ async function handleOpenAttachment(att: AdminAttachmentItem): Promise<void> {
             安全预览附件：{{ firstAttachment.fileName }}
             <span class="scs-tabular">({{ formatBytes(firstAttachment.sizeBytes) }})</span>
           </span>
-          <span
-            v-if="firstAttachment.scan?.av === 'clean'"
-            class="scs-tag scs-tag--success scs-admin-attachments__av"
-          >
-            安全扫描通过
+          <span class="scs-tag scs-admin-attachments__av" :class="firstPresentation.tagClass">
+            {{ firstPresentation.compactLabel }}
           </span>
-          <span
-            v-else-if="firstAttachment.scan?.av === 'not_configured'"
-            class="scs-tag scs-tag--warning scs-admin-attachments__av"
-          >
-            未进行病毒扫描
-          </span>
-          <span v-else class="scs-tag scs-admin-attachments__av">扫描核验中</span>
         </AsyncButton>
 
         <button
@@ -167,20 +205,18 @@ async function handleOpenAttachment(att: AdminAttachmentItem): Promise<void> {
               <span class="scs-mono scs-admin-attachments__size">{{
                 formatBytes(att.sizeBytes)
               }}</span>
-              <span v-if="att.scan?.av === 'clean'" class="scs-tag scs-tag--success">
-                安全扫描通过
+              <span class="scs-tag" :class="describeAttachmentAvScan(att).tagClass">
+                {{ describeAttachmentAvScan(att).fullLabel }}
               </span>
-              <span v-else-if="att.scan?.av === 'not_configured'" class="scs-tag scs-tag--warning">
-                未进行病毒扫描
-              </span>
-              <span v-else class="scs-tag">正在安全扫描…</span>
               <span v-if="att.rejectCode" class="scs-tag scs-tag--danger">
                 {{ REJECT_CODE_LABELS[att.rejectCode] }}
               </span>
             </div>
 
             <div class="scs-admin-attachments__scan-meta">
-              <template v-if="att.scan">
+              <template v-if="att.scan && att.status !== 'uploaded' && att.status !== 'scanning'">
+                <span>引擎: {{ describeAttachmentAvScan(att).engineLabel }}</span>
+                <span>·</span>
                 <span class="scs-mono">MIME: {{ att.scan.detectedMime ?? '未识别' }}</span>
                 <span>·</span>
                 <span
@@ -202,20 +238,49 @@ async function handleOpenAttachment(att: AdminAttachmentItem): Promise<void> {
                     >解压体积 {{ formatBytes(att.scan.inflatedBytes) }}</span
                   >
                 </template>
+                <template v-if="safeReportUrl(att.scan.reportUrl)">
+                  <span>·</span>
+                  <a
+                    :href="safeReportUrl(att.scan.reportUrl)!"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="scs-admin-attachments__report-link scs-mono"
+                  >
+                    VirusTotal 报告 ↗
+                  </a>
+                </template>
               </template>
-              <span v-else>安全扫描尚未完成，请待扫描完成后再通过审核。</span>
+              <span v-else>安全扫描正在执行中，请待扫描完成后再通过审核。</span>
             </div>
+
+            <p v-if="att.scan?.error" class="scs-admin-attachments__degraded-note">
+              {{ att.scan.error }}
+            </p>
           </div>
 
-          <AsyncButton
-            type="button"
-            kind="secondary"
-            :pending="pendingId === att.id"
-            :cooldown="cooldownById[att.id] ?? 0"
-            @click="handleOpenAttachment(att)"
-          >
-            安全预览 / 下载附件
-          </AsyncButton>
+          <div class="scs-admin-attachments__actions">
+            <AsyncButton
+              v-if="describeAttachmentAvScan(att).canRescan"
+              type="button"
+              kind="secondary"
+              class="scs-admin-attachments__rescan-btn"
+              :pending="rescanPendingId === att.id"
+              :cooldown="rescanCooldownById[att.id] ?? 0"
+              @click="handleRescanAttachment(att)"
+            >
+              重试扫描
+            </AsyncButton>
+            <AsyncButton
+              type="button"
+              kind="secondary"
+              :pending="pendingId === att.id"
+              :cooldown="cooldownById[att.id] ?? 0"
+              :disabled="att.status === 'uploaded' || att.status === 'scanning'"
+              @click="handleOpenAttachment(att)"
+            >
+              安全预览 / 下载附件
+            </AsyncButton>
+          </div>
         </li>
       </ul>
     </div>
@@ -229,20 +294,18 @@ async function handleOpenAttachment(att: AdminAttachmentItem): Promise<void> {
             <span class="scs-mono scs-admin-attachments__size">{{
               formatBytes(att.sizeBytes)
             }}</span>
-            <span v-if="att.scan?.av === 'clean'" class="scs-tag scs-tag--success">
-              安全扫描通过
+            <span class="scs-tag" :class="describeAttachmentAvScan(att).tagClass">
+              {{ describeAttachmentAvScan(att).fullLabel }}
             </span>
-            <span v-else-if="att.scan?.av === 'not_configured'" class="scs-tag scs-tag--warning">
-              未进行病毒扫描
-            </span>
-            <span v-else class="scs-tag">正在安全扫描…</span>
             <span v-if="att.rejectCode" class="scs-tag scs-tag--danger">
               {{ REJECT_CODE_LABELS[att.rejectCode] }}
             </span>
           </div>
 
           <div class="scs-admin-attachments__scan-meta">
-            <template v-if="att.scan">
+            <template v-if="att.scan && att.status !== 'uploaded' && att.status !== 'scanning'">
+              <span>引擎: {{ describeAttachmentAvScan(att).engineLabel }}</span>
+              <span>·</span>
               <span class="scs-mono">MIME: {{ att.scan.detectedMime ?? '未识别' }}</span>
               <span>·</span>
               <span
@@ -262,20 +325,49 @@ async function handleOpenAttachment(att: AdminAttachmentItem): Promise<void> {
                 <span>·</span>
                 <span class="scs-tabular">解压体积 {{ formatBytes(att.scan.inflatedBytes) }}</span>
               </template>
+              <template v-if="safeReportUrl(att.scan.reportUrl)">
+                <span>·</span>
+                <a
+                  :href="safeReportUrl(att.scan.reportUrl)!"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="scs-admin-attachments__report-link scs-mono"
+                >
+                  VirusTotal 报告 ↗
+                </a>
+              </template>
             </template>
-            <span v-else>安全扫描尚未完成，请待扫描完成后再通过审核。</span>
+            <span v-else>安全扫描正在执行中，请待扫描完成后再通过审核。</span>
           </div>
+
+          <p v-if="att.scan?.error" class="scs-admin-attachments__degraded-note">
+            {{ att.scan.error }}
+          </p>
         </div>
 
-        <AsyncButton
-          type="button"
-          kind="secondary"
-          :pending="pendingId === att.id"
-          :cooldown="cooldownById[att.id] ?? 0"
-          @click="handleOpenAttachment(att)"
-        >
-          安全预览 / 下载附件
-        </AsyncButton>
+        <div class="scs-admin-attachments__actions">
+          <AsyncButton
+            v-if="describeAttachmentAvScan(att).canRescan"
+            type="button"
+            kind="secondary"
+            class="scs-admin-attachments__rescan-btn"
+            :pending="rescanPendingId === att.id"
+            :cooldown="rescanCooldownById[att.id] ?? 0"
+            @click="handleRescanAttachment(att)"
+          >
+            重试扫描
+          </AsyncButton>
+          <AsyncButton
+            type="button"
+            kind="secondary"
+            :pending="pendingId === att.id"
+            :cooldown="cooldownById[att.id] ?? 0"
+            :disabled="att.status === 'uploaded' || att.status === 'scanning'"
+            @click="handleOpenAttachment(att)"
+          >
+            安全预览 / 下载附件
+          </AsyncButton>
+        </div>
       </li>
     </ul>
 
@@ -405,6 +497,26 @@ async function handleOpenAttachment(att: AdminAttachmentItem): Promise<void> {
   gap: 5px;
   font-size: 12px;
   color: var(--scs-text-secondary);
+}
+
+.scs-admin-attachments__report-link {
+  color: var(--scs-brand) !important;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.scs-admin-attachments__degraded-note {
+  margin: 2px 0 0 !important;
+  font-size: 12px !important;
+  line-height: 1.45 !important;
+  color: var(--scs-warning-text) !important;
+}
+
+.scs-admin-attachments__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .scs-admin-attachments__ok {

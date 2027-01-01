@@ -502,6 +502,13 @@ function syncAdminDetailFromSubmission(sub: SubmissionDetail, author: SessionUse
       av: 'clean' as const,
       entries: att.fileName.toLowerCase().endsWith('.zip') ? 8 : null,
       inflatedBytes: att.fileName.toLowerCase().endsWith('.zip') ? att.sizeBytes * 2 : null,
+      engine: 'virustotal' as const,
+      summary: '0/72 报毒',
+      malicious: 0,
+      suspicious: 0,
+      harmless: 66,
+      undetected: 6,
+      totalEngines: 72,
     },
   }));
 
@@ -560,6 +567,22 @@ function syncAdminDetailFromSubmission(sub: SubmissionDetail, author: SessionUse
     points,
     publicNames,
     history: existing?.history ?? [],
+    aiPrereview: existing?.aiPrereview ?? {
+      enabled: true,
+      status: 'completed',
+      revisionNo: Math.max(1, sub.currentRevisionNo || 1),
+      model: 'gemini-3.5-flash-lite',
+      generatedAt: nowIso(),
+      updatedAt: nowIso(),
+      error: null,
+      report: {
+        riskLevel: 'low',
+        summary:
+          '静态预检与语义初筛未见隐私泄露或死链风险，建议维护者结合提交来源与正文细节完成最终人工核对。',
+        findings: [],
+      },
+      staticChecks: null,
+    },
   });
 }
 
@@ -1780,6 +1803,63 @@ async function dispatchMockRequest(
       ...cloneDeep(mockAttachmentDownloadResponse),
       expiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
     };
+  }
+
+  const adminRescanMatch = /^\/api\/v1\/admin\/attachments\/([^/]+)\/rescan$/.exec(path);
+  if (method === 'POST' && adminRescanMatch) {
+    requireReviewerUser();
+    const attId = decodeURIComponent(adminRescanMatch[1]!);
+    for (const detail of store.adminDetails.values()) {
+      const target = detail.submission.attachments.find((a) => a.id === attId);
+      if (target) {
+        target.status = 'quarantined';
+        target.scan = {
+          detectedMime: target.scan?.detectedMime ?? 'application/pdf',
+          sha256Verified: true,
+          av: 'clean',
+          entries: target.scan?.entries ?? null,
+          inflatedBytes: target.scan?.inflatedBytes ?? null,
+          engine: 'virustotal',
+          summary: '0/72 报毒',
+          malicious: 0,
+          suspicious: 0,
+          harmless: 66,
+          undetected: 6,
+          totalEngines: 72,
+          scannedAt: nowIso(),
+        };
+        return { attachment: cloneDeep(target) };
+      }
+    }
+    throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
+  }
+
+  const adminAiPrereviewMatch = /^\/api\/v1\/admin\/submissions\/([^/]+)\/ai-prereview$/.exec(path);
+  if (method === 'POST' && adminAiPrereviewMatch) {
+    requireReviewerUser();
+    const id = decodeURIComponent(adminAiPrereviewMatch[1]!);
+    const detail = store.adminDetails.get(id);
+    if (!detail) {
+      throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
+    }
+    const stamp = nowIso();
+    const nextState = {
+      enabled: true,
+      status: 'completed' as const,
+      revisionNo: Math.max(1, detail.submission.currentRevisionNo || 1),
+      model: 'gemini-3.5-flash-lite',
+      generatedAt: stamp,
+      updatedAt: stamp,
+      error: null,
+      report: detail.aiPrereview?.report ?? {
+        riskLevel: 'low' as const,
+        summary: '已重新执行 AI 辅助预审，未检出高危隐私或合规异常。',
+        findings: [],
+      },
+      staticChecks: detail.aiPrereview?.staticChecks ?? null,
+    };
+    detail.aiPrereview = nextState;
+    return { aiPrereview: cloneDeep(nextState) };
   }
 
   if (method === 'GET' && path === ROUTES.adminGitSync) {

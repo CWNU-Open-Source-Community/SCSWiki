@@ -17,6 +17,39 @@ const list = z.string().transform((v) =>
 );
 const flag = z.enum(['true', 'false']).transform((v) => v === 'true');
 const positive = z.coerce.number().int().positive();
+const avEngineChoice = z.enum(['auto', 'virustotal', 'clamav', 'none']);
+
+export type AvEngineChoice = z.infer<typeof avEngineChoice>;
+export type ResolvedAvEngine = 'virustotal' | 'clamav' | 'none';
+
+export function normalizeChatCompletionsEndpoint(rawUrl: string): string {
+  const trimmed = rawUrl.trim().replace(/\/+$/, '');
+  if (/\/chat\/completions$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return `${trimmed}/chat/completions`;
+}
+
+function supportsLightweightReasoningEffort(model: string): boolean {
+  return /^(?:gemini-|o1|o3|o4|gpt-5)/i.test(model.trim());
+}
+
+export function resolveActiveAvEngine(input: {
+  avEngine: AvEngineChoice;
+  virustotalApiKey?: string;
+  clamavHost?: string;
+}): ResolvedAvEngine {
+  if (input.avEngine === 'none') return 'none';
+  if (input.avEngine === 'virustotal') {
+    return input.virustotalApiKey ? 'virustotal' : 'none';
+  }
+  if (input.avEngine === 'clamav') {
+    return input.clamavHost ? 'clamav' : 'none';
+  }
+  if (input.virustotalApiKey) return 'virustotal';
+  if (input.clamavHost) return 'clamav';
+  return 'none';
+}
 
 // Read only explicitly named configuration. Whitespace in a copied template is unset.
 export function readEnv(input: NodeJS.ProcessEnv = process.env) {
@@ -41,6 +74,55 @@ export function readEnv(input: NodeJS.ProcessEnv = process.env) {
     keys.every((item) => /^[\w-]+:[a-zA-Z0-9+/]{43}=$/.test(item)) &&
     new Set(keys.map((entry) => entry.split(':')[0])).size === keys.length,
   );
+  const virustotalApiKey = scs('VIRUSTOTAL_API_KEY');
+  const virustotalApiBase = (
+    scs('VIRUSTOTAL_API_BASE') ?? 'https://www.virustotal.com/api/v3'
+  ).replace(/\/+$/, '');
+  const clamavHost = scs('CLAMAV_HOST');
+  const avEngine = avEngineChoice.catch('auto').parse(scs('AV_ENGINE')?.toLowerCase());
+  const resolvedAvEngine = resolveActiveAvEngine({ avEngine, virustotalApiKey, clamavHost });
+  const avScanTimeoutMs = positive.catch(60_000).parse(scs('AV_SCAN_TIMEOUT_MS'));
+  const avFailOpen = flag.catch(true).parse(scs('AV_FAIL_OPEN') ?? 'true');
+
+  const aiPrereviewEnabled = flag.catch(false).parse(scs('AI_PREREVIEW_ENABLED'));
+  const rawAiBaseUrl =
+    scs('AI_PREREVIEW_BASE_URL') ??
+    scs('AI_PREREVIEW_URL') ??
+    scs('ASSISTANT_CHAT_URL') ??
+    scs('CHAT_BASE_URL') ??
+    scs('CHAT_URL') ??
+    'https://api.deepseek.com/chat/completions';
+  const aiPrereviewEndpoint = normalizeChatCompletionsEndpoint(rawAiBaseUrl);
+  const aiPrereviewModel =
+    scs('AI_PREREVIEW_MODEL') ??
+    scs('ASSISTANT_CHAT_MODEL') ??
+    scs('CHAT_MODEL') ??
+    'deepseek-v4-flash';
+  const aiPrereviewApiKey =
+    scs('AI_PREREVIEW_API_KEY') ?? scs('ASSISTANT_CHAT_API_KEY') ?? scs('CHAT_API_KEY') ?? '';
+  const aiPrereviewMaxImages = z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(20)
+    .catch(6)
+    .parse(scs('AI_PREREVIEW_MAX_IMAGES') ?? '6');
+  const aiPrereviewTimeoutMs = positive.catch(45_000).parse(scs('AI_PREREVIEW_TIMEOUT_MS'));
+  const rawDisableThinking =
+    scs('AI_PREREVIEW_DISABLE_THINKING') ?? scs('ASSISTANT_CHAT_DISABLE_THINKING');
+  const aiPrereviewDisableThinking =
+    rawDisableThinking !== undefined
+      ? flag.catch(true).parse(rawDisableThinking.toLowerCase())
+      : undefined;
+  const explicitReasoningEffort =
+    scs('AI_PREREVIEW_REASONING_EFFORT') ?? scs('ASSISTANT_CHAT_REASONING_EFFORT');
+  const aiPrereviewReasoningEffort =
+    explicitReasoningEffort ??
+    (aiPrereviewDisableThinking === undefined &&
+    supportsLightweightReasoningEffort(aiPrereviewModel)
+      ? 'minimal'
+      : undefined);
+
   return {
     configured,
     databaseUrl,
@@ -69,7 +151,21 @@ export function readEnv(input: NodeJS.ProcessEnv = process.env) {
     storageQuarantineBucket: scs('STORAGE_QUARANTINE_BUCKET'),
     storagePublicBaseUrl: scs('STORAGE_PUBLIC_BASE_URL'),
     storageForcePathStyle: flag.catch(false).parse(scs('STORAGE_FORCE_PATH_STYLE')),
-    clamavHost: scs('CLAMAV_HOST'),
+    clamavHost,
+    virustotalApiKey,
+    virustotalApiBase,
+    avEngine,
+    resolvedAvEngine,
+    avScanTimeoutMs,
+    avFailOpen,
+    aiPrereviewEnabled,
+    aiPrereviewEndpoint,
+    aiPrereviewModel,
+    aiPrereviewApiKey,
+    aiPrereviewMaxImages,
+    aiPrereviewTimeoutMs,
+    aiPrereviewReasoningEffort,
+    aiPrereviewDisableThinking,
     legacyCutoffAt: scs('LEGACY_CUTOFF_AT'),
     reviewOnlyHandles,
     contentRepoDir: scs('CONTENT_REPO_DIR'),

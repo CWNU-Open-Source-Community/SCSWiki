@@ -9,6 +9,7 @@ import {
   reviewCommentResponseSchema,
   reviewDecisionResponseSchema,
   type AdminSubmissionDetail,
+  type AiPrereviewState,
   type ApproveInput,
   type QueueItem,
   type ReviewNoteInput,
@@ -19,12 +20,14 @@ import { submissionTypes } from '@scswiki/shared/enums';
 import { ROUTES } from '@scswiki/shared/routes';
 import { courseMaterials } from '../../../materials';
 import { listAllAdminGitClaimsByStatus, type AdminGitClaimItem } from '../../api/admin-claims';
+import type { AdminAttachmentItem } from '../../api/attachment-scan';
 import { apiAvailable, withSiteBase } from '../../api/base';
 import { ApiError, useApi } from '../../api/client';
 import { isExternalHttpHref, renderSafeMarkdown } from '../../api/safe-links';
 import { useQueryParams } from '../composables/useQueryParams';
 import { useSession } from '../composables/useSession';
 import AsyncButton from '../ui/AsyncButton.vue';
+import AiPrereviewCard from '../ui/AiPrereviewCard.vue';
 import AttachmentList from '../ui/AttachmentList.vue';
 import ClaimsReviewPanel from '../ui/ClaimsReviewPanel.vue';
 import DecisionForm from '../ui/DecisionForm.vue';
@@ -64,6 +67,8 @@ const WARNING_CODE_LABELS: Record<AdminSubmissionDetail['warnings'][number]['cod
   qq_group: '隐私核对 · 疑似群号/QQ号',
   privacy_boundary: '隐私与合规边界提醒',
   av_not_configured: '扫描提示 · 未配置病毒引擎',
+  av_suspicious: '安全警示 · 病毒引擎发现可疑特征',
+  av_degraded: '扫描降级 · 病毒扫描超时或受限',
 };
 
 const REVIEW_ACTION_LABELS: Record<AdminSubmissionDetail['history'][number]['action'], string> = {
@@ -165,6 +170,8 @@ const actionError = ref('');
 
 const nowTick = ref(Date.now());
 let countdownTimer: ReturnType<typeof setInterval> | null = null;
+let asyncCheckPollTimer: ReturnType<typeof setInterval> | null = null;
+let asyncCheckPollTicks = 0;
 let queueReqSeq = 0;
 let detailReqSeq = 0;
 let claimsCountSeq = 0;
@@ -700,6 +707,91 @@ onMounted(() => {
   }
 });
 
+function stopAsyncCheckPolling(): void {
+  if (asyncCheckPollTimer) {
+    clearInterval(asyncCheckPollTimer);
+    asyncCheckPollTimer = null;
+  }
+  asyncCheckPollTicks = 0;
+}
+
+function needsAsyncCheckPolling(current: AdminSubmissionDetail | null): boolean {
+  if (!current) return false;
+  const aiPending =
+    current.aiPrereview?.status === 'pending' || current.aiPrereview?.status === 'running';
+  const avPending = current.submission.attachments.some(
+    (att) => att.status === 'uploaded' || att.status === 'scanning',
+  );
+  return aiPending || avPending;
+}
+
+async function pollDetailSilently(): Promise<void> {
+  const current = detail.value;
+  if (!current || !isReviewerReady.value) {
+    stopAsyncCheckPolling();
+    return;
+  }
+  asyncCheckPollTicks += 1;
+  if (asyncCheckPollTicks > 24) {
+    stopAsyncCheckPolling();
+    return;
+  }
+  const targetId = current.submission.id;
+  try {
+    const res = await useApi().request(ROUTES.adminSubmission(targetId), {
+      method: 'GET',
+      schema: adminSubmissionResponseSchema,
+    });
+    if (detail.value?.submission.id === targetId) {
+      detail.value = res;
+      if (!needsAsyncCheckPolling(res)) {
+        stopAsyncCheckPolling();
+      }
+    }
+  } catch {
+    // Silent background poll; keep existing view intact on transient network hiccup.
+  }
+}
+
+watch(
+  () => [detail.value?.submission.id ?? '', needsAsyncCheckPolling(detail.value)] as const,
+  ([, shouldPoll]) => {
+    if (!shouldPoll || typeof window === 'undefined') {
+      stopAsyncCheckPolling();
+      return;
+    }
+    if (!asyncCheckPollTimer) {
+      asyncCheckPollTicks = 0;
+      asyncCheckPollTimer = setInterval(() => {
+        void pollDetailSilently();
+      }, 2_500);
+    }
+  },
+);
+
+function handleAiPrereviewUpdated(nextState: AiPrereviewState): void {
+  if (!detail.value) return;
+  detail.value = {
+    ...detail.value,
+    aiPrereview: nextState,
+  };
+  actionNotice.value = '已提交异步 AI 重新预审任务，完成后将自动更新。';
+}
+
+function handleAttachmentRescanned(updatedAtt: AdminAttachmentItem): void {
+  if (!detail.value) return;
+  detail.value = {
+    ...detail.value,
+    submission: {
+      ...detail.value.submission,
+      attachments: detail.value.submission.attachments.map((att) =>
+        att.id === updatedAtt.id ? updatedAtt : att,
+      ),
+    },
+  };
+  actionNotice.value = `已提交附件「${updatedAtt.fileName}」重新安全扫描任务。`;
+}
+
 onBeforeUnmount(() => {
   if (typeof window !== 'undefined') {
     window.removeEventListener('hashchange', handleHashChange);
@@ -708,6 +800,7 @@ onBeforeUnmount(() => {
     clearInterval(countdownTimer);
     countdownTimer = null;
   }
+  stopAsyncCheckPolling();
 });
 
 function handleScopeUpdate(next: QueueScope): void {
@@ -1200,6 +1293,7 @@ function baseStateClass(state: SubmissionDetail['baseState']): string {
               v-if="detail.submission.attachments.length > 0"
               :attachments="detail.submission.attachments"
               compact
+              @rescanned="handleAttachmentRescanned"
             />
           </div>
 
@@ -1291,6 +1385,15 @@ function baseStateClass(state: SubmissionDetail['baseState']): string {
               {{ detail.previousRevision.revisionNo }} 版）审核意见修改后重新提交。
             </span>
           </div>
+
+          <!-- Layer 3: Read-only AI Prereview Checklist Card -->
+          <AiPrereviewCard
+            v-if="detail.aiPrereview"
+            :submission-id="detail.submission.id"
+            :revision-no="detail.submission.currentRevisionNo"
+            :ai-prereview="detail.aiPrereview"
+            @updated="handleAiPrereviewUpdated"
+          />
 
           <!-- ===============================================================
                Case A: diff.kind === 'markdown' (page_revision)
@@ -1738,7 +1841,10 @@ function baseStateClass(state: SubmissionDetail['baseState']): string {
             <h3 class="scs-review-section__title">
               附件清单与云端安全扫描（{{ detail.submission.attachments.length }}）
             </h3>
-            <AttachmentList :attachments="detail.submission.attachments" />
+            <AttachmentList
+              :attachments="detail.submission.attachments"
+              @rescanned="handleAttachmentRescanned"
+            />
           </section>
 
           <!-- 3. Review History & Internal Notes Section -->

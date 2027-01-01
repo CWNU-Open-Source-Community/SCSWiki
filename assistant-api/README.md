@@ -189,3 +189,16 @@ bash deploy/update-assistant.sh --skip-migrate
 - **设备授权流程**：终端匿名调用 `POST /auth/device/start` 获取 10 分钟有效的设备码（存 SHA-256）与 8 位用户码（存 `otpPepper` HMAC），再调用 `POST /auth/device/poll` 轮询（过早轮询返回 `slow_down` 并按 5 秒步进退避至最多 60 秒）。用户在已登录浏览器通过 `POST /auth/device/inspect` 核对客户端自报信息、同网段提示与请求权限；`POST /auth/device/authorize`（仅允许保持或缩减请求权限）与手动创建 `POST /me/tokens` 均强制校验有效会话、Origin、CSRF 及 10 分钟内的 Step-up 二次认证。批准后首次轮询在单事务内加锁核验用户仍为 `active`、将请求置为 `consumed` 并一次性签发 90 天有效期的 `device` 令牌，重复轮询返回 `expired`。
 - **`TOKEN_ROUTES` 默认拒绝与清空 Cookie 不变量**：`registerTokenGate` 在根 Fastify 实例上于 `@fastify/cookie`、`@fastify/cors` 之后、所有业务模块之前注册 `onRequest` 钩子。凡请求携带任何 `Authorization` 头，钩子首先执行 `req.cookies = Object.create(null)` 清空解析后的 Cookie（杜绝 Bearer 与浏览器会话混用，无效令牌也绝不回退至 Cookie），随后按路由器匹配的 `req.method + ' ' + req.routeOptions.url` 精确查表 `TOKEN_ROUTES`。未列入白名单的路由（含全部 `/admin/**`、令牌管理、设备审批、其余认证接口、自动 `HEAD` 路由与未知路径）在进入处理器前一律返回 `403 token_scope_forbidden`；会话守卫 `guard()` 对 `req.bearer` 亦做二次拒绝，且 CORS `allowedHeaders` 不放行跨站 `authorization` 头。
 - **`personal_access_tokens` 列级更新最小权限**：迁移 `0003_cli_tokens.sql` 显式执行 `REVOKE UPDATE ON "personal_access_tokens" FROM scs_app`，仅授予 `GRANT UPDATE ("last_used_at", "revoked_at", "revoked_reason") ON "personal_access_tokens" TO scs_app`。运行期应用角色无法篡改既有令牌的 `user_id`、`scopes`、`token_hash` 或 `expires_at`。生产库执行迁移后可在 `psql` 中运行 `\dp personal_access_tokens` 核验列级权限。
+
+## 附件云查杀（VirusTotal API v3 / ClamAV）与 AI 智能预审清单
+
+运行 `0005_av_and_ai_prereview.sql` 迁移后重启 API 和 `scswiki-worker`，审核台提供三层投稿防线的后两层能力：
+
+- **第 2 层病毒扫描引擎（`SCS_AV_ENGINE=auto|virustotal|clamav|none`）**：
+  - `auto`（默认）：优先使用已配置 `SCS_VIRUSTOTAL_API_KEY` 的 VirusTotal API v3 云查杀（零本机病毒库内存占用）；未配置时回退至已配置的 `SCS_CLAMAV_HOST`；两者均未配置时保持 `not_configured`。
+  - VirusTotal 流程先以附件 SHA-256 秒查 `GET /api/v3/files/{sha256}`，未命中（404）时对 `<= 32 MiB` 文件流式上传至 `POST /api/v3/files`，对 `> 32 MiB` 大文件先调 `GET /api/v3/files/upload_url` 再流式上传，并按指数退避轮询 `GET /api/v3/analyses/{id}`。
+  - `malicious > 0` 直接隔离驳回并删除桶内对象（`reject_code = malware`）；`suspicious > 0` 标记可疑提醒重点复核；遭遇 HTTP 429 限流或超过 `SCS_AV_SCAN_TIMEOUT_MS`（默认 `60000`）时，在 `SCS_AV_FAIL_OPEN=true`（默认）下记录 `rate_limited` / `scan_timeout` / `scan_error` 降级状态进入待审队列，维护者可在审核台点击「重试扫描」（`POST /api/v1/admin/attachments/:id/rescan`）。
+- **第 3 层 AI 智能预审清单（`SCS_AI_PREREVIEW_ENABLED=true|false`，默认 `false`）**：
+  - 默认复用聊天模型配置，也可通过 `SCS_AI_PREREVIEW_BASE_URL`、`SCS_AI_PREREVIEW_MODEL`、`SCS_AI_PREREVIEW_API_KEY`、`SCS_AI_PREREVIEW_MAX_IMAGES`（默认 `6`）、`SCS_AI_PREREVIEW_TIMEOUT_MS`（默认 `45000`）单独指向 Gemini OpenAI 兼容端点（如 `gemini-3.5-flash-lite`，默认自动启用 `reasoning_effort=minimal` 控延迟与成本）。
+  - 先在本地只读收集确定性静态预检线索（ZIP 页面数核对、HTML/Markdown 内部相对死链、外链域名、非 `.example` 邮箱、敏感号码模式、图片 EXIF/GPS 与限量抽检图片），再附带严格反提示词注入边界交由模型输出结构化只读核查清单。
+  - 全程通过 `outbox_jobs`（`submission.ai_prereview`）异步执行，首次提交与退回重提新版本自动入队，绝不阻塞投稿入审；维护者可在审核台通过 `POST /api/v1/admin/submissions/:id/ai-prereview` 手动重新预审（带 15 秒冷却与并发去重）。
