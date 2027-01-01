@@ -134,6 +134,9 @@ export function readEnv(input: NodeJS.ProcessEnv = process.env) {
   const botReviewGroupIds = list.parse(
     scs('BOT_REVIEW_GROUP_ID') ?? scs('BOT_REVIEW_GROUP_IDS') ?? '',
   );
+  const reviewEmailNotifyEnabled = flag
+    .catch(true)
+    .parse((scs('REVIEW_EMAIL_NOTIFY_ENABLED') ?? 'true').toLowerCase());
 
   return {
     configured,
@@ -207,6 +210,7 @@ export function readEnv(input: NodeJS.ProcessEnv = process.env) {
     botSubmissionNotifyEnabled,
     botSubmissionGroupIds,
     botReviewGroupIds,
+    reviewEmailNotifyEnabled,
     workerId: scs('WORKER_ID') ?? hostname() + '-' + process.pid,
     assistantEmbeddingDimensions: positive.catch(1024).parse(scs('ASSISTANT_EMBEDDING_DIMENSIONS')),
     assistantEmbeddingModel: scs('ASSISTANT_EMBEDDING_MODEL') ?? 'text-embedding-v4',

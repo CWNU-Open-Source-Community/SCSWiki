@@ -168,6 +168,13 @@ test.describe('Review queue multi-status recall & QQ group @reminder settings E2
     await expect(
       page.getByRole('heading', { name: '投稿审核状态群内 @提醒与隐私保护' }),
     ).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'QQ 双通道状态与单聊私信开通指引' }),
+    ).toBeVisible();
+    await expect(page.locator('[data-channel="group"]')).toContainText('群聊身份');
+    await expect(page.locator('[data-channel="group"]')).toContainText('已绑定');
+    await expect(page.locator('[data-channel="c2c"]')).toContainText('单聊私信通道');
+    await expect(page.locator('[data-channel="c2c"]')).toContainText('未开通');
 
     const policySection = page.locator('.scs-qq-policy-list');
     await expect(policySection).toContainText('审核通过');
@@ -198,6 +205,13 @@ test.describe('Review queue multi-status recall & QQ group @reminder settings E2
     await expect(
       page.getByRole('heading', { name: '投稿审核状态群内 @提醒与隐私保护' }),
     ).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'QQ 双通道状态与单聊私信开通指引' }),
+    ).toBeVisible();
+    await expect(page.locator('[data-channel="group"]')).toContainText('群聊身份');
+    await expect(page.locator('[data-channel="group"]')).toContainText('已绑定');
+    await expect(page.locator('[data-channel="c2c"]')).toContainText('单聊私信通道');
+    await expect(page.locator('[data-channel="c2c"]')).toContainText('未开通');
     await expect(page.locator('.scs-skeleton-lines')).toHaveCount(0);
     await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
     await assertNoSeriousAxeViolations(page, '/account/qq (dark)');

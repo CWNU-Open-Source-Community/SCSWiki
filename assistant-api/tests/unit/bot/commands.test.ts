@@ -143,20 +143,27 @@ describe('QQ Bot slash command parser, sanitizer, layout, timeouts & assertQqSaf
       ['/我的贡献', { command: 'qq_binding' }],
       ['/我的', { command: 'qq_binding' }],
 
-      // 8. /bind <6位码> & alias (/绑定)
+      // 8. /bind <6位码> & alias (/绑定, plus C2C bare 绑定 <6位码> / bind <6位码>)
       ['/bind 7KX2QM', { command: 'bind', arg: '7KX2QM' }],
       ['/Bind 7kx2qm', { command: 'bind', arg: '7KX2QM' }],
       ['/BIND 7kx2qm', { command: 'bind', arg: '7KX2QM' }],
       ['  ／Ｂｉｎｄ　７ｋｘ２ｑｍ  ', { command: 'bind', arg: '7KX2QM' }],
       ['/绑定 7kx2qm', { command: 'bind', arg: '7KX2QM' }],
+      ['绑定 7kx2qm', { command: 'bind', arg: '7KX2QM' }],
+      ['bind 7kx2qm', { command: 'bind', arg: '7KX2QM' }],
       ['/bind', { command: 'help' }],
       ['/绑定', { command: 'help' }],
+      ['绑定', { command: 'help' }],
+      ['bind', { command: 'help' }],
+      ['绑定 QQ 后有什么用', { command: 'ask', arg: '绑定 QQ 后有什么用' }],
 
-      // 9. /unbind & alias (/解绑)
+      // 9. /unbind & alias (/解绑, plus bare 解绑 / unbind)
       ['/unbind', { command: 'unbind' }],
       ['/UNBIND', { command: 'unbind' }],
       ['／ｕｎｂｉｎｄ', { command: 'unbind' }],
       ['/解绑', { command: 'unbind' }],
+      ['解绑', { command: 'unbind' }],
+      ['unbind', { command: 'unbind' }],
     ];
 
     for (const [input, expected] of cases) {

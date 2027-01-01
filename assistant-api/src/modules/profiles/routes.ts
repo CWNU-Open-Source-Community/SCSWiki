@@ -111,7 +111,8 @@ export function registerRoutes(app: FastifyInstance, ctx: Context) {
     await limit(ctx, 'bindings', userId, 60, 60);
     return recent(
       ctx.db,
-      `SELECT b.id,c.name AS "botName",b.platform,b.external_user_masked AS "externalUserMasked",
+      `SELECT b.id,c.name AS "botName",b.platform,b.external_id_kind AS "externalIdKind",
+        b.external_user_masked AS "externalUserMasked",
         b.bound_at AS "boundAt" FROM qq_bindings b JOIN bot_clients c ON c.id=b.bot_client_id
         WHERE b.user_id=$1 AND b.unbound_at IS NULL`,
       [userId],

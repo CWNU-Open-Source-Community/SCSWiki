@@ -22,6 +22,8 @@ export const notificationKinds = [
   'git_claim.decided',
 ] as const;
 export const botKinds = ['onebot', 'qq_official', 'custom'] as const;
+export const externalIdKinds = ['qq_number', 'user_openid', 'member_openid'] as const;
+export type ExternalIdKind = (typeof externalIdKinds)[number];
 
 /** GET /users/:handle */
 export const publicProfileResponseSchema = z.object({
@@ -150,6 +152,7 @@ export const qqBindingsResponseSchema = listOf(
     id: idSchema,
     botName: z.string(),
     platform: z.enum(botKinds),
+    externalIdKind: z.enum(externalIdKinds).optional(),
     externalUserMasked: z.string(),
     boundAt: timestampSchema,
   }),
