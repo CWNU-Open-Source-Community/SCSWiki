@@ -176,6 +176,8 @@ test.describe('Review queue multi-status recall & QQ group @reminder settings E2
 
     const notifyCheckbox = page.locator('input[name="qqGroupNotifyEnabled"]');
     await expect(notifyCheckbox).toBeChecked();
+    await expect(page.locator('.scs-skeleton-lines')).toHaveCount(0);
+    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
 
     await assertNoSeriousAxeViolations(page, '/account/qq (light)');
 
@@ -196,6 +198,8 @@ test.describe('Review queue multi-status recall & QQ group @reminder settings E2
     await expect(
       page.getByRole('heading', { name: '投稿审核状态群内 @提醒与隐私保护' }),
     ).toBeVisible();
+    await expect(page.locator('.scs-skeleton-lines')).toHaveCount(0);
+    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
     await assertNoSeriousAxeViolations(page, '/account/qq (dark)');
 
     await page.setViewportSize({ width: 320, height: 740 });
