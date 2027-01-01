@@ -8,6 +8,7 @@ import { normalizeChatCompletionsEndpoint, readEnv, resolveActiveAvEngine } from
 import { ScanError } from '../../../src/jobs/archive-check';
 import {
   AvEngineDegradedError,
+  evaluateVtStats,
   runAntivirusScan,
   VT_DIRECT_UPLOAD_MAX_BYTES,
 } from '../../../src/jobs/virustotal';
@@ -500,5 +501,177 @@ describe('Layer 2 VirusTotal API v3 & ClamAV antivirus engine', () => {
       for (const sock of activeSockets) sock.destroy();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+
+  it('keeps the scan deadline active while reading stalled or delayed response bodies', async () => {
+    const encoder = new TextEncoder();
+    let abortedByDeadline = false;
+    let bodyTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const slowBodyFetch: FetchLike = async (_url, init) => {
+      init.signal?.addEventListener(
+        'abort',
+        () => {
+          abortedByDeadline = true;
+        },
+        { once: true },
+      );
+
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode('{"data":{"attributes":'));
+            bodyTimer = setTimeout(() => {
+              try {
+                controller.enqueue(
+                  encoder.encode(
+                    '{"last_analysis_stats":{"malicious":0,"suspicious":0,"harmless":60,"undetected":10}}}}',
+                  ),
+                );
+                controller.close();
+              } catch {
+                // Stream already cancelled on deadline abort
+              }
+            }, 900);
+          },
+          cancel() {
+            if (bodyTimer) clearTimeout(bodyTimer);
+          },
+        }),
+        {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        },
+      );
+    };
+
+    try {
+      const failOpenEnv = testEnv({
+        SCS_VIRUSTOTAL_API_KEY: 'vt-slow-body-key',
+        SCS_AV_SCAN_TIMEOUT_MS: '180',
+        SCS_AV_FAIL_OPEN: 'true',
+      });
+
+      const t0 = performance.now();
+      const outcome = await runAntivirusScan(
+        samplePath,
+        { sha256: sampleSha256, sizeBytes: sampleBytes.length, fileName: 'slow-body.pdf' },
+        failOpenEnv,
+        { fetchImpl: slowBodyFetch },
+      );
+      const elapsedMs = performance.now() - t0;
+
+      expect(elapsedMs).toBeLessThan(650);
+      expect(abortedByDeadline).toBe(true);
+      expect(outcome).toMatchObject({
+        av: 'scan_timeout',
+        engine: 'virustotal',
+        summary: '扫描超时降级',
+      });
+
+      const failClosedEnv = testEnv({
+        SCS_VIRUSTOTAL_API_KEY: 'vt-slow-body-key',
+        SCS_AV_SCAN_TIMEOUT_MS: '150',
+        SCS_AV_FAIL_OPEN: 'false',
+      });
+      await expect(
+        runAntivirusScan(
+          samplePath,
+          { sha256: sampleSha256, sizeBytes: sampleBytes.length, fileName: 'slow-body.pdf' },
+          failClosedEnv,
+          { fetchImpl: slowBodyFetch },
+        ),
+      ).rejects.toMatchObject({
+        name: 'AvEngineDegradedError',
+        status: 'scan_timeout',
+      });
+    } finally {
+      if (bodyTimer) clearTimeout(bodyTimer);
+    }
+  });
+
+  it('rejects completed analyses with missing or zero-verdict statistics instead of marking clean', async () => {
+    expect(() =>
+      evaluateVtStats(
+        {
+          malicious: 0,
+          suspicious: 0,
+          harmless: 0,
+          undetected: 0,
+          totalEngines: 0,
+        },
+        sampleSha256,
+        'vt-empty-stats',
+      ),
+    ).toThrowError(AvEngineDegradedError);
+
+    const unsupportedOnlyFetch: FetchLike = async (url, init) => {
+      const method = init.method ?? 'GET';
+      if (method === 'GET' && url.endsWith(`/files/${sampleSha256}`)) {
+        return jsonResponse({ error: { code: 'NotFoundError' } }, 404);
+      }
+      if (method === 'POST' && url.endsWith('/api/v3/files')) {
+        if (init.body) await new Response(init.body as BodyInit).arrayBuffer();
+        return jsonResponse({ data: { type: 'analysis', id: 'vt-analysis-unsupported-1' } });
+      }
+      if (method === 'GET' && url.endsWith('/analyses/vt-analysis-unsupported-1')) {
+        return jsonResponse({
+          data: {
+            attributes: {
+              status: 'completed',
+              stats: {
+                'type-unsupported': 14,
+                timeout: 3,
+                failure: 2,
+              },
+            },
+          },
+        });
+      }
+      return jsonResponse({}, 500);
+    };
+
+    const failOpenEnv = testEnv({
+      SCS_VIRUSTOTAL_API_KEY: 'vt-unsupported-key',
+      SCS_AV_FAIL_OPEN: 'true',
+    });
+
+    const degraded = await runAntivirusScan(
+      samplePath,
+      { sha256: sampleSha256, sizeBytes: sampleBytes.length, fileName: 'unknown-bundle.zip' },
+      failOpenEnv,
+      {
+        fetchImpl: unsupportedOnlyFetch,
+        sleep: async () => {},
+        pollIntervalsMs: [5],
+      },
+    );
+    expect(degraded).toMatchObject({
+      av: 'scan_error',
+      engine: 'virustotal',
+      summary: '引擎异常降级',
+      analysisId: 'vt-analysis-unsupported-1',
+      reportUrl: `https://www.virustotal.com/gui/file/${sampleSha256}`,
+    });
+
+    const failClosedEnv = testEnv({
+      SCS_VIRUSTOTAL_API_KEY: 'vt-unsupported-key',
+      SCS_AV_FAIL_OPEN: 'false',
+    });
+    await expect(
+      runAntivirusScan(
+        samplePath,
+        { sha256: sampleSha256, sizeBytes: sampleBytes.length, fileName: 'unknown-bundle.zip' },
+        failClosedEnv,
+        {
+          fetchImpl: unsupportedOnlyFetch,
+          sleep: async () => {},
+          pollIntervalsMs: [5],
+        },
+      ),
+    ).rejects.toMatchObject({
+      name: 'AvEngineDegradedError',
+      status: 'scan_error',
+    });
   });
 });

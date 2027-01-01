@@ -104,6 +104,18 @@ export function evaluateVtStats(
   }
 
   const reportUrl = vtGuiReportUrl(sha256);
+  if (stats.totalEngines <= 0) {
+    throw new AvEngineDegradedError(
+      'scan_error',
+      'virustotal',
+      'VirusTotal 未返回有效的引擎查杀统计（0 个有效引擎结果），请人工核验或稍后重试扫描。',
+      {
+        ...(analysisId ? { analysisId } : {}),
+        reportUrl,
+      },
+    );
+  }
+
   if (stats.suspicious > 0) {
     return {
       av: 'suspicious',
@@ -213,15 +225,19 @@ export async function scanWithVirusTotal(
   const maxRetries = Math.max(0, options.maxRetries ?? 2);
   const pollIntervals = options.pollIntervalsMs ?? DEFAULT_POLL_INTERVALS_MS;
   const apiBase = (options.apiBase ?? 'https://www.virustotal.com/api/v3').replace(/\/+$/, '');
-  const deadlineAt = now() + Math.max(500, options.timeoutMs);
+  const deadlineAt = now() + Math.max(50, options.timeoutMs);
   const sha256 = target.sha256.toLowerCase();
   const reportUrl = vtGuiReportUrl(sha256);
 
-  async function vtRequest(
+  async function vtRequestJson<T = unknown>(
     url: string,
     makeInit: () => RequestInit,
     meta?: { analysisId?: string },
-  ): Promise<Response> {
+  ): Promise<{ ok: boolean; status: number; data: T | null }> {
+    type AttemptOutcome =
+      | { kind: 'done'; ok: boolean; status: number; data: T | null }
+      | { kind: 'status'; status: number; retryAfter: string | null };
+
     for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
       const remainingMs = deadlineAt - now();
       if (remainingMs <= 0) {
@@ -234,24 +250,62 @@ export async function scanWithVirusTotal(
       }
 
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), remainingMs);
-      let response: Response;
+      let activeResponse: Response | undefined;
+      let timedOut = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+
+      const timeoutGuard = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+          void activeResponse?.body?.cancel().catch(() => {});
+          const timeoutErr = new Error('VirusTotal request timed out');
+          timeoutErr.name = 'TimeoutError';
+          reject(timeoutErr);
+        }, remainingMs);
+      });
+
+      let outcome: AttemptOutcome;
       try {
-        response = await fetchImpl(url, {
-          ...makeInit(),
-          signal: controller.signal,
-        });
+        const attemptWork = (async (): Promise<AttemptOutcome> => {
+          const response = await fetchImpl(url, {
+            ...makeInit(),
+            signal: controller.signal,
+          });
+          activeResponse = response;
+
+          if (
+            response.status === 429 ||
+            response.status >= 500 ||
+            response.status === 401 ||
+            response.status === 403
+          ) {
+            const retryAfter = response.headers.get('retry-after');
+            void response.body?.cancel().catch(() => {});
+            return { kind: 'status', status: response.status, retryAfter };
+          }
+
+          if (!response.ok) {
+            void response.body?.cancel().catch(() => {});
+            return { kind: 'done', ok: false, status: response.status, data: null };
+          }
+
+          const parsed = (await response.json()) as T;
+          return { kind: 'done', ok: true, status: response.status, data: parsed };
+        })();
+        attemptWork.catch(() => {});
+
+        outcome = await Promise.race([attemptWork, timeoutGuard]);
       } catch (err) {
-        clearTimeout(timer);
-        if (isTimeoutAbortError(err) || now() >= deadlineAt) {
-          if (attempt < maxRetries && deadlineAt - now() > 400) {
+        if (timedOut || isTimeoutAbortError(err) || now() >= deadlineAt) {
+          if (!timedOut && attempt < maxRetries && deadlineAt - now() > 400) {
             await sleep(Math.min(500 * 2 ** attempt, deadlineAt - now() - 100));
             continue;
           }
           throw new AvEngineDegradedError(
             'scan_timeout',
             'virustotal',
-            'VirusTotal 云端连接或传输超时，已降级放行至待审队列，可稍后点击重试扫描。',
+            'VirusTotal 云端连接或响应读取超时，已降级放行至待审队列，可稍后点击重试扫描。',
             { ...meta, reportUrl },
           );
         }
@@ -262,52 +316,55 @@ export async function scanWithVirusTotal(
         throw new AvEngineDegradedError(
           'scan_error',
           'virustotal',
-          'VirusTotal 网络连接异常，已降级放行至待审队列，可稍后点击重试扫描。',
+          'VirusTotal 网络连接或响应解析异常，已降级放行至待审队列，可稍后点击重试扫描。',
           { ...meta, reportUrl },
         );
       } finally {
-        clearTimeout(timer);
+        if (timer !== undefined) clearTimeout(timer);
       }
 
-      if (response.status === 429) {
-        const retryWait =
-          parseRetryAfterMs(response.headers.get('retry-after')) ?? 1_500 * 2 ** attempt;
-        if (attempt < maxRetries && now() + retryWait + 150 < deadlineAt) {
-          await sleep(retryWait);
-          continue;
+      if (outcome.kind === 'status') {
+        if (outcome.status === 429) {
+          const retryWait = parseRetryAfterMs(outcome.retryAfter) ?? 1_500 * 2 ** attempt;
+          if (attempt < maxRetries && now() + retryWait + 150 < deadlineAt) {
+            await sleep(retryWait);
+            continue;
+          }
+          throw new AvEngineDegradedError(
+            'rate_limited',
+            'virustotal',
+            'VirusTotal 免费 API 触发频控限流（HTTP 429），已降级进入待审队列，稍后可点击重试扫描。',
+            { ...meta, reportUrl },
+          );
         }
-        throw new AvEngineDegradedError(
-          'rate_limited',
-          'virustotal',
-          'VirusTotal 免费 API 触发频控限流（HTTP 429），已降级进入待审队列，稍后可点击重试扫描。',
-          { ...meta, reportUrl },
-        );
-      }
 
-      if (response.status >= 500) {
-        const retryWait = 800 * 2 ** attempt;
-        if (attempt < maxRetries && now() + retryWait + 150 < deadlineAt) {
-          await sleep(retryWait);
-          continue;
+        if (outcome.status >= 500) {
+          const retryWait = 800 * 2 ** attempt;
+          if (attempt < maxRetries && now() + retryWait + 150 < deadlineAt) {
+            await sleep(retryWait);
+            continue;
+          }
+          throw new AvEngineDegradedError(
+            'scan_error',
+            'virustotal',
+            `VirusTotal 服务端暂时不可用（HTTP ${outcome.status}），已降级进入待审队列。`,
+            { ...meta, reportUrl },
+          );
         }
+
         throw new AvEngineDegradedError(
           'scan_error',
           'virustotal',
-          `VirusTotal 服务端暂时不可用（HTTP ${response.status}），已降级进入待审队列。`,
+          `VirusTotal API 密钥鉴权失败或权限不足（HTTP ${outcome.status}）。`,
           { ...meta, reportUrl },
         );
       }
 
-      if (response.status === 401 || response.status === 403) {
-        throw new AvEngineDegradedError(
-          'scan_error',
-          'virustotal',
-          `VirusTotal API 密钥鉴权失败或权限不足（HTTP ${response.status}）。`,
-          { ...meta, reportUrl },
-        );
-      }
-
-      return response;
+      return {
+        ok: outcome.ok,
+        status: outcome.status,
+        data: outcome.data,
+      };
     }
 
     throw new AvEngineDegradedError(
@@ -324,16 +381,15 @@ export async function scanWithVirusTotal(
   };
 
   // Step 1: Hash instant lookup (zero upload cost when known by VirusTotal)
-  const lookupRes = await vtRequest(`${apiBase}/files/${sha256}`, () => ({
+  const lookupRes = await vtRequestJson<{
+    data?: { attributes?: { last_analysis_stats?: unknown } };
+  }>(`${apiBase}/files/${sha256}`, () => ({
     method: 'GET',
     headers: baseHeaders,
   }));
 
   if (lookupRes.ok) {
-    const payload = (await lookupRes.json().catch(() => null)) as {
-      data?: { attributes?: { last_analysis_stats?: unknown } };
-    } | null;
-    const stats = extractVtStats(payload?.data?.attributes?.last_analysis_stats);
+    const stats = extractVtStats(lookupRes.data?.data?.attributes?.last_analysis_stats);
     if (stats && stats.totalEngines > 0) {
       return evaluateVtStats(stats, sha256, undefined, new Date(now()).toISOString());
     }
@@ -349,7 +405,7 @@ export async function scanWithVirusTotal(
   // Step 2: 404 (or unanalyzed record) -> upload file (<= 32 MiB direct, > 32 MiB via upload_url)
   let uploadUrl = `${apiBase}/files`;
   if (target.sizeBytes > VT_DIRECT_UPLOAD_MAX_BYTES) {
-    const urlRes = await vtRequest(`${apiBase}/files/upload_url`, () => ({
+    const urlRes = await vtRequestJson<{ data?: unknown }>(`${apiBase}/files/upload_url`, () => ({
       method: 'GET',
       headers: baseHeaders,
     }));
@@ -361,8 +417,7 @@ export async function scanWithVirusTotal(
         { reportUrl },
       );
     }
-    const urlPayload = (await urlRes.json().catch(() => null)) as { data?: unknown } | null;
-    const candidate = typeof urlPayload?.data === 'string' ? urlPayload.data.trim() : '';
+    const candidate = typeof urlRes.data?.data === 'string' ? urlRes.data.data.trim() : '';
     if (!candidate || !isAllowedUploadUrl(candidate, apiBase)) {
       throw new AvEngineDegradedError(
         'scan_error',
@@ -375,7 +430,9 @@ export async function scanWithVirusTotal(
   }
 
   const multipart = prepareStreamingMultipart(filePath, target.fileName, target.sizeBytes);
-  const uploadRes = await vtRequest(
+  const uploadRes = await vtRequestJson<{
+    data?: { id?: unknown };
+  }>(
     uploadUrl,
     () =>
       ({
@@ -399,12 +456,9 @@ export async function scanWithVirusTotal(
     );
   }
 
-  const uploadJson = (await uploadRes.json().catch(() => null)) as {
-    data?: { id?: unknown };
-  } | null;
   const analysisId =
-    typeof uploadJson?.data?.id === 'string' && uploadJson.data.id.trim()
-      ? uploadJson.data.id.trim()
+    typeof uploadRes.data?.data?.id === 'string' && uploadRes.data.data.id.trim()
+      ? uploadRes.data.data.id.trim()
       : '';
   if (!analysisId) {
     throw new AvEngineDegradedError(
@@ -443,7 +497,15 @@ export async function scanWithVirusTotal(
       await sleep(desiredDelay);
     }
 
-    const analysisRes = await vtRequest(
+    const analysisRes = await vtRequestJson<{
+      data?: {
+        attributes?: {
+          status?: unknown;
+          stats?: unknown;
+          last_analysis_stats?: unknown;
+        };
+      };
+    }>(
       `${apiBase}/analyses/${encodeURIComponent(analysisId)}`,
       () => ({
         method: 'GET',
@@ -461,28 +523,20 @@ export async function scanWithVirusTotal(
       );
     }
 
-    const analysisJson = (await analysisRes.json().catch(() => null)) as {
-      data?: {
-        attributes?: {
-          status?: unknown;
-          stats?: unknown;
-          last_analysis_stats?: unknown;
-        };
-      };
-    } | null;
-
-    const status = analysisJson?.data?.attributes?.status;
+    const status = analysisRes.data?.data?.attributes?.status;
     if (status === 'completed') {
       const rawStats =
-        analysisJson?.data?.attributes?.stats ??
-        analysisJson?.data?.attributes?.last_analysis_stats;
-      const stats = extractVtStats(rawStats) ?? {
-        malicious: 0,
-        suspicious: 0,
-        harmless: 0,
-        undetected: 0,
-        totalEngines: 0,
-      };
+        analysisRes.data?.data?.attributes?.stats ??
+        analysisRes.data?.data?.attributes?.last_analysis_stats;
+      const stats = extractVtStats(rawStats);
+      if (!stats || stats.totalEngines <= 0) {
+        throw new AvEngineDegradedError(
+          'scan_error',
+          'virustotal',
+          'VirusTotal 分析已完成但未返回有效引擎查杀统计（0 个有效引擎结果），请人工核验或稍后重试扫描。',
+          { analysisId, reportUrl },
+        );
+      }
       return evaluateVtStats(stats, sha256, analysisId, new Date(now()).toISOString());
     }
   }

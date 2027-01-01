@@ -377,6 +377,18 @@ export async function loadAiPrereviewState(
   };
 }
 
+const STATIC_INSPECTABLE_EXTENSIONS = new Set([
+  'md',
+  'txt',
+  'png',
+  'jpg',
+  'webp',
+  'zip',
+  'docx',
+  'pptx',
+  'xlsx',
+]);
+
 export type RunAiPrereviewDeps = {
   fetchImpl?: FetchLike;
   visionOverride?: boolean;
@@ -455,12 +467,14 @@ export async function runAiPrereview(
     for (const [index, att] of rawAttachments.slice(0, 5).entries()) {
       const storageKey = att.status === 'public' ? att.public_key : att.quarantine_key;
       let localPath: string | undefined;
+      const ext = att.extension.toLowerCase();
       if (
         storageKey &&
+        STATIC_INSPECTABLE_EXTENSIONS.has(ext) &&
         ['quarantined', 'promoting', 'public', 'uploaded', 'scanning'].includes(att.status)
       ) {
         try {
-          const dest = join(tempDir, `att-${index}.${att.extension}`);
+          const dest = join(tempDir, `att-${index}.${ext}`);
           const { stream } = await ctx.storage.get(storageKey);
           await pipeline(stream, createWriteStream(dest, { flags: 'wx', mode: 0o600 }));
           localPath = dest;

@@ -102,23 +102,46 @@ export function createChatCompletionClient(options: ChatClientOptions) {
   }
 
   async function complete(messages: CompletionMessage[]) {
-    const response = await requestWithTimeout(
-      fetchImpl,
-      options.endpoint,
-      {
-        body: JSON.stringify(buildChatRequestBody(messages, options.maxTokens)),
-        headers: buildJsonHeaders(options.apiKey, 'SCS_ASSISTANT_CHAT_API_KEY'),
-        method: 'POST',
-      },
-      completeRequestTimeoutMs,
-    );
+    const controller = new AbortController();
+    let activeResponse: Response | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
-    if (!response.ok) {
-      throw new Error(`Chat request failed with ${response.status}.`);
+    const timeoutGuard = new Promise<never>((_resolve, reject) => {
+      if (completeRequestTimeoutMs > 0 && Number.isFinite(completeRequestTimeoutMs)) {
+        timer = setTimeout(() => {
+          controller.abort();
+          void activeResponse?.body?.cancel().catch(() => {});
+          reject(createAbortError(`Chat request timed out after ${completeRequestTimeoutMs}ms.`));
+        }, completeRequestTimeoutMs);
+      }
+    });
+
+    try {
+      const work = (async () => {
+        const response = await fetchImpl(options.endpoint, {
+          body: JSON.stringify(buildChatRequestBody(messages, options.maxTokens)),
+          headers: buildJsonHeaders(options.apiKey, 'SCS_ASSISTANT_CHAT_API_KEY'),
+          method: 'POST',
+          signal: controller.signal,
+        });
+        activeResponse = response;
+
+        if (!response.ok) {
+          void response.body?.cancel().catch(() => {});
+          throw new Error(`Chat request failed with ${response.status}.`);
+        }
+
+        const data = (await response.json()) as ChatCompletionResponse;
+        return data.choices?.[0]?.message?.content ?? '';
+      })();
+      work.catch(() => {});
+
+      return await Promise.race([work, timeoutGuard]);
+    } finally {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
     }
-
-    const data = (await response.json()) as ChatCompletionResponse;
-    return data.choices?.[0]?.message?.content ?? '';
   }
 
   async function completeStream(
