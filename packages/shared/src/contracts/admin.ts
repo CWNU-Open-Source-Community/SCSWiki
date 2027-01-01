@@ -35,6 +35,8 @@ export const warningCodes = [
   'qq_group',
   'privacy_boundary',
   'av_not_configured',
+  'av_suspicious',
+  'av_degraded',
 ] as const;
 export const jobTopics = [
   'attachment.scan',
@@ -44,6 +46,7 @@ export const jobTopics = [
   'knowledge.reindex',
   'bot.fanout',
   'git_authors.refresh',
+  'submission.ai_prereview',
 ] as const;
 export const jobStatuses = ['pending', 'processing', 'done', 'failed_retryable', 'dead'] as const;
 export const actorTypes = ['user', 'bot', 'system', 'cli'] as const;
@@ -87,15 +90,152 @@ export const queueItemSchema = z.object({
 export type QueueItem = z.infer<typeof queueItemSchema>;
 export const queueResponseSchema = listOf(queueItemSchema);
 
+export const avScanStatuses = [
+  'clean',
+  'suspicious',
+  'scan_timeout',
+  'scan_error',
+  'rate_limited',
+  'not_configured',
+] as const;
+export type AvScanStatus = (typeof avScanStatuses)[number];
+
+export const avScanEngines = ['virustotal', 'clamav', 'none'] as const;
+export type AvScanEngine = (typeof avScanEngines)[number];
+
 export const attachmentScanSchema = z.object({
   detectedMime: z.string().nullable(),
   sha256Verified: z.boolean(),
-  av: z.enum(['clean', 'not_configured']),
+  av: z.enum(avScanStatuses),
   entries: countSchema.nullable(), // null when the file is not an archive
   inflatedBytes: countSchema.nullable(),
+  engine: z.enum(avScanEngines).optional(),
+  summary: z.string().optional(),
+  malicious: countSchema.optional(),
+  suspicious: countSchema.optional(),
+  harmless: countSchema.optional(),
+  undetected: countSchema.optional(),
+  totalEngines: countSchema.optional(),
+  analysisId: z.string().optional(),
+  reportUrl: z.string().url().optional(),
+  error: z.string().optional(),
+  scannedAt: timestampSchema.optional(),
 });
+export type AttachmentScanMeta = z.infer<typeof attachmentScanSchema>;
 export const adminAttachmentSchema = attachmentSchema.extend({
   scan: attachmentScanSchema.nullable(), // null before the scan has finished
+});
+/** POST /admin/attachments/:id/rescan; request emptyRequestSchema */
+export const adminAttachmentRescanResponseSchema = z.object({
+  attachment: adminAttachmentSchema,
+});
+
+export const aiPrereviewStatuses = [
+  'disabled',
+  'not_run',
+  'pending',
+  'running',
+  'completed',
+  'failed',
+] as const;
+export type AiPrereviewStatus = (typeof aiPrereviewStatuses)[number];
+
+export const aiPrereviewRiskLevels = ['low', 'medium', 'high'] as const;
+export type AiPrereviewRiskLevel = (typeof aiPrereviewRiskLevels)[number];
+
+export const aiPrereviewFindingSeverities = ['high', 'medium', 'low'] as const;
+export type AiPrereviewFindingSeverity = (typeof aiPrereviewFindingSeverities)[number];
+
+export const aiPrereviewFindingCategories = [
+  'privacy',
+  'copyright_portrait',
+  'compliance',
+  'broken_link',
+  'factual_accuracy',
+  'packaging',
+  'other',
+] as const;
+export type AiPrereviewFindingCategory = (typeof aiPrereviewFindingCategories)[number];
+
+export const aiPrereviewFindingSchema = z.object({
+  severity: z.enum(aiPrereviewFindingSeverities),
+  category: z.enum(aiPrereviewFindingCategories),
+  location: z.string(),
+  detail: z.string(),
+  suggestion: z.string(),
+});
+export type AiPrereviewFinding = z.infer<typeof aiPrereviewFindingSchema>;
+
+export const aiPrereviewReportSchema = z.object({
+  riskLevel: z.enum(aiPrereviewRiskLevels),
+  summary: z.string(),
+  findings: z.array(aiPrereviewFindingSchema),
+});
+export type AiPrereviewReport = z.infer<typeof aiPrereviewReportSchema>;
+
+export const aiPrereviewStaticChecksSchema = z.object({
+  archiveEntries: countSchema,
+  htmlPages: countSchema,
+  markdownFiles: countSchema,
+  declaredPageCounts: z.array(countSchema),
+  pageCountMismatch: z.string().nullable(),
+  brokenRelativeLinks: z.array(
+    z.object({
+      sourceFile: z.string(),
+      target: z.string(),
+    }),
+  ),
+  externalDomains: z.array(
+    z.object({
+      domain: z.string(),
+      count: countSchema,
+    }),
+  ),
+  nonReservedEmails: z.array(
+    z.object({
+      location: z.string(),
+      maskedEmail: z.string(),
+      domain: z.string(),
+    }),
+  ),
+  sensitivePatterns: z.array(
+    z.object({
+      kind: z.string(),
+      location: z.string(),
+      snippet: z.string(),
+    }),
+  ),
+  imageCount: countSchema,
+  exifImageCount: countSchema,
+  gpsImageCount: countSchema,
+  exifImages: z.array(
+    z.object({
+      location: z.string(),
+      hasGps: z.boolean(),
+      tags: z.array(z.string()),
+    }),
+  ),
+  sampledImages: countSchema,
+  promptInjectionSuspected: z.boolean(),
+});
+export type AiPrereviewStaticChecks = z.infer<typeof aiPrereviewStaticChecksSchema>;
+
+export const aiPrereviewStateSchema = z.object({
+  enabled: z.boolean(),
+  status: z.enum(aiPrereviewStatuses),
+  revisionNo: countSchema,
+  model: z.string().nullable(),
+  report: aiPrereviewReportSchema.nullable(),
+  staticChecks: aiPrereviewStaticChecksSchema.nullable(),
+  error: z.string().nullable(),
+  generatedAt: timestampSchema.nullable(),
+  updatedAt: timestampSchema.nullable(),
+});
+export type AiPrereviewState = z.infer<typeof aiPrereviewStateSchema>;
+
+/** POST /admin/submissions/:id/ai-prereview; request emptyRequestSchema */
+export const adminAiPrereviewTriggerResponseSchema = z.object({
+  aiPrereview: aiPrereviewStateSchema,
 });
 export const pointOptionSchema = z.object({
   reason: z.enum(pointReasons),
@@ -149,6 +289,7 @@ export const adminSubmissionResponseSchema = z.object({
   points: z.array(pointOptionSchema),
   publicNames: z.record(z.string()),
   history: z.array(reviewHistoryEntrySchema),
+  aiPrereview: aiPrereviewStateSchema.optional(),
 });
 export type AdminSubmissionDetail = z.infer<typeof adminSubmissionResponseSchema>;
 

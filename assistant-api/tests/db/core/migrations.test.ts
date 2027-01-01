@@ -43,12 +43,12 @@ beforeAll(async () => {
 }, 30000);
 afterAll(async () => db.close());
 describe('Drizzle migration history', () => {
-  it('is repeatable, has 35 tables and restricts the runtime role', async () => {
+  it('is repeatable, has 36 tables and restricts the runtime role', async () => {
     expect(
       await db.query("SELECT count(*)::int n FROM pg_tables WHERE schemaname='public'"),
-    ).toEqual([{ n: 35 }]);
+    ).toEqual([{ n: 36 }]);
     expect(await db.query('SELECT count(*)::int n FROM drizzle.__drizzle_migrations')).toEqual([
-      { n: 5 },
+      { n: 6 },
     ]);
     for (const table of [
       'bot_digest_state',
@@ -300,6 +300,15 @@ checks(
     points: { action: 'approve' },
     resolution: { resolution: '{}' },
     note: { action: 'reject' },
+  },
+);
+checks(
+  'submission_ai_prereviews',
+  { submission_id: id, revision_no: 1 },
+  {
+    status: { status: 'unknown' },
+    risk: { risk_level: 'critical' },
+    completed: { status: 'completed' },
   },
 );
 checks(

@@ -6,7 +6,9 @@ export function logEvent(
     | 'worker.started'
     | 'worker.stopped'
     | 'worker.failed'
-    | 'worker.digest_failed',
+    | 'worker.digest_failed'
+    | 'attachment.av_degraded'
+    | 'worker.ai_prereview_failed',
 ) {
   console.info(JSON.stringify({ event, at: new Date().toISOString() }));
 }

@@ -1,56 +1,17 @@
 import { createHash } from 'node:crypto';
-import { once } from 'node:events';
-import { createWriteStream, createReadStream } from 'node:fs';
+import { createWriteStream } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import type { Context } from '../context';
-import { discard, file } from '../modules/attachments/repo';
 import { audit } from '../content/actions';
+import { logEvent } from '../lib/logger';
+import { discard, file } from '../modules/attachments/repo';
 import { checkFile, ScanError } from './archive-check';
+import { runAntivirusScan, type AvScanRuntimeDeps } from './virustotal';
 
-async function antivirus(path: string, server?: string) {
-  if (!server) return 'not_configured';
-  const [host, port = '3310'] = server.split(':');
-  const socket = createConnection({ host, port: Number(port) });
-  socket.setTimeout(30000, () => socket.destroy(new Error('Antivirus timeout')));
-  try {
-    await once(socket, 'connect');
-    const result = new Promise<string>((resolve, reject) => {
-      let value = '';
-      socket.on('data', (data: Buffer) => {
-        value += data.toString();
-        if (value.length > 1024) reject(new Error('Invalid antivirus response'));
-        else if (value.includes('\0')) resolve(value.split('\0')[0]);
-      });
-      socket.once('error', reject);
-      socket.once('close', () => reject(new Error('Antivirus disconnected')));
-    });
-    await Promise.all([
-      result,
-      (async () => {
-        socket.write('zINSTREAM\0');
-        for await (const chunk of createReadStream(path) as AsyncIterable<Buffer>) {
-          const size = Buffer.alloc(4);
-          size.writeUInt32BE(chunk.length);
-          socket.write(size);
-          if (!socket.write(chunk)) await once(socket, 'drain');
-        }
-        socket.write(Buffer.alloc(4));
-      })(),
-    ]);
-    const line = await result;
-    if (line.endsWith(' FOUND')) throw new ScanError('malware');
-    if (!line.endsWith(' OK')) throw new Error('Antivirus unavailable');
-    return 'clean';
-  } finally {
-    socket.destroy();
-  }
-}
-
-async function inspect(ctx: Context, id: string) {
+async function inspect(ctx: Context, id: string, avDeps?: AvScanRuntimeDeps) {
   const a = await file(ctx.db, id);
   if (!['uploaded', 'scanning'].includes(a.status) || !a.quarantine_key) return;
   const path = await mkdtemp(join(tmpdir(), 'scs-scan-'));
@@ -87,8 +48,30 @@ async function inspect(ctx: Context, id: string) {
     if (bytes !== Number(a.size_bytes) || hash.digest('hex') !== a.sha256)
       throw new ScanError('hash_mismatch');
     const { entries, inflatedBytes, detectedMime } = await checkFile(name, a.extension);
-    const av = await antivirus(name, ctx.env.clamavHost);
-    const scanResult = { detectedMime, entries, inflatedBytes, av, sha256Verified: true };
+    const avOutcome = await runAntivirusScan(
+      name,
+      {
+        sha256: a.sha256,
+        sizeBytes: Number(a.size_bytes),
+        fileName: a.original_name,
+      },
+      ctx.env,
+      avDeps,
+    );
+    if (
+      avOutcome.av === 'rate_limited' ||
+      avOutcome.av === 'scan_timeout' ||
+      avOutcome.av === 'scan_error'
+    ) {
+      logEvent('attachment.av_degraded');
+    }
+    const scanResult = {
+      detectedMime,
+      entries,
+      inflatedBytes,
+      sha256Verified: true,
+      ...avOutcome,
+    };
     await ctx.db.tx(async (tx) => {
       const rows = await tx.query(
         `UPDATE attachments SET status='quarantined',detected_mime=$2,scan_result=$3,sha256_verified_at=now(),updated_at=now() WHERE id=$1 AND status='scanning' AND source_etag=$4 RETURNING id`,
@@ -121,8 +104,8 @@ async function reset(ctx: Context, id: string) {
   });
 }
 let previous: Promise<void> = Promise.resolve();
-export function scan(ctx: Context, attachmentId: string) {
-  const current = previous.then(() => inspect(ctx, attachmentId));
+export function scan(ctx: Context, attachmentId: string, avDeps?: AvScanRuntimeDeps) {
+  const current = previous.then(() => inspect(ctx, attachmentId, avDeps));
   previous = current.catch(() => {});
   return current;
 }

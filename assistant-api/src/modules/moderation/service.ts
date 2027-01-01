@@ -1,8 +1,11 @@
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import {
   allowedReasons,
   approveRequestSchema,
+  avScanEngines,
+  avScanStatuses,
   docFileOf,
   pagePathOf,
   payloadSchemaByType,
@@ -16,6 +19,9 @@ import {
   warningCodes,
   type AdminSubmissionDetail,
   type ApproveInput,
+  type AttachmentScanMeta,
+  type AvScanEngine,
+  type AvScanStatus,
   type SubmissionPayload,
 } from '@scswiki/shared';
 import type { FastifyRequest } from 'fastify';
@@ -43,6 +49,7 @@ import { changed, storeChunks, supersede } from '../../knowledge/patch-store';
 import { assertVisible, pageLock, prepareRebuild } from '../../knowledge/rebuild';
 import { retirePatches } from '../../knowledge/retire';
 import { sha256 } from '../../lib/hmac';
+import { loadAiPrereviewState } from '../../jobs/ai-prereview';
 import { findPrivacyBoundaryReason } from '../../rag';
 import { attachment, duplicate, files, type FileRow } from '../attachments/repo';
 import { storage } from '../attachments/service';
@@ -102,18 +109,51 @@ const studentNoPattern = /(?<!\d)20\d{10}(?!\d)/;
 const qqGroupPattern =
   /(?:QQ\s*群|交流群|新生群|班级群|课程群|通知群|群号)[^\d\n]{0,8}[1-9]\d{5,9}(?!\d)/i;
 
-function scanAttachmentMeta(row: FileRow) {
+function scanAttachmentMeta(row: FileRow): AttachmentScanMeta | null {
   if (!row.scan_result) return null;
+  const raw = row.scan_result;
+  const rawAv = typeof raw.av === 'string' ? raw.av : '';
+  const av: AvScanStatus = (avScanStatuses as readonly string[]).includes(rawAv)
+    ? (rawAv as AvScanStatus)
+    : 'not_configured';
+  const rawEngine = typeof raw.engine === 'string' ? raw.engine : '';
+  const engine: AvScanEngine | undefined = (avScanEngines as readonly string[]).includes(rawEngine)
+    ? (rawEngine as AvScanEngine)
+    : undefined;
+  const optCount = (val: unknown) =>
+    typeof val === 'number' && Number.isInteger(val) && val >= 0 ? val : undefined;
+  const optStr = (val: unknown) =>
+    typeof val === 'string' && val.trim().length > 0 ? val.trim() : undefined;
+  const reportUrlCandidate = optStr(raw.reportUrl);
+  const reportUrl =
+    reportUrlCandidate && /^https?:\/\/\S+$/i.test(reportUrlCandidate)
+      ? reportUrlCandidate
+      : undefined;
+  const scannedAtCandidate = optStr(raw.scannedAt);
+  const scannedAt =
+    scannedAtCandidate && !Number.isNaN(Date.parse(scannedAtCandidate))
+      ? new Date(scannedAtCandidate).toISOString()
+      : undefined;
+
   return {
-    detectedMime:
-      typeof row.scan_result.detectedMime === 'string'
-        ? row.scan_result.detectedMime
-        : row.detected_mime,
-    sha256Verified: Boolean(row.scan_result.sha256Verified ?? row.sha256_verified_at),
-    av: row.scan_result.av === 'clean' ? ('clean' as const) : ('not_configured' as const),
-    entries: typeof row.scan_result.entries === 'number' ? row.scan_result.entries : null,
-    inflatedBytes:
-      typeof row.scan_result.inflatedBytes === 'number' ? row.scan_result.inflatedBytes : null,
+    detectedMime: typeof raw.detectedMime === 'string' ? raw.detectedMime : row.detected_mime,
+    sha256Verified: Boolean(raw.sha256Verified ?? row.sha256_verified_at),
+    av,
+    entries: typeof raw.entries === 'number' ? raw.entries : null,
+    inflatedBytes: typeof raw.inflatedBytes === 'number' ? raw.inflatedBytes : null,
+    ...(engine !== undefined ? { engine } : {}),
+    ...(optStr(raw.summary) !== undefined ? { summary: optStr(raw.summary) } : {}),
+    ...(optCount(raw.malicious) !== undefined ? { malicious: optCount(raw.malicious) } : {}),
+    ...(optCount(raw.suspicious) !== undefined ? { suspicious: optCount(raw.suspicious) } : {}),
+    ...(optCount(raw.harmless) !== undefined ? { harmless: optCount(raw.harmless) } : {}),
+    ...(optCount(raw.undetected) !== undefined ? { undetected: optCount(raw.undetected) } : {}),
+    ...(optCount(raw.totalEngines) !== undefined
+      ? { totalEngines: optCount(raw.totalEngines) }
+      : {}),
+    ...(optStr(raw.analysisId) !== undefined ? { analysisId: optStr(raw.analysisId) } : {}),
+    ...(reportUrl !== undefined ? { reportUrl } : {}),
+    ...(optStr(raw.error) !== undefined ? { error: optStr(raw.error) } : {}),
+    ...(scannedAt !== undefined ? { scannedAt } : {}),
   };
 }
 
@@ -172,8 +212,23 @@ export function collectWarnings(
 
   walk(payload, []);
   attachments.forEach((item, index) => {
-    if (item.scan?.av === 'not_configured') {
+    const av = item.scan?.av;
+    if (av === 'not_configured') {
       push('av_not_configured', `attachments.${index}`, '未进行病毒扫描');
+    } else if (av === 'suspicious') {
+      const engineName = item.scan?.engine === 'virustotal' ? 'VirusTotal' : '病毒引擎';
+      const summary = item.scan?.summary ? `（${item.scan.summary}）` : '';
+      push(
+        'av_suspicious',
+        `attachments.${index}`,
+        `${engineName} 发现可疑特征${summary}，请重点人工复核附件内容`,
+      );
+    } else if (av === 'rate_limited' || av === 'scan_timeout' || av === 'scan_error') {
+      push(
+        'av_degraded',
+        `attachments.${index}`,
+        item.scan?.error ?? '病毒扫描超时或配额受限降级，请人工核验或点击重试扫描',
+      );
     }
   });
   return warnings;
@@ -222,18 +277,20 @@ export async function getAdminSubmission(
     scan: scanAttachmentMeta(row),
   }));
 
-  const [author, claim, previousRevision, history, resolution, group] = await Promise.all([
-    loadAuthorSummary(ctx.db, subRow.author_user_id),
-    loadClaimInfo(ctx.db, subRow, callerId),
-    loadPreviousRevision(ctx.db, id, subRow.current_revision_no),
-    loadReviewHistory(ctx.db, id),
-    loadStoredResolution(ctx.db, id),
-    loadMicroEditGroup(
-      ctx.db,
-      subRow.author_user_id,
-      parsedPayload.success ? pagePathOf(parsedPayload.data) : subRow.page_path,
-    ),
-  ]);
+  const [author, claim, previousRevision, history, resolution, group, aiPrereview] =
+    await Promise.all([
+      loadAuthorSummary(ctx.db, subRow.author_user_id),
+      loadClaimInfo(ctx.db, subRow, callerId),
+      loadPreviousRevision(ctx.db, id, subRow.current_revision_no),
+      loadReviewHistory(ctx.db, id),
+      loadStoredResolution(ctx.db, id),
+      loadMicroEditGroup(
+        ctx.db,
+        subRow.author_user_id,
+        parsedPayload.success ? pagePathOf(parsedPayload.data) : subRow.page_path,
+      ),
+      loadAiPrereviewState(ctx.db, id, subRow.current_revision_no, ctx.env.aiPrereviewEnabled),
+    ]);
 
   const reasons = parsedPayload.success ? allowedReasons(parsedPayload.data) : [subRow.type];
   const points = reasons.map((reason) => ({
@@ -276,7 +333,91 @@ export async function getAdminSubmission(
     points,
     publicNames,
     history,
+    aiPrereview,
   };
+}
+
+export async function triggerAiPrereview(
+  ctx: Context,
+  id: string,
+  reviewerId: string,
+  requestId: string,
+) {
+  if (!ctx.env.aiPrereviewEnabled) {
+    fail(
+      'provider_not_configured',
+      '当前未启用 AI 智能预审功能（请配置 SCS_AI_PREREVIEW_ENABLED=true）。',
+    );
+  }
+
+  const aiPrereview = await ctx.db.tx(async (tx) => {
+    const sub = await submission(tx, id, undefined, true);
+    if (sub.current_revision_no < 1 || ['draft', 'withdrawn'].includes(sub.status)) {
+      fail('invalid_state', '当前工单尚未提交，无法执行 AI 预审。');
+    }
+
+    const [existing] = await tx.query<{
+      status: string;
+      inFlightFresh: boolean;
+      inCooldown: boolean;
+    }>(
+      `SELECT status,
+              (status IN ('pending', 'running') AND updated_at > now() - interval '3 minutes') AS "inFlightFresh",
+              (status IN ('completed', 'failed') AND updated_at > now() - interval '15 seconds') AS "inCooldown"
+       FROM submission_ai_prereviews
+       WHERE submission_id = $1 AND revision_no = $2
+       FOR UPDATE`,
+      [id, sub.current_revision_no],
+    );
+
+    if (existing?.inFlightFresh) {
+      fail('request_in_progress', '该工单当前版本正在执行 AI 预审，请稍候刷新查看。');
+    }
+    if (existing?.inCooldown) {
+      fail('rate_limited', '刚刚已执行过一次 AI 预审，请稍等 15 秒后再重新触发。');
+    }
+
+    await tx.query(
+      `INSERT INTO submission_ai_prereviews(
+         submission_id, revision_no, status, model, report, risk_level, generated_at, error_message, triggered_by_user_id, updated_at
+       ) VALUES ($1, $2, 'pending', $3, NULL, NULL, NULL, NULL, $4, now())
+       ON CONFLICT (submission_id, revision_no)
+       DO UPDATE SET status = 'pending',
+                     model = EXCLUDED.model,
+                     report = NULL,
+                     risk_level = NULL,
+                     generated_at = NULL,
+                     error_message = NULL,
+                     triggered_by_user_id = EXCLUDED.triggered_by_user_id,
+                     updated_at = now()`,
+      [id, sub.current_revision_no, ctx.env.aiPrereviewModel, reviewerId],
+    );
+
+    await job(
+      tx,
+      'submission.ai_prereview',
+      {
+        submissionId: id,
+        revisionNo: String(sub.current_revision_no),
+      },
+      ':manual:' + randomUUID(),
+    );
+
+    await audit(
+      tx,
+      reviewerId,
+      'submission.ai_prereview.trigger',
+      'submission',
+      id,
+      { revisionNo: sub.current_revision_no },
+      requestId,
+    );
+
+    return loadAiPrereviewState(tx, id, sub.current_revision_no, ctx.env.aiPrereviewEnabled);
+  });
+
+  await ctx.redis.publish('scs:worker', '{"type":"wake"}');
+  return { aiPrereview };
 }
 
 export async function claimSubmission(

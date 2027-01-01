@@ -101,6 +101,7 @@ async function state() {
     'personal_access_tokens',
     'device_auth_requests',
     'submissions',
+    'submission_ai_prereviews',
     'attachments',
     'audit_logs',
     'idempotency_keys',

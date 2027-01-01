@@ -262,3 +262,49 @@ export const moderationReviews = pgTable(
     ),
   ],
 );
+
+export const submissionAiPrereviews = pgTable(
+  'submission_ai_prereviews',
+  {
+    submissionId: uuid('submission_id').notNull(),
+    revisionNo: integer('revision_no').notNull(),
+    status: text('status').notNull().default('pending'),
+    riskLevel: text('risk_level'),
+    model: text('model'),
+    report: jsonb('report').$type<Record<string, unknown>>(),
+    staticChecks: jsonb('static_checks').$type<Record<string, unknown>>(),
+    errorMessage: text('error_message'),
+    triggeredByUserId: uuid('triggered_by_user_id').references(() => users.id, {
+      onDelete: 'restrict',
+    }),
+    generatedAt: tz('generated_at'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    primaryKey({
+      name: 'submission_ai_prereviews_pk',
+      columns: [t.submissionId, t.revisionNo],
+    }),
+    foreignKey({
+      name: 'submission_ai_prereviews_revision_fk',
+      columns: [t.submissionId, t.revisionNo],
+      foreignColumns: [submissionRevisions.submissionId, submissionRevisions.revisionNo],
+    }).onDelete('restrict'),
+    index('submission_ai_prereviews_status_idx')
+      .on(t.status, t.updatedAt)
+      .where(sql`${t.status} in ('pending', 'running')`),
+    check(
+      'submission_ai_prereviews_status_ck',
+      sql`${t.status} in ('pending', 'running', 'completed', 'failed')`,
+    ),
+    check(
+      'submission_ai_prereviews_risk_ck',
+      sql`${t.riskLevel} is null or ${t.riskLevel} in ('low', 'medium', 'high')`,
+    ),
+    check(
+      'submission_ai_prereviews_completed_ck',
+      sql`(${t.status} = 'completed') = (${t.report} is not null and ${t.riskLevel} is not null and ${t.generatedAt} is not null)`,
+    ),
+  ],
+);

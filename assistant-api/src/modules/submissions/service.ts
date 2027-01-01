@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   pagePathOf,
   payloadSchemaByType,
@@ -11,7 +12,7 @@ import type { Context } from '../../context';
 import type { Sql } from '../../db/client';
 import type { Origin } from '../../http/guards';
 import { fail } from '../../http/errors';
-import { audit } from '../../content/actions';
+import { audit, job } from '../../content/actions';
 import { checkSubmission } from '../../content/page-source';
 import { sha256 } from '../../lib/hmac';
 import { submission, version, detail, type Sub } from './repo';
@@ -113,6 +114,30 @@ export async function prepareSubmit(
       VALUES($1,$2,$3,$4,1,$5,$6::uuid[],$7)`,
       [id, row.current_revision_no, title, body, sha256(body), ids, user],
     );
+    if (ctx.env.aiPrereviewEnabled) {
+      await tx.query(
+        `INSERT INTO submission_ai_prereviews(submission_id, revision_no, status, model, report, risk_level, generated_at, error_message, updated_at)
+         VALUES ($1, $2, 'pending', $3, NULL, NULL, NULL, NULL, now())
+         ON CONFLICT (submission_id, revision_no)
+         DO UPDATE SET status = 'pending',
+                       model = EXCLUDED.model,
+                       report = NULL,
+                       risk_level = NULL,
+                       generated_at = NULL,
+                       error_message = NULL,
+                       updated_at = now()`,
+        [id, row.current_revision_no, ctx.env.aiPrereviewModel],
+      );
+      await job(
+        tx,
+        'submission.ai_prereview',
+        {
+          submissionId: id,
+          revisionNo: String(row.current_revision_no),
+        },
+        ':submit:' + randomUUID(),
+      );
+    }
     await audit(
       tx,
       user,

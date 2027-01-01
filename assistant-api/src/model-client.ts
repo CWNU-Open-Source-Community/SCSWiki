@@ -2,6 +2,23 @@ import type { ModelMessage } from './rag';
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
+export type ChatContentPart =
+  | { type: 'text'; text: string }
+  | {
+      type: 'image_url';
+      image_url: {
+        url: string;
+        detail?: 'low' | 'high' | 'auto';
+      };
+    };
+
+export type CompletionMessage =
+  | ModelMessage
+  | {
+      role: 'user';
+      content: string | ChatContentPart[];
+    };
+
 export type ChatClientOptions = {
   apiKey: string;
   disableThinking?: boolean;
@@ -11,6 +28,7 @@ export type ChatClientOptions = {
   model: string;
   reasoningEffort?: string;
   requestTimeoutMs?: number;
+  responseFormat?: { type: 'json_object' | 'text' };
   streamIdleTimeoutMs?: number;
   temperature?: number;
 };
@@ -65,23 +83,25 @@ export function createChatCompletionClient(options: ChatClientOptions) {
   const fetchImpl = options.fetchImpl ?? fetch;
   const temperature = options.temperature ?? 0.2;
   const defaultIdleTimeout = options.streamIdleTimeoutMs ?? defaultStreamIdleTimeoutMs;
+  const completeRequestTimeoutMs = options.requestTimeoutMs ?? 60_000;
   const streamRequestTimeoutMs = options.requestTimeoutMs ?? 90_000;
   const reasoningEffort = options.reasoningEffort?.trim() || undefined;
   const disableThinking = !reasoningEffort && options.disableThinking !== false;
 
-  function buildChatRequestBody(messages: ModelMessage[], maxTokens: number, stream = false) {
+  function buildChatRequestBody(messages: CompletionMessage[], maxTokens: number, stream = false) {
     return {
       max_tokens: maxTokens,
       messages,
       model: options.model,
       ...(stream ? { stream: true } : {}),
       temperature,
+      ...(options.responseFormat ? { response_format: options.responseFormat } : {}),
       ...(disableThinking ? { thinking: { type: 'disabled' } } : {}),
       ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
     };
   }
 
-  async function complete(messages: ModelMessage[]) {
+  async function complete(messages: CompletionMessage[]) {
     const response = await requestWithTimeout(
       fetchImpl,
       options.endpoint,
@@ -90,7 +110,7 @@ export function createChatCompletionClient(options: ChatClientOptions) {
         headers: buildJsonHeaders(options.apiKey, 'SCS_ASSISTANT_CHAT_API_KEY'),
         method: 'POST',
       },
-      60_000,
+      completeRequestTimeoutMs,
     );
 
     if (!response.ok) {
