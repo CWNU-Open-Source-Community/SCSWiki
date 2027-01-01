@@ -70,6 +70,7 @@ import { buildApp } from '../../src/app';
 import { createContext, type Context } from '../../src/context';
 import { createDatabase, migrate, type Database } from '../../src/db/client';
 import { PREAUTH, SESSION, TICKET } from '../../src/http/session';
+import { runMaintainerReviewAlert } from '../../src/jobs/qq-notify';
 import { claimJobs } from '../../src/jobs/runner';
 import { sha256 } from '../../src/lib/hmac';
 import { testEnv, testUser } from '../fixtures/app';
@@ -118,6 +119,7 @@ sources:
 - 条目十：原始文本锚点 QuoteRace3SelfSub 待修正。
 - 条目十一：原始文本锚点 QuoteRace3SelfClaimed 待修正。
 - 条目十二：原始文本锚点 QuoteRace4Claim 待修正。
+- 条目十三：原始文本锚点 QuoteRace9Notify 待修正。
 `;
 
 describe('Gate G6 — Real PostgreSQL 17 Concurrency & Locking Races', () => {
@@ -841,5 +843,54 @@ describe('Gate G6 — Real PostgreSQL 17 Concurrency & Locking Races', () => {
     expect(new Set([...w1Ids, ...w2Ids]).size).toBe(8);
     expect(w1Claimed.every((j) => j.locked_by === 'w1')).toBe(true);
     expect(w2Claimed.every((j) => j.locked_by === 'w2')).toBe(true);
+  });
+
+  it('Race 9: 4 concurrent runMaintainerReviewAlert invocations for the same (submission_id, revision_no) deliver to OneBot review group exactly once via bot_submission_deliveries atomic claim', async () => {
+    const author = await testUser(ctx, 'student');
+    const subId = await createSubmittedQuickFix(author, 'QuoteRace9Notify');
+
+    const onebotGroupCalls: string[] = [];
+    const origFetch = globalThis.fetch;
+    const raceCtx: Context = {
+      ...ctx,
+      env: {
+        ...ctx.env,
+        onebotHttpUrl: 'http://127.0.0.1:3000',
+        botReviewGroupIds: ['889900112'],
+      },
+    };
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.startsWith('http://127.0.0.1:3000/')) {
+        await new Promise((r) => setTimeout(r, 25));
+        onebotGroupCalls.push(String(init?.body ?? ''));
+        return Response.json({ status: 'ok', retcode: 0, data: { message_id: 1 } });
+      }
+      return origFetch(input, init);
+    });
+
+    let outcomes: PromiseSettledResult<void>[];
+    try {
+      outcomes = await Promise.allSettled([
+        runMaintainerReviewAlert(raceCtx, subId, 1),
+        runMaintainerReviewAlert(raceCtx, subId, 1),
+        runMaintainerReviewAlert(raceCtx, subId, 1),
+        runMaintainerReviewAlert(raceCtx, subId, 1),
+      ]);
+      // Once the winner settles the row as 'sent', a subsequent invocation sees 'already_settled' and succeeds with 0 extra sends
+      await runMaintainerReviewAlert(raceCtx, subId, 1);
+    } finally {
+      vi.restoreAllMocks();
+    }
+
+    expect(outcomes.filter((o) => o.status === 'fulfilled')).toHaveLength(1);
+    expect(outcomes.filter((o) => o.status === 'rejected')).toHaveLength(3);
+    expect(onebotGroupCalls).toHaveLength(1);
+    const [delivery] = await db.query<{ status: string; attempts: number }>(
+      'SELECT status, attempts FROM bot_submission_deliveries WHERE dedupe_key = $1',
+      [`review:${subId}:1`],
+    );
+    expect(delivery).toEqual({ status: 'sent', attempts: 1 });
   });
 });

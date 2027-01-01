@@ -47,6 +47,8 @@ export const jobTopics = [
   'bot.fanout',
   'git_authors.refresh',
   'submission.ai_prereview',
+  'bot.submission_status',
+  'bot.review_alert',
 ] as const;
 export const jobStatuses = ['pending', 'processing', 'done', 'failed_retryable', 'dead'] as const;
 export const actorTypes = ['user', 'bot', 'system', 'cli'] as const;
@@ -69,9 +71,13 @@ export const claimSchema = z.object({
 });
 export type ReviewClaim = z.infer<typeof claimSchema>;
 
-/** GET /admin/queue */
+export const queueStates = ['available', 'mine', 'all', 'changes_requested', 'resolved'] as const;
+export type QueueState = (typeof queueStates)[number];
+
+/** GET /admin/queue and GET /admin/submissions */
 export const queueQuerySchema = z.object({
-  state: z.enum(['available', 'mine', 'all']).default('available'),
+  state: z.enum(queueStates).default('available'),
+  status: z.enum(submissionStatuses).optional(),
   type: z.enum(submissionTypes).optional(),
   ...pageQuery,
 });
@@ -86,9 +92,23 @@ export const queueItemSchema = z.object({
   canClaim: z.boolean(),
   attachmentCount: countSchema,
   submittedVia: z.enum(submissionChannels).optional(), // absent means web: the API may be older
+  currentRevisionNo: countSchema.optional(),
+  awardedPoints: countSchema.nullable().optional(),
+  decidedAt: timestampSchema.nullable().optional(),
+  updatedAt: timestampSchema.optional(),
 });
 export type QueueItem = z.infer<typeof queueItemSchema>;
-export const queueResponseSchema = listOf(queueItemSchema);
+export const queueSummaryCountsSchema = z.object({
+  available: countSchema,
+  mine: countSchema,
+  pendingTotal: countSchema,
+  changesRequested: countSchema,
+  resolved: countSchema,
+});
+export type QueueSummaryCounts = z.infer<typeof queueSummaryCountsSchema>;
+export const queueResponseSchema = listOf(queueItemSchema).extend({
+  counts: queueSummaryCountsSchema.optional(),
+});
 
 export const avScanStatuses = [
   'clean',
@@ -270,6 +290,7 @@ export const reviewHistoryEntrySchema = z.object({
   revisionNo: countSchema,
   reviewer: z.string(),
   noteToAuthor: z.string().nullable(),
+  internalNote: z.string().nullable().optional(),
   createdAt: timestampSchema,
 });
 
@@ -630,6 +651,8 @@ export const botGroupSchema = z.object({
   askPerMinute: countSchema,
   askPerDay: countSchema,
   proactiveEnabled: z.boolean(),
+  submissionNotifyEnabled: z.boolean().optional(),
+  reviewNotifyEnabled: z.boolean().optional(),
   lastSeenAt: timestampSchema,
   createdAt: timestampSchema,
 });
@@ -644,21 +667,32 @@ export const updateBotGroupRequestSchema = z
     askPerMinute: z.number().int().min(0).max(60).optional(),
     askPerDay: z.number().int().min(0).max(5000).optional(),
     proactiveEnabled: z.boolean().optional(),
+    submissionNotifyEnabled: z.boolean().optional(),
+    reviewNotifyEnabled: z.boolean().optional(),
   })
   .strict();
 export const botGroupResponseSchema = z.object({ group: botGroupSchema });
 
 // Reviewers see only the masked group identifier and can change no client or quota settings.
 export const botPushGroupSchema = botGroupSchema
-  .omit({ externalGroupId: true, askPerDay: true, askPerMinute: true })
+  .omit({ externalGroupId: true, askPerDay: true, askPerMinute: true, reviewNotifyEnabled: true })
   .extend({ externalGroupIdMasked: z.string() });
 export const botPushGroupsResponseSchema = listOf(botPushGroupSchema);
 export const botPushGroupResponseSchema = z.object({ group: botPushGroupSchema });
 const singleLine = (max: number) => noteText(1, max).regex(/^[^\p{Cc}\p{Zl}\p{Zp}]+$/u);
 export const updateBotPushGroupSchema = z
-  .object({ proactiveEnabled: z.boolean().optional(), displayName: singleLine(80).optional() })
+  .object({
+    proactiveEnabled: z.boolean().optional(),
+    submissionNotifyEnabled: z.boolean().optional(),
+    displayName: singleLine(80).optional(),
+  })
   .strict()
-  .refine((v) => v.proactiveEnabled !== undefined || v.displayName !== undefined);
+  .refine(
+    (v) =>
+      v.proactiveEnabled !== undefined ||
+      v.submissionNotifyEnabled !== undefined ||
+      v.displayName !== undefined,
+  );
 const broadcastTarget = {
   idempotencyKey: z.string().regex(/^[a-zA-Z0-9:_-]{1,128}$/),
   groupIds: z.array(uuidSchema).min(1).max(500).optional(),

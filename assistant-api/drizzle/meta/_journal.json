@@ -43,6 +43,13 @@
       "when": 1798808730979,
       "tag": "0005_av_and_ai_prereview",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798814893627,
+      "tag": "0006_qq_status_sync",
+      "breakpoints": true
     }
   ]
 }

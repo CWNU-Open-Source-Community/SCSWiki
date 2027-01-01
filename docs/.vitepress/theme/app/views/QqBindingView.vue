@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
 import type { z } from 'zod';
 import {
   createBindCodeResponseSchema,
   deleteQqBindingResponseSchema,
   qqBindingsResponseSchema,
+  updateProfileResponseSchema,
 } from '@scswiki/shared/contracts/profile';
 import { ROUTES } from '@scswiki/shared/routes';
 import { apiAvailable, withSiteBase } from '../../api/base';
@@ -18,6 +19,14 @@ type BindCodeResult = z.infer<typeof createBindCodeResponseSchema>;
 type QqBindingItem = z.infer<typeof qqBindingsResponseSchema>['items'][number];
 
 const session = useSession();
+const uid = useId();
+const qqNotifySwitchId = `scs-qq-notify-switch-${uid}`;
+const qqNotifyDescId = `scs-qq-notify-desc-${uid}`;
+
+const qqGroupNotifyEnabled = ref(true);
+const savingNotifyPref = ref(false);
+const notifyPrefMessage = ref('');
+const notifyPrefError = ref('');
 
 const navItems = [
   { key: 'account', label: '我的账号', href: '/account/' },
@@ -125,7 +134,43 @@ async function initQqView(): Promise<void> {
   if (!apiAvailable || typeof window === 'undefined') return;
   await session.ensure();
   if (session.status.value === 'authenticated') {
+    qqGroupNotifyEnabled.value = session.user.value?.qqGroupNotifyEnabled ?? true;
     await loadBindings();
+  }
+}
+
+async function handleToggleQqGroupNotify(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const nextChecked = input.checked;
+  const previous = qqGroupNotifyEnabled.value;
+  if (savingNotifyPref.value || session.isReviewOnly.value) {
+    input.checked = previous;
+    return;
+  }
+
+  qqGroupNotifyEnabled.value = nextChecked;
+  savingNotifyPref.value = true;
+  notifyPrefError.value = '';
+  notifyPrefMessage.value = '';
+
+  try {
+    const res = await useApi().request(ROUTES.meProfile, {
+      method: 'PATCH',
+      body: { qqGroupNotifyEnabled: nextChecked },
+      schema: updateProfileResponseSchema,
+    });
+    qqGroupNotifyEnabled.value = res.user.qqGroupNotifyEnabled ?? nextChecked;
+    await session.refresh();
+    notifyPrefMessage.value = qqGroupNotifyEnabled.value
+      ? '已开启群内 @提醒（过审将发送群喜报，退回修改仅轻量 @提醒且不公开具体原因）。'
+      : '已关闭群内 @提醒（后续投稿不会在交流群公开点名 @你，仅保留站内通知）。';
+  } catch (err) {
+    qqGroupNotifyEnabled.value = previous;
+    input.checked = previous;
+    notifyPrefError.value =
+      err instanceof ApiError ? err.message : '保存群内 @提醒偏好失败，请稍后重试。';
+  } finally {
+    savingNotifyPref.value = false;
   }
 }
 
@@ -214,8 +259,11 @@ async function handleConfirmUnbind(): Promise<void> {
 watch(
   () => session.status.value,
   (nextStatus) => {
-    if (nextStatus === 'authenticated' && bindings.value.length === 0 && !loadingBindings.value) {
-      void loadBindings();
+    if (nextStatus === 'authenticated') {
+      qqGroupNotifyEnabled.value = session.user.value?.qqGroupNotifyEnabled ?? true;
+      if (bindings.value.length === 0 && !loadingBindings.value) {
+        void loadBindings();
+      }
     }
   },
 );
@@ -235,7 +283,10 @@ onBeforeUnmount(() => {
     <StateBlock v-if="!apiAvailable" state="disabled" />
 
     <StateBlock
-      v-else-if="session.status.value === 'unknown' || session.status.value === 'loading'"
+      v-else-if="
+        (session.status.value === 'unknown' || session.status.value === 'loading') &&
+        !session.user.value
+      "
       state="loading"
     />
 
@@ -366,7 +417,75 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <!-- 2. Active QQ Bindings List -->
+      <!-- 2. Submission Status QQ Group @ Reminder & Privacy Policy -->
+      <section class="scs-card scs-account-section" aria-labelledby="scs-qq-notify-heading">
+        <div class="scs-account-section__head">
+          <div>
+            <h2 id="scs-qq-notify-heading" class="scs-account-section__title">
+              投稿审核状态群内 @提醒与隐私保护
+            </h2>
+            <p :id="qqNotifyDescId" class="scs-account-section__sub">
+              默认对已绑定 QQ
+              的同学开启：过审发群喜报、退回仅群内轻量提醒不公开原因、驳回绝不发大群。
+            </p>
+          </div>
+        </div>
+
+        <div class="scs-qq-notify-toggle-row">
+          <input
+            :id="qqNotifySwitchId"
+            type="checkbox"
+            name="qqGroupNotifyEnabled"
+            v-bind="{ switch: '' } as Record<string, unknown>"
+            :checked="qqGroupNotifyEnabled"
+            :disabled="savingNotifyPref || session.isReviewOnly.value"
+            :aria-describedby="qqNotifyDescId"
+            @change="handleToggleQqGroupNotify"
+          />
+          <label :for="qqNotifySwitchId" class="scs-qq-notify-toggle-label">
+            <strong>允许在已开启播报的交流群内 @我 提醒投稿审核进度</strong>
+            <span class="scs-qq-notify-toggle-hint">
+              关闭后不会在群内公开点名或暴露你的 QQ
+              身份；选择「匿名署名」的投稿也将始终自动隐藏身份。
+            </span>
+          </label>
+        </div>
+
+        <p v-if="notifyPrefMessage" role="status" class="scs-account-ok-msg">
+          {{ notifyPrefMessage }}
+        </p>
+        <p v-if="notifyPrefError" role="alert" class="scs-field-row__error">
+          <span class="scs-field-row__error-icon" aria-hidden="true">!</span>
+          <span>{{ notifyPrefError }}</span>
+        </p>
+
+        <ul class="scs-qq-policy-list" role="list">
+          <li class="scs-qq-policy-item">
+            <span class="scs-tag scs-tag--success">审核通过</span>
+            <span>
+              向开启播报的交流群发送公开喜报（展示投稿标题、类型、本次获得贡献值与上线页面链接）；公开署名且开启上方开关时将
+              <code>@你</code>，匿名投稿或关闭开关时不公开点名。
+            </span>
+          </li>
+          <li class="scs-qq-policy-item">
+            <span class="scs-tag scs-tag--warning">退回修改</span>
+            <span>
+              仅在群内向公开署名且开启提醒的本人发送轻量
+              <code>@提醒</code>
+              引导前往站内「我的贡献」查看，<strong>绝不在群公屏公开任何具体退回修改原因</strong>。
+            </span>
+          </li>
+          <li class="scs-qq-policy-item">
+            <span class="scs-tag scs-tag--danger">直接驳回</span>
+            <span>
+              <strong>严禁发送到任何公开 QQ 群</strong
+              >；若机器人支持私聊仅尝试发送中性私聊引导，否则静默保留为站内通知。
+            </span>
+          </li>
+        </ul>
+      </section>
+
+      <!-- 3. Active QQ Bindings List -->
       <section class="scs-card scs-account-section" aria-labelledby="scs-qq-list-heading">
         <div class="scs-account-section__head scs-account-section__head--split">
           <div>
@@ -544,5 +663,77 @@ onBeforeUnmount(() => {
   color: var(--scs-text-secondary);
   font-size: 13.5px;
   line-height: 1.6;
+}
+
+.scs-qq-notify-toggle-row {
+  padding: 14px 16px;
+  border: 1px solid var(--scs-line);
+  border-radius: 8px;
+  background: var(--scs-bg-alt);
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.scs-qq-notify-toggle-row input[type='checkbox'] {
+  accent-color: var(--scs-brand);
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  flex: none;
+  cursor: pointer;
+}
+
+.scs-qq-notify-toggle-row input[type='checkbox']:focus-visible {
+  outline: 3px solid var(--scs-brand);
+  outline-offset: 3px;
+}
+
+.scs-qq-notify-toggle-row input[type='checkbox']:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.scs-qq-notify-toggle-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--scs-text-primary);
+  font-size: 14px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.scs-qq-notify-toggle-hint {
+  color: var(--scs-text-secondary);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.scs-qq-policy-list {
+  list-style: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  display: grid;
+  gap: 10px;
+}
+
+.scs-qq-policy-item {
+  margin: 0 !important;
+  padding: 10px 12px !important;
+  border: 1px solid var(--scs-line);
+  border-radius: 8px;
+  background: var(--scs-bg-page);
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  color: var(--scs-text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.scs-qq-policy-item::marker {
+  content: '';
 }
 </style>

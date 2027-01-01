@@ -19,6 +19,7 @@ import { page } from './repo';
 const qqGroup = `g.bot_client_id IN (SELECT id FROM bot_clients WHERE kind='qq_official')`;
 const fields = `g.id,CASE WHEN length(g.external_group_id)>8 THEN left(g.external_group_id,8)||'...' ELSE '***' END AS "externalGroupIdMasked",
   g.display_name AS "displayName",g.status,g.proactive_enabled AS "proactiveEnabled",
+  g.submission_notify_enabled AS "submissionNotifyEnabled",
   g.last_seen_at AS "lastSeenAt",g.created_at AS "createdAt"`;
 
 export function registerBotPush(app: FastifyInstance, ctx: Context) {
@@ -47,16 +48,19 @@ export function registerBotPush(app: FastifyInstance, ctx: Context) {
     const input = updateBotPushGroupSchema.parse(req.body);
     return ctx.db.tx(async (tx) => {
       const [before] = await tx.query(
-        `SELECT display_name AS "displayName",proactive_enabled AS "proactiveEnabled"
+        `SELECT display_name AS "displayName",proactive_enabled AS "proactiveEnabled",
+        submission_notify_enabled AS "submissionNotifyEnabled"
         FROM bot_groups g WHERE g.id=$1 AND ${qqGroup} FOR UPDATE`,
         [id],
       );
       if (!before) fail('not_found');
       const [group] = await tx.query(
         `UPDATE bot_groups g
-        SET proactive_enabled=coalesce($2,proactive_enabled),display_name=coalesce($3,display_name)
+        SET proactive_enabled=coalesce($2,proactive_enabled),
+            submission_notify_enabled=coalesce($3,submission_notify_enabled),
+            display_name=coalesce($4,display_name)
         WHERE g.id=$1 RETURNING ${fields}`,
-        [id, input.proactiveEnabled, input.displayName],
+        [id, input.proactiveEnabled, input.submissionNotifyEnabled, input.displayName],
       );
       await audit(
         tx,

@@ -58,6 +58,7 @@ export const ROUTES = {
   adminAttachmentDownload: (id: string) => at(`/admin/attachments/${part(id)}/download`),
   adminAttachmentRescan: (id: string) => at(`/admin/attachments/${part(id)}/rescan`),
   adminQueue: at('/admin/queue'),
+  adminSubmissions: at('/admin/submissions'),
   adminSubmission: (id: string) => at(`/admin/submissions/${part(id)}`),
   adminSubmissionAiPrereview: (id: string) => at(`/admin/submissions/${part(id)}/ai-prereview`),
   adminSubmissionClaim: (id: string) => at(`/admin/submissions/${part(id)}/claim`),

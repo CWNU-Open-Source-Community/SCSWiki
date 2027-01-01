@@ -31,6 +31,7 @@ const clientFields = `id,key_id AS "keyId",name,kind,status,output_mode AS "outp
    created_at AS "createdAt",updated_at AS "updatedAt"`;
 const groupFields = `id,external_group_id AS "externalGroupId",display_name AS "displayName",status,
    ask_per_minute AS "askPerMinute",ask_per_day AS "askPerDay",proactive_enabled AS "proactiveEnabled",
+   submission_notify_enabled AS "submissionNotifyEnabled",review_notify_enabled AS "reviewNotifyEnabled",
    last_seen_at AS "lastSeenAt",created_at AS "createdAt"`;
 function encrypt(ctx: Context, id: string, column: string, value?: string) {
   return value ? seal(ctx.env, value, `bot_clients:${id}:${column}`) : null;
@@ -204,13 +205,18 @@ export function registerBotClients(app: FastifyInstance, ctx: Context) {
       const [group] = await tx.query(
         `UPDATE bot_groups SET status=coalesce($2,status),
         ask_per_minute=coalesce($3,ask_per_minute),ask_per_day=coalesce($4,ask_per_day),
-        proactive_enabled=coalesce($5,proactive_enabled) WHERE id=$1 RETURNING ${groupFields}`,
+        proactive_enabled=coalesce($5,proactive_enabled),
+        submission_notify_enabled=coalesce($6,submission_notify_enabled),
+        review_notify_enabled=coalesce($7,review_notify_enabled)
+        WHERE id=$1 RETURNING ${groupFields}`,
         [
           id,
           q.status ?? null,
           q.askPerMinute ?? null,
           q.askPerDay ?? null,
           q.proactiveEnabled ?? null,
+          q.submissionNotifyEnabled ?? null,
+          q.reviewNotifyEnabled ?? null,
         ],
       );
       if (!group) fail('not_found');

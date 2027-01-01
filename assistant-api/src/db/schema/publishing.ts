@@ -193,7 +193,7 @@ export const outboxJobs = pgTable(
       .where(sql`${t.status} in ('pending', 'processing', 'failed_retryable')`),
     check(
       'outbox_jobs_topic_ck',
-      sql`${t.topic} in ('attachment.scan', 'attachment.promote', 'attachment.delete_object', 'knowledge.embed', 'knowledge.reindex', 'bot.fanout', 'git_authors.refresh', 'submission.ai_prereview')`,
+      sql`${t.topic} in ('attachment.scan', 'attachment.promote', 'attachment.delete_object', 'knowledge.embed', 'knowledge.reindex', 'bot.fanout', 'git_authors.refresh', 'submission.ai_prereview', 'bot.submission_status', 'bot.review_alert')`,
     ),
     check('outbox_jobs_lock_ck', sql`(${t.lockedBy} is null) = (${t.lockedUntil} is null)`),
     check(

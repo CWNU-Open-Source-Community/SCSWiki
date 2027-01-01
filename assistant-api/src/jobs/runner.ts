@@ -42,6 +42,19 @@ async function handle(ctx: Context, { topic, payload }: Job) {
         payload.submissionId,
         payload.revisionNo ? Number(payload.revisionNo) : undefined,
       );
+    case 'bot.submission_status':
+      return (await import('./qq-notify')).runSubmissionStatusNotify(
+        ctx,
+        payload.submissionId,
+        Number(payload.revisionNo ?? 1),
+        (payload.action as 'approve' | 'request_changes' | 'reject') ?? 'approve',
+      );
+    case 'bot.review_alert':
+      return (await import('./qq-notify')).runMaintainerReviewAlert(
+        ctx,
+        payload.submissionId,
+        Number(payload.revisionNo ?? 1),
+      );
   }
 }
 

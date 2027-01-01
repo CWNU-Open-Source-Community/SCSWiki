@@ -17,6 +17,7 @@ import type {
 } from '@scswiki/shared/contracts/admin';
 import type { attachmentDownloadResponseSchema } from '@scswiki/shared/contracts/attachments';
 import {
+  mockAttachmentDmPdf,
   mockAttachmentNetZip,
   mockAttachmentOsPdf,
   mockSubmissionsDetailList,
@@ -162,6 +163,8 @@ const sub3 = mockSubmissionsDetailList[2]!;
 const sub4 = mockSubmissionsDetailList[3]!;
 const sub5 = mockSubmissionsDetailList[4]!;
 const sub6 = mockSubmissionsDetailList[5]!;
+const sub7 = mockSubmissionsDetailList[6]!;
+const sub8 = mockSubmissionsDetailList[7]!;
 
 export const mockAdminSubmissionDetailOs: AdminSubmissionDetail = {
   submission: {
@@ -445,6 +448,124 @@ export const mockAdminSubmissionDetailConflict: AdminSubmissionDetail = {
   history: [],
 };
 
+export const mockAdminSubmissionDetailFaqChanges: AdminSubmissionDetail = {
+  submission: {
+    ...sub7,
+    attachments: [],
+  },
+  author: queueAuthorsBySubmissionId[sub7.id]!,
+  warnings: [],
+  resolution: null,
+  claim: null,
+  diff: { kind: 'none' },
+  previousRevision: null,
+  points: [
+    {
+      reason: 'faq_guide',
+      min: 15,
+      max: 30,
+      default: 20,
+      mergedIntoLedgerId: null,
+    },
+  ],
+  publicNames: {},
+  history: [
+    {
+      action: 'request_changes',
+      revisionNo: 1,
+      reviewer: '周明远',
+      noteToAuthor:
+        '请补充以下两处排查细节：\n1. VS Code launch.json 中 externalConsole 的对应排查提示\n2. 说明 MinGW-w64 推荐安装路径示例',
+      createdAt: '2026-10-16T09:15:00.000Z',
+    },
+  ],
+  aiPrereview: {
+    enabled: true,
+    status: 'completed',
+    revisionNo: 1,
+    model: 'gemini-3.5-flash-lite',
+    generatedAt: '2026-10-15T14:00:12.000Z',
+    updatedAt: '2026-10-15T14:00:12.000Z',
+    error: null,
+    report: {
+      riskLevel: 'low',
+      summary: '内容聚焦 C 语言上机环境中文路径排查，无隐私与外链风险。',
+      findings: [],
+    },
+    staticChecks: null,
+  },
+};
+
+export const mockAdminSubmissionDetailDmApproved: AdminSubmissionDetail = {
+  submission: {
+    ...sub8,
+    attachments: [
+      {
+        ...mockAttachmentDmPdf,
+        scan: {
+          detectedMime: 'application/pdf',
+          sha256Verified: true,
+          av: 'clean',
+          entries: null,
+          inflatedBytes: null,
+          engine: 'virustotal',
+          summary: '0/72 报毒',
+          malicious: 0,
+          suspicious: 0,
+          harmless: 67,
+          undetected: 5,
+          totalEngines: 72,
+          reportUrl:
+            'https://www.virustotal.com/gui/file/77ab4c1e3d0a4bb08d2f1c1f8f0b9e1277ab4c1e3d0a4bb08d2f1c1f8f0b9e12',
+        },
+      },
+    ],
+  },
+  author: queueAuthorsBySubmissionId[sub8.id]!,
+  warnings: [],
+  resolution: null,
+  claim: null,
+  diff: { kind: 'none' },
+  previousRevision: null,
+  points: [
+    {
+      reason: 'course_material',
+      min: 30,
+      max: 50,
+      default: 40,
+      mergedIntoLedgerId: null,
+    },
+  ],
+  publicNames: {
+    [mockAttachmentDmPdf.id]: 'discrete-mathematics-graph-solutions',
+  },
+  history: [
+    {
+      action: 'approve',
+      revisionNo: 1,
+      reviewer: '周明远',
+      noteToAuthor: '证明步骤严谨清晰，感谢贡献！',
+      internalNote: '已核对离散数学教材第 7-8 章习题题号无误，原创手写排版清晰。',
+      createdAt: '2026-10-12T10:30:00.000Z',
+    },
+  ],
+  aiPrereview: {
+    enabled: true,
+    status: 'completed',
+    revisionNo: 1,
+    model: 'gemini-3.5-flash-lite',
+    generatedAt: '2026-10-11T16:20:15.000Z',
+    updatedAt: '2026-10-11T16:20:15.000Z',
+    error: null,
+    report: {
+      riskLevel: 'low',
+      summary: '习题解答推导完整，CC BY-SA 4.0 原创授权明确，未检出个人信息。',
+      findings: [],
+    },
+    staticChecks: null,
+  },
+};
+
 export const mockAdminSubmissionDetailsById: Record<string, AdminSubmissionDetail> = {
   [sub1.id]: mockAdminSubmissionDetailOs,
   [sub2.id]: mockAdminSubmissionDetailRevision,
@@ -452,6 +573,8 @@ export const mockAdminSubmissionDetailsById: Record<string, AdminSubmissionDetai
   [sub4.id]: mockAdminSubmissionDetailEvent,
   [sub5.id]: mockAdminSubmissionDetailNet,
   [sub6.id]: mockAdminSubmissionDetailConflict,
+  [sub7.id]: mockAdminSubmissionDetailFaqChanges,
+  [sub8.id]: mockAdminSubmissionDetailDmApproved,
 };
 
 export const mockClaimResponse: z.infer<typeof claimResponseSchema> = {

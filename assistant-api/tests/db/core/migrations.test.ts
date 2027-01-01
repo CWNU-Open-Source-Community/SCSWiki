@@ -43,18 +43,19 @@ beforeAll(async () => {
 }, 30000);
 afterAll(async () => db.close());
 describe('Drizzle migration history', () => {
-  it('is repeatable, has 36 tables and restricts the runtime role', async () => {
+  it('is repeatable, has 37 tables and restricts the runtime role', async () => {
     expect(
       await db.query("SELECT count(*)::int n FROM pg_tables WHERE schemaname='public'"),
-    ).toEqual([{ n: 36 }]);
+    ).toEqual([{ n: 37 }]);
     expect(await db.query('SELECT count(*)::int n FROM drizzle.__drizzle_migrations')).toEqual([
-      { n: 6 },
+      { n: 7 },
     ]);
     for (const table of [
       'bot_digest_state',
       'bot_broadcasts',
       'bot_digest_submissions',
       'bot_broadcast_deliveries',
+      'bot_submission_deliveries',
     ]) {
       expect(
         await db.query(
@@ -434,6 +435,15 @@ checks(
   'webhook_deliveries',
   { bot_client_id: id, notification_id: other },
   { done: { status: 'done' } },
+);
+checks(
+  'bot_submission_deliveries',
+  { dedupe_key: 'status:sub:1:approve', target_key: 'onebot:group:100001' },
+  {
+    status: { status: 'unknown' },
+    attempts: { attempts: -1 },
+    delivered: { status: 'sent' },
+  },
 );
 checks(
   'audit_logs',

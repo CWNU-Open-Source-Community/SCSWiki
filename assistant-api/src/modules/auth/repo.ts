@@ -105,7 +105,7 @@ export async function lockAdmins(tx: Sql) {
 }
 
 export const userFields = `u.id,u.role,u.display_name AS "displayName",u.handle,u.avatar_url AS "avatarUrl",
-    u.git_attribution AS "gitAttribution",(u.password_hash IS NOT NULL) AS "hasPassword",
+    u.git_attribution AS "gitAttribution",u.qq_group_notify_enabled AS "qqGroupNotifyEnabled",(u.password_hash IS NOT NULL) AS "hasPassword",
     coalesce((SELECT sum(points) FROM contribution_entries_effective e WHERE e.user_id=u.id),0)::int AS "totalPoints",
     CASE WHEN EXISTS (
       SELECT 1 FROM contribution_entries_effective e WHERE e.user_id=u.id AND e.kind='legacy_award'

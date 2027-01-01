@@ -45,6 +45,7 @@ export const users = pgTable(
     passwordUpdatedAt: tz('password_updated_at'),
     isProfilePublic: boolean('is_profile_public').notNull().default(true),
     isOnLeaderboard: boolean('is_on_leaderboard').notNull().default(true),
+    qqGroupNotifyEnabled: boolean('qq_group_notify_enabled').notNull().default(true),
     gitAttribution: gitAttributionEnum('git_attribution').notNull().default('alias'), // F5.5
     handleChangedAt: tz('handle_changed_at'),
     createdAt: createdAt(),

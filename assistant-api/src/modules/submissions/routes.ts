@@ -100,9 +100,7 @@ export function registerRoutes(app: FastifyInstance, ctx: Context) {
       await limit(ctx, 'submission.submit', userId, 10, 3600);
       return write;
     });
-    if (ctx.env.aiPrereviewEnabled) {
-      void ctx.redis.publish('scs:worker', '{"type":"wake"}').catch(() => {});
-    }
+    void ctx.redis.publish('scs:worker', '{"type":"wake"}').catch(() => {});
     return result;
   });
   app.post(ROUTES.submissionWithdraw(':id'), async (req) => {

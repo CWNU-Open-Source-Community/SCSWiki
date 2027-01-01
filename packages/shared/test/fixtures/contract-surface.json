@@ -18,6 +18,7 @@
     "GET /admin/jobs",
     "GET /admin/ledger",
     "GET /admin/queue",
+    "GET /admin/submissions",
     "GET /admin/submissions/:id",
     "GET /admin/system",
     "GET /admin/users",

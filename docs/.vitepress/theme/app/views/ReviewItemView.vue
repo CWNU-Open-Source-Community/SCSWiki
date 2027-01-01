@@ -12,6 +12,7 @@ import {
   type AiPrereviewState,
   type ApproveInput,
   type QueueItem,
+  type QueueSummaryCounts,
   type ReviewNoteInput,
 } from '@scswiki/shared/contracts/admin';
 import type { SubmissionDetail } from '@scswiki/shared/contracts/submission-endpoints';
@@ -46,6 +47,7 @@ import ReviewShell, {
   submissionTypeTagClass,
   type QueueCounts,
   type QueueScope,
+  type ResolvedStatusFilter,
   type ReviewConsoleTab,
 } from '../ui/ReviewShell.vue';
 import StateBlock from '../ui/StateBlock.vue';
@@ -109,12 +111,29 @@ const uid = useId();
 const commentInputId = `scs-review-comment-${uid}`;
 
 function parseScopeFromQuery(stateRaw: string, statusRaw: string): QueueScope {
-  if (stateRaw === 'available' || stateRaw === 'mine' || stateRaw === 'all') {
+  if (
+    stateRaw === 'available' ||
+    stateRaw === 'mine' ||
+    stateRaw === 'all' ||
+    stateRaw === 'changes_requested' ||
+    stateRaw === 'resolved'
+  ) {
     return stateRaw;
   }
   if (statusRaw === 'in_review') return 'mine';
   if (statusRaw === 'submitted') return 'available';
+  if (statusRaw === 'changes_requested') return 'changes_requested';
+  if (statusRaw === 'approved' || statusRaw === 'rejected' || statusRaw === 'withdrawn') {
+    return 'resolved';
+  }
   return 'available';
+}
+
+function parseResolvedStatusFromQuery(statusRaw: string): ResolvedStatusFilter {
+  if (statusRaw === 'approved' || statusRaw === 'rejected' || statusRaw === 'withdrawn') {
+    return statusRaw;
+  }
+  return '';
 }
 
 function parseTypeFromQuery(raw: string): SubmissionType | '' {
@@ -135,13 +154,19 @@ function parseTabFromQueryAndHash(rawTab: string): ReviewConsoleTab {
 const queueState = ref<QueueScope>(
   parseScopeFromQuery(query.values.value.state, query.values.value.status),
 );
+const resolvedStatusFilter = ref<ResolvedStatusFilter>(
+  parseResolvedStatusFromQuery(query.values.value.status),
+);
 const typeFilter = ref<SubmissionType | ''>(parseTypeFromQuery(query.values.value.type));
 const requestedTab = ref<ReviewConsoleTab>(parseTabFromQueryAndHash(query.values.value.tab));
 const searchQuery = ref('');
 
 const queueItems = ref<QueueItem[]>([]);
 const allQueueSnapshot = ref<QueueItem[]>([]);
+const serverQueueCounts = ref<QueueSummaryCounts | null>(null);
+const queueNextCursor = ref<string | null>(null);
 const queueLoading = ref(false);
+const queueLoadingMore = ref(false);
 const queueError = ref('');
 
 const selectedId = ref<string>(query.values.value.id || '');
@@ -187,12 +212,43 @@ const isReviewerReady = computed(
 );
 
 const queueCounts = computed<QueueCounts>(() => {
+  if (serverQueueCounts.value) {
+    return {
+      available: serverQueueCounts.value.available,
+      mine: serverQueueCounts.value.mine,
+      all: serverQueueCounts.value.pendingTotal,
+      changesRequested: serverQueueCounts.value.changesRequested,
+      resolved: serverQueueCounts.value.resolved,
+    };
+  }
   const source = allQueueSnapshot.value;
   return {
     available: source.filter((item) => item.status === 'submitted' && item.claim === null).length,
     mine: source.filter((item) => item.claim?.isMine === true).length,
     all: source.length,
+    changesRequested: 0,
+    resolved: 0,
   };
+});
+
+const emptyWorkspaceTitle = computed(() => {
+  if (queueState.value === 'changes_requested') {
+    return '当前没有退回待修改的工单';
+  }
+  if (queueState.value === 'resolved') {
+    return '当前筛选条件下没有已处理工单';
+  }
+  return '当前没有待审核的工单';
+});
+
+const emptyWorkspaceText = computed(() => {
+  if (queueState.value === 'changes_requested') {
+    return '所有曾退回修改的投稿均已重新提交或处理完毕。';
+  }
+  if (queueState.value === 'resolved') {
+    return '可切换上方状态标签回查待审工单或查看下方的 Git 自动同步进度。';
+  }
+  return '待审队列已全部处理完毕。你可以在下方查看已过审投稿的 Git 自动同步进度。';
 });
 
 const returnToPath = computed(() => {
@@ -529,29 +585,43 @@ async function loadQueue(): Promise<void> {
 
   try {
     const api = useApi();
-    const [scopedRes, allRes] = await Promise.all([
-      api.request(ROUTES.adminQueue, {
-        method: 'GET',
-        query: {
-          state: queueState.value,
-          type: typeFilter.value || undefined,
-        },
-        schema: queueResponseSchema,
-      }),
-      queueState.value === 'all' && !typeFilter.value
-        ? Promise.resolve(null)
-        : api
-            .request(ROUTES.adminQueue, {
-              method: 'GET',
-              query: { state: 'all' },
-              schema: queueResponseSchema,
-            })
-            .catch(() => null),
-    ]);
+    const activeStatusParam =
+      queueState.value === 'resolved' && resolvedStatusFilter.value
+        ? resolvedStatusFilter.value
+        : undefined;
+
+    const scopedRes = await api.request(ROUTES.adminQueue, {
+      method: 'GET',
+      query: {
+        state: queueState.value,
+        status: activeStatusParam,
+        type: typeFilter.value || undefined,
+      },
+      schema: queueResponseSchema,
+    });
+
+    let fallbackAllRes: typeof scopedRes | null = null;
+    if (!scopedRes.counts) {
+      fallbackAllRes =
+        queueState.value === 'all' && !typeFilter.value && !activeStatusParam
+          ? scopedRes
+          : await api
+              .request(ROUTES.adminQueue, {
+                method: 'GET',
+                query: { state: 'all' },
+                schema: queueResponseSchema,
+              })
+              .catch(() => null);
+    }
 
     if (seq !== queueReqSeq) return;
     queueItems.value = scopedRes.items;
-    allQueueSnapshot.value = allRes ? allRes.items : scopedRes.items;
+    queueNextCursor.value = scopedRes.nextCursor;
+    queueLoadingMore.value = false;
+    serverQueueCounts.value = scopedRes.counts ?? null;
+    if (fallbackAllRes) {
+      allQueueSnapshot.value = fallbackAllRes.items;
+    }
 
     // Auto-select first ticket if none is currently selected
     if (!selectedId.value && scopedRes.items.length > 0) {
@@ -567,13 +637,67 @@ async function loadQueue(): Promise<void> {
       !scopedRes.items.some((q) => q.id === selectedId.value)
     ) {
       selectedId.value = scopedRes.items[0]!.id;
+    } else if (props.mode === 'queue' && scopedRes.items.length === 0) {
+      selectedId.value = '';
+      detail.value = null;
     }
   } catch (err) {
     if (seq !== queueReqSeq) return;
-    queueError.value = err instanceof ApiError ? err.message : '加载待审工单队列失败，请稍后重试。';
+    queueError.value = err instanceof ApiError ? err.message : '加载审核工单队列失败，请稍后重试。';
   } finally {
     if (seq === queueReqSeq) {
       queueLoading.value = false;
+    }
+  }
+}
+
+async function loadMoreQueue(): Promise<void> {
+  if (
+    !isReviewerReady.value ||
+    queueLoading.value ||
+    queueLoadingMore.value ||
+    !queueNextCursor.value
+  ) {
+    return;
+  }
+
+  const seq = queueReqSeq;
+  const cursor = queueNextCursor.value;
+  queueLoadingMore.value = true;
+  actionError.value = '';
+
+  try {
+    const activeStatusParam =
+      queueState.value === 'resolved' && resolvedStatusFilter.value
+        ? resolvedStatusFilter.value
+        : undefined;
+
+    const moreRes = await useApi().request(ROUTES.adminQueue, {
+      method: 'GET',
+      query: {
+        state: queueState.value,
+        status: activeStatusParam,
+        type: typeFilter.value || undefined,
+        cursor,
+      },
+      schema: queueResponseSchema,
+    });
+
+    if (seq !== queueReqSeq) return;
+    const seenIds = new Set(queueItems.value.map((item) => item.id));
+    const appended = moreRes.items.filter((item) => !seenIds.has(item.id));
+    queueItems.value = [...queueItems.value, ...appended];
+    queueNextCursor.value = moreRes.nextCursor;
+    if (moreRes.counts) {
+      serverQueueCounts.value = moreRes.counts;
+    }
+  } catch (err) {
+    if (seq !== queueReqSeq) return;
+    actionError.value =
+      err instanceof ApiError ? err.message : '加载更多历史工单失败，请稍后重试。';
+  } finally {
+    if (seq === queueReqSeq) {
+      queueLoadingMore.value = false;
     }
   }
 }
@@ -660,12 +784,17 @@ watch(
   () => query.values.value,
   (q) => {
     const nextScope = parseScopeFromQuery(q.state, q.status);
+    const nextResolvedStatus = parseResolvedStatusFromQuery(q.status);
     const nextType = parseTypeFromQuery(q.type);
     const nextTab = parseTabFromQueryAndHash(q.tab);
     let queueChanged = false;
 
     if (nextScope !== queueState.value) {
       queueState.value = nextScope;
+      queueChanged = true;
+    }
+    if (nextResolvedStatus !== resolvedStatusFilter.value) {
+      resolvedStatusFilter.value = nextResolvedStatus;
       queueChanged = true;
     }
     if (nextType !== typeFilter.value) {
@@ -812,9 +941,24 @@ onBeforeUnmount(() => {
 function handleScopeUpdate(next: QueueScope): void {
   if (queueState.value === next) return;
   queueState.value = next;
+  if (next !== 'resolved') {
+    resolvedStatusFilter.value = '';
+  }
+  activeDrawerAction.value = null;
   query.set({
     state: next === 'available' ? undefined : next,
-    status: undefined,
+    status:
+      next === 'resolved' && resolvedStatusFilter.value ? resolvedStatusFilter.value : undefined,
+  });
+  void loadQueue();
+}
+
+function handleResolvedStatusUpdate(next: ResolvedStatusFilter): void {
+  if (resolvedStatusFilter.value === next) return;
+  resolvedStatusFilter.value = next;
+  query.set({
+    state: 'resolved',
+    status: next || undefined,
   });
   void loadQueue();
 }
@@ -1073,14 +1217,13 @@ async function handleAddComment(explicitNote?: string): Promise<void> {
       schema: reviewCommentResponseSchema,
     });
     const nextIdx = current.history.length;
-    const { internalNote: returnedInternal, ...historyEntry } = res.review;
     detail.value = {
       ...current,
-      history: [...current.history, historyEntry],
+      history: [...current.history, res.review],
     };
     localInternalNotes.value = {
       ...localInternalNotes.value,
-      [nextIdx]: returnedInternal,
+      [nextIdx]: res.review.internalNote,
     };
     commentText.value = '';
     if (activeDrawerAction.value === 'internalNote') {
@@ -1127,11 +1270,14 @@ function baseStateClass(state: SubmissionDetail['baseState']): string {
     :items="queueItems"
     :active-id="selectedId"
     :queue-state="queueState"
+    :resolved-status="resolvedStatusFilter"
     :type-filter="typeFilter"
     :search-query="searchQuery"
     :active-tab="activeTab"
     :queue-loading="queueLoading"
     :queue-error="queueError"
+    :has-more="Boolean(queueNextCursor)"
+    :loading-more="queueLoadingMore"
     :counts="queueCounts"
     :reviewed-count="reviewedCount"
     :claims-pending-count="claimsPendingCount"
@@ -1139,11 +1285,13 @@ function baseStateClass(state: SubmissionDetail['baseState']): string {
     :navigation-mode="mode === 'queue' ? 'route' : 'query'"
     :return-to="returnToPath"
     @update:queue-state="handleScopeUpdate"
+    @update:resolved-status="handleResolvedStatusUpdate"
     @update:type-filter="handleTypeUpdate"
     @update:search-query="searchQuery = $event"
     @update:active-tab="handleTabUpdate"
     @select="handleSelectTicket"
     @retry-queue="loadQueue"
+    @load-more="loadMoreQueue"
   >
     <template #claims>
       <ClaimsReviewPanel
@@ -1188,11 +1336,7 @@ function baseStateClass(state: SubmissionDetail['baseState']): string {
         v-if="!selectedId && !queueLoading && queueItems.length === 0"
         class="scs-review-empty-wrap"
       >
-        <StateBlock
-          state="empty"
-          title="当前没有待审核的工单"
-          text="待审队列已全部处理完毕。你可以在下方查看已过审投稿的 Git 自动同步进度。"
-        />
+        <StateBlock state="empty" :title="emptyWorkspaceTitle" :text="emptyWorkspaceText" />
         <SyncPanel />
       </div>
 
@@ -1890,9 +2034,14 @@ function baseStateClass(state: SubmissionDetail['baseState']): string {
                   <span class="scs-review-history__note-label">致投稿人：</span>
                   <p class="scs-review-history__note-body">{{ entry.noteToAuthor }}</p>
                 </div>
-                <div v-if="localInternalNotes[hIdx]" class="scs-review-history__note is-internal">
+                <div
+                  v-if="entry.internalNote || localInternalNotes[hIdx]"
+                  class="scs-review-history__note is-internal"
+                >
                   <span class="scs-review-history__note-label">内部备注：</span>
-                  <p class="scs-review-history__note-body">{{ localInternalNotes[hIdx] }}</p>
+                  <p class="scs-review-history__note-body">
+                    {{ entry.internalNote ?? localInternalNotes[hIdx] }}
+                  </p>
                 </div>
               </li>
             </ol>
