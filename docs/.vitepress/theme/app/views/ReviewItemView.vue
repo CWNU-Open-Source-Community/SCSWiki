@@ -30,7 +30,7 @@ import AsyncButton from '../ui/AsyncButton.vue';
 import AiPrereviewCard from '../ui/AiPrereviewCard.vue';
 import AttachmentList from '../ui/AttachmentList.vue';
 import ClaimsReviewPanel from '../ui/ClaimsReviewPanel.vue';
-import DecisionForm from '../ui/DecisionForm.vue';
+import DecisionForm, { type ReviewDrawerAction } from '../ui/DecisionForm.vue';
 import DiffView, { type DiffMetaRow } from '../ui/DiffView.vue';
 import ReviewShell, {
   avatarInitial,
@@ -153,6 +153,7 @@ const detailErrorState = ref<'error' | 'offline'>('error');
 const claimPending = ref(false);
 const claimCooldown = ref(0);
 const decisionPending = ref(false);
+const activeDrawerAction = ref<ReviewDrawerAction | null>(null);
 const commentText = ref('');
 const commentPending = ref(false);
 const commentCooldown = ref(0);
@@ -175,6 +176,7 @@ let asyncCheckPollTicks = 0;
 let queueReqSeq = 0;
 let detailReqSeq = 0;
 let claimsCountSeq = 0;
+let inFlightDetailId = '';
 
 const isReviewerReady = computed(
   () =>
@@ -584,10 +586,13 @@ async function loadDetail(id: string): Promise<void> {
   }
 
   const seq = ++detailReqSeq;
+  inFlightDetailId = id;
   detailLoading.value = true;
   detailError.value = '';
   compareAgainstBase.value = false;
   previewRawMarkdown.value = false;
+  activeDrawerAction.value = null;
+  commentText.value = '';
   localInternalNotes.value = {};
 
   try {
@@ -610,6 +615,7 @@ async function loadDetail(id: string): Promise<void> {
   } finally {
     if (seq === detailReqSeq) {
       detailLoading.value = false;
+      inFlightDetailId = '';
     }
   }
 }
@@ -679,7 +685,7 @@ watch(
 );
 
 watch(selectedId, (nextId, prevId) => {
-  if (nextId && nextId !== prevId && isReviewerReady.value) {
+  if (nextId && nextId !== prevId && isReviewerReady.value && nextId !== inFlightDetailId) {
     actionError.value = '';
     void loadDetail(nextId);
   }
@@ -823,6 +829,9 @@ function handleTypeUpdate(next: SubmissionType | ''): void {
 function handleTabUpdate(next: ReviewConsoleTab): void {
   if (next === 'claims' && !isAdmin.value) return;
   if (requestedTab.value === next) return;
+  if (next !== 'tickets') {
+    activeDrawerAction.value = null;
+  }
   requestedTab.value = next;
   if (typeof window !== 'undefined' && window.location.hash) {
     const cleanUrl = `${window.location.pathname}${window.location.search}`;
@@ -931,6 +940,7 @@ async function ensureClaimedBeforeDecision(current: AdminSubmissionDetail): Prom
 }
 
 async function advanceAfterDecision(decidedId: string, notice: string): Promise<void> {
+  activeDrawerAction.value = null;
   reviewedCount.value += 1;
   actionNotice.value = notice;
 
@@ -944,10 +954,12 @@ async function advanceAfterDecision(decidedId: string, notice: string): Promise<
     const nextCandidate =
       (oldIdx >= 0 ? remaining[Math.min(oldIdx, remaining.length - 1)] : remaining[0]) ??
       remaining[0]!;
+    inFlightDetailId = nextCandidate.id;
     selectedId.value = nextCandidate.id;
     if (props.mode === 'item') {
       query.set({ id: nextCandidate.id });
     }
+    await loadDetail(nextCandidate.id);
   } else if (props.mode === 'queue') {
     selectedId.value = '';
     detail.value = null;
@@ -1038,10 +1050,10 @@ async function handleRejectDecision(input: ReviewNoteInput): Promise<void> {
   }
 }
 
-async function handleAddComment(): Promise<void> {
+async function handleAddComment(explicitNote?: string): Promise<void> {
   const current = detail.value;
   if (!current || commentPending.value) return;
-  const trimmed = commentText.value.trim();
+  const trimmed = (explicitNote ?? commentText.value).trim();
   if (!trimmed) {
     actionError.value = '请先输入内部审核备注内容。';
     return;
@@ -1071,6 +1083,9 @@ async function handleAddComment(): Promise<void> {
       [nextIdx]: returnedInternal,
     };
     commentText.value = '';
+    if (activeDrawerAction.value === 'internalNote') {
+      activeDrawerAction.value = null;
+    }
     actionNotice.value = '已添加仅维护者可见的内部备注。';
   } catch (err) {
     if (err instanceof ApiError) {
@@ -1198,10 +1213,11 @@ function baseStateClass(state: SubmissionDetail['baseState']): string {
         />
       </div>
 
-      <!-- Active Ticket Full Review Panel matching review-console-desktop-v01.jpg -->
+      <!-- Active Ticket Full Review Panel -->
       <article
         v-else-if="detail"
         class="scs-review-detail"
+        :class="{ 'is-drawer-open': activeDrawerAction !== null }"
         :aria-labelledby="`scs-ticket-title-${uid}`"
       >
         <!-- 1. Top Ticket Metadata Header -->
@@ -1870,16 +1886,18 @@ function baseStateClass(state: SubmissionDetail['baseState']): string {
                     第 {{ entry.revisionNo }} 版 · {{ formatDateTime(entry.createdAt) }}
                   </span>
                 </div>
-                <p v-if="entry.noteToAuthor" class="scs-review-history__note">
-                  致投稿人：{{ entry.noteToAuthor }}
-                </p>
-                <p v-if="localInternalNotes[hIdx]" class="scs-review-history__note is-internal">
-                  内部备注：{{ localInternalNotes[hIdx] }}
-                </p>
+                <div v-if="entry.noteToAuthor" class="scs-review-history__note">
+                  <span class="scs-review-history__note-label">致投稿人：</span>
+                  <p class="scs-review-history__note-body">{{ entry.noteToAuthor }}</p>
+                </div>
+                <div v-if="localInternalNotes[hIdx]" class="scs-review-history__note is-internal">
+                  <span class="scs-review-history__note-label">内部备注：</span>
+                  <p class="scs-review-history__note-body">{{ localInternalNotes[hIdx] }}</p>
+                </div>
               </li>
             </ol>
 
-            <form class="scs-review-comment-form" novalidate @submit.prevent="handleAddComment">
+            <form class="scs-review-comment-form" novalidate @submit.prevent="handleAddComment()">
               <label :for="commentInputId" class="scs-review-comment-form__label">
                 添加内部备注（仅维护者可见，不会发送给投稿人）
               </label>
@@ -1887,10 +1905,10 @@ function baseStateClass(state: SubmissionDetail['baseState']): string {
                 <textarea
                   :id="commentInputId"
                   v-model="commentText"
-                  rows="2"
+                  rows="3"
                   maxlength="2000"
                   class="scs-textarea scs-review-comment-form__input"
-                  placeholder="记录来源核验情况、版权核实细节或交接备注（支持 Ctrl/Cmd + Enter 提交）"
+                  placeholder="记录来源核验情况、版权核实细节或交接备注（支持换行分点，Ctrl/Cmd + Enter 提交）"
                   @keydown="handleCommentKeydown"
                 />
                 <AsyncButton
@@ -1906,7 +1924,7 @@ function baseStateClass(state: SubmissionDetail['baseState']): string {
           </section>
         </div>
 
-        <!-- 4. Sticky Bottom Reviewer Footer: Visible MCP Touch Hint (§4.5) + 68px Decision Action Bar -->
+        <!-- 4. Sticky Bottom Reviewer Footer: Visible MCP Touch Hint (§4.5) + Slim Action Bar & Side Drawer -->
         <div class="scs-review-sticky-foot">
           <div
             v-if="detail.submission.submittedVia === 'mcp'"
@@ -1918,11 +1936,18 @@ function baseStateClass(state: SubmissionDetail['baseState']): string {
           </div>
 
           <DecisionForm
+            v-model:active-action="activeDrawerAction"
+            v-model:internal-comment="commentText"
             :submission="detail"
             :pending="decisionPending"
+            :comment-pending="commentPending"
+            :comment-cooldown="commentCooldown"
+            :submit-error="actionError"
             @approve="handleApproveDecision"
             @request-changes="handleRequestChangesDecision"
             @reject="handleRejectDecision"
+            @add-comment="handleAddComment"
+            @clear-error="actionError = ''"
           />
         </div>
       </article>
@@ -2378,13 +2403,31 @@ function baseStateClass(state: SubmissionDetail['baseState']): string {
 }
 
 .scs-review-history__note {
-  margin: 0 !important;
-  color: var(--scs-text-primary) !important;
-  font-size: 12.5px !important;
-  line-height: 1.5 !important;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--scs-text-primary);
+  font-size: 12.5px;
+  line-height: 1.55;
 }
 
-.scs-review-history__note.is-internal {
+.scs-review-history__note-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--scs-text-secondary);
+}
+
+.scs-review-history__note-body {
+  margin: 0 !important;
+  color: inherit !important;
+  font-size: 12.5px !important;
+  line-height: 1.6 !important;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.scs-review-history__note.is-internal .scs-review-history__note-label,
+.scs-review-history__note.is-internal .scs-review-history__note-body {
   color: var(--scs-info-text) !important;
 }
 
@@ -2408,15 +2451,53 @@ function baseStateClass(state: SubmissionDetail['baseState']): string {
 }
 
 .scs-review-comment-form__input {
-  min-height: 54px;
+  height: auto;
+  field-sizing: content;
+  min-height: 76px;
+  min-block-size: 3lh;
+  max-block-size: 12lh;
+  resize: vertical;
   font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
 }
 
 .scs-review-sticky-foot {
   margin-top: auto;
   position: sticky;
   bottom: 0;
-  z-index: 8;
+  z-index: 20;
+}
+
+@media (min-width: 1180px) {
+  .scs-review-detail.is-drawer-open {
+    padding-inline-end: min(440px, 42vw);
+  }
+
+  .scs-review-detail.is-drawer-open .scs-decision-form__bar-hint {
+    display: none;
+  }
+}
+
+@media (min-width: 1180px) and (max-width: 1520px) {
+  .scs-review-detail.is-drawer-open .scs-diff--auto .scs-diff__split-head,
+  .scs-review-detail.is-drawer-open .scs-diff--auto .scs-diff__split-body {
+    display: none;
+  }
+
+  .scs-review-detail.is-drawer-open .scs-diff--auto .scs-diff__unified-head,
+  .scs-review-detail.is-drawer-open .scs-diff--auto .scs-diff__unified-body {
+    display: block;
+  }
+
+  .scs-review-detail.is-drawer-open .scs-review-compare-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .scs-review-detail.is-drawer-open .scs-review-compare-col + .scs-review-compare-col {
+    border-left: 0;
+    border-top: 1px solid var(--scs-line);
+  }
 }
 
 .scs-review-mcp-hint {

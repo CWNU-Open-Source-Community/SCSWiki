@@ -349,7 +349,7 @@ test.describe('Track F core interactive flows, 5 preset forms, review console & 
     await expect(page.locator('h1')).toContainText('计算机操作系统');
   });
 
-  test('enforces strict 0-2px radii in maintainer review console and executes approve & request-changes', async ({
+  test('enforces strict 0-2px radii in maintainer review console, uses non-blocking drawer per action, and preserves multiline feedback', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 810 });
@@ -361,18 +361,25 @@ test.describe('Track F core interactive flows, 5 preset forms, review console & 
     await expect(page.locator('.scs-diff').first()).toBeVisible();
     await expect(page.locator('.scs-admin-action-bar')).toBeVisible();
 
-    const squareSelectors = [
+    // Bottom sticky bar is slim: only clean action triggers, no inline selects/inputs/textareas
+    await expect(
+      page.locator(
+        '.scs-admin-action-bar input, .scs-admin-action-bar select, .scs-admin-action-bar textarea',
+      ),
+    ).toHaveCount(0);
+
+    const barSquareSelectors = [
       '.scs-admin-toolbar',
       '.scs-admin-queue-item',
       '.scs-admin-queue__search input[type="search"]',
       '.scs-diff',
-      '.scs-decision-form__score-select',
-      '.scs-decision-form input[name="noteToAuthor"]',
-      '.scs-decision-form__actions button:has-text("退回修改")',
-      '.scs-decision-form__approve-btn',
+      '.scs-decision-form__trigger-internal',
+      '.scs-decision-form__trigger-changes',
+      '.scs-decision-form__trigger-reject',
+      '.scs-decision-form__trigger-approve',
     ] as const;
 
-    for (const selector of squareSelectors) {
+    for (const selector of barSquareSelectors) {
       const target = page.locator(selector).first();
       await expect(target, selector).toBeVisible();
       const radii = await target.evaluate((el) => {
@@ -396,20 +403,141 @@ test.describe('Track F core interactive flows, 5 preset forms, review console & 
       .evaluate((el) => Number.parseFloat(window.getComputedStyle(el).borderTopLeftRadius));
     expect(avatarRadius).toBeGreaterThanOrEqual(14);
 
-    // 1. Approve first ticket
-    await page
-      .locator('.scs-decision-form input[name="noteToAuthor"]')
-      .fill('考点梳理完整，排版规范，予以通过');
-    await page.locator('.scs-decision-form__approve-btn').click();
-    await expect(page.locator('.scs-admin-toolbar__stat')).toContainText('本次已审 1 条');
+    const drawer = page.locator('dialog.scs-review-drawer');
 
-    // 2. Request changes on next ticket with reviewer feedback
-    await expect(page.locator('.scs-decision-form input[name="noteToAuthor"]')).toHaveValue('');
-    await page
-      .locator('.scs-decision-form input[name="noteToAuthor"]')
-      .fill('请补充教务处通知发布日期以便核对');
-    await page.locator('.scs-decision-form__actions button:has-text("退回修改")').click();
+    // 1. Open 审核通过 drawer for first ticket (course_material with attachment)
+    await page.locator('.scs-decision-form__trigger-approve').click();
+    await expect(drawer).toBeVisible();
+    await expect(drawer.locator('input[name="publicName"]')).toBeVisible();
+    await expect(drawer.locator('.scs-decision-form__score-select')).toBeVisible();
+    await expect(drawer.locator('textarea[name="noteToAuthor"]')).toBeVisible();
+    await expect(drawer.locator('.scs-review-drawer__chip')).toHaveCount(0);
+
+    // Verify strict 0-2px radii inside the drawer too
+    for (const selector of [
+      'dialog.scs-review-drawer',
+      'dialog.scs-review-drawer .scs-decision-form__score-select',
+      'dialog.scs-review-drawer textarea[name="noteToAuthor"]',
+      'dialog.scs-review-drawer .scs-decision-form__approve-btn',
+    ] as const) {
+      const target = page.locator(selector).first();
+      const radii = await target.evaluate((el) => {
+        const style = window.getComputedStyle(el);
+        return [
+          Number.parseFloat(style.borderTopLeftRadius),
+          Number.parseFloat(style.borderTopRightRadius),
+          Number.parseFloat(style.borderBottomLeftRadius),
+          Number.parseFloat(style.borderBottomRightRadius),
+        ];
+      });
+      for (const r of radii) expect(r, selector).toBeLessThanOrEqual(2);
+    }
+
+    // Non-blocking check: page is NOT modal/inert and left content stays interactive while drawer is open
+    const isModal = await drawer.evaluate((el) => el.matches(':modal'));
+    expect(isModal).toBe(false);
+    const attachmentToggle = page.locator('.scs-admin-attachments__toggle').first();
+    await attachmentToggle.click();
+    await expect(attachmentToggle).toHaveAttribute('aria-expanded', 'true');
+
+    // Esc safely closes drawer without submitting
+    await page.keyboard.press('Escape');
+    await expect(drawer).not.toBeVisible();
+    await expect(page.locator('.scs-admin-toolbar__stat')).not.toContainText('本次已审 1 条');
+
+    // Reopen 审核通过 drawer and approve with multiline note
+    await page.locator('.scs-decision-form__trigger-approve').click();
+    await expect(drawer).toBeVisible();
+    await drawer
+      .locator('textarea[name="noteToAuthor"]')
+      .fill('考点梳理完整，排版规范：\n- 章节结构清晰\n- 感谢整理共享');
+    await drawer.locator('.scs-decision-form__approve-btn').click();
+    await expect(drawer).not.toBeVisible();
+    await expect(page.locator('.scs-admin-toolbar__stat')).toContainText('本次已审 1 条');
+    await expect(page.locator('.scs-review-head__title')).toContainText(
+      '更新 2026 年计算机学院转专业考核细则',
+    );
+
+    // 2. On second ticket, verify 内部备注 drawer is isolated and renders multiline history with pre-wrap
+    await page.locator('.scs-decision-form__trigger-internal').click();
+    await expect(drawer).toBeVisible();
+    await expect(drawer.locator('select[name="points"]')).toHaveCount(0);
+    await expect(drawer.locator('textarea[name="noteToAuthor"]')).toHaveCount(0);
+    const internalText = '内部核验记录：\n1. 已查验学院官网通知\n2. 需作者补全发布日期';
+    await drawer.locator('textarea[name="internalNote"]').fill(internalText);
+    await drawer.locator('.scs-decision-form__submit-internal').click();
+    await expect(drawer).not.toBeVisible();
+
+    const historyNote = page.locator('.scs-review-history__note-body').last();
+    await expect(historyNote).toHaveText(internalText);
+    const historyWhiteSpace = await historyNote.evaluate(
+      (el) => window.getComputedStyle(el).whiteSpace,
+    );
+    expect(historyWhiteSpace).toBe('pre-wrap');
+
+    // 3. Open 退回修改 drawer: hides points/publicNames, appends quick reason chips + custom line, preserves newlines
+    await page.locator('.scs-decision-form__trigger-changes').click();
+    await expect(drawer).toBeVisible();
+    await expect(drawer.locator('select[name="points"]')).toHaveCount(0);
+    await expect(drawer.locator('input[name="publicName"]')).toHaveCount(0);
+
+    const noteTextarea = drawer.locator('textarea[name="noteToAuthor"]');
+    await expect(noteTextarea).toHaveValue('');
+
+    // Empty submit triggers inline validation without closing drawer
+    await drawer.locator('.scs-decision-form__submit-changes').click();
+    await expect(drawer.locator('.scs-review-drawer__alert')).toContainText('至少 2 个字');
+
+    // Click quick chips to append bullet lines, then press Enter to add a 3rd custom line
+    await drawer.getByRole('button', { name: '+ 隐私边界' }).click();
+    await drawer.getByRole('button', { name: '+ 死链 / 外链' }).click();
+    await noteTextarea.press('Enter');
+    await page.keyboard.type('- 补充要求：请注明 2026 年教务处通知发布日期');
+
+    const submittedMultiline = await noteTextarea.inputValue();
+    expect(submittedMultiline.split('\n')).toHaveLength(3);
+
+    await drawer.locator('.scs-decision-form__submit-changes').click();
+    await expect(drawer).not.toBeVisible();
     await expect(page.locator('.scs-admin-toolbar__stat')).toContainText('本次已审 2 条');
+
+    // 4. Navigate via SPA (preserving in-memory mock state) to verify notifications & contributor detail render multiline feedback with pre-wrap
+    await page.locator('.scs-admin-toolbar__link').click();
+    await expect(page.locator('.scs-account-trigger')).toBeVisible();
+    await page.locator('.scs-account-trigger').click();
+    await page.locator('.scs-account-panel a[href="/account/contributions"]').click();
+
+    const notifBody = page.locator('.scs-notif-item__body').first();
+    await expect(notifBody).toHaveText(submittedMultiline);
+    expect(await notifBody.evaluate((el) => window.getComputedStyle(el).whiteSpace)).toBe(
+      'pre-wrap',
+    );
+
+    await page.locator('.scs-notif-item').first().locator('.scs-notif-link').click();
+    const authorNoteBody = page.locator('.scs-review-note__body');
+    await expect(authorNoteBody).toHaveText(submittedMultiline);
+    expect(await authorNoteBody.evaluate((el) => window.getComputedStyle(el).whiteSpace)).toBe(
+      'pre-wrap',
+    );
+
+    // 5. Mobile bottom-sheet adaptation (360px & 320px) with zero horizontal overflow
+    for (const vp of [
+      { width: 360, height: 800 },
+      { width: 320, height: 720 },
+    ] as const) {
+      await page.setViewportSize(vp);
+      await page.goto('/review/');
+      await expect(page.locator('.scs-admin-action-bar')).toBeVisible();
+      await page.locator('.scs-decision-form__trigger-reject').click();
+      await expect(drawer).toBeVisible();
+      await expect(page.locator('.scs-review-drawer-backdrop')).toBeVisible();
+      const fitsViewport = await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      );
+      expect(fitsViewport, `mobile review drawer overflow @ ${vp.width}px`).toBe(true);
+      await page.locator('.scs-review-drawer__close').click();
+      await expect(drawer).not.toBeVisible();
+    }
   });
 
   test('aligns the privacy and Git attribution controls on the account page', async ({ page }) => {

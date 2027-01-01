@@ -1758,6 +1758,17 @@ async function dispatchMockRequest(
         sub.decidedAt = stamp;
       }
     }
+    store.notifications.unshift({
+      id: makeUuid(),
+      kind: decision === 'reject' ? 'submission.rejected' : 'submission.changes_requested',
+      payload: {
+        submissionId: id,
+        title: detail.submission.title,
+        noteToAuthor,
+      },
+      readAt: null,
+      createdAt: stamp,
+    });
     store.queue = store.queue.filter((q) => q.id !== id);
 
     return {

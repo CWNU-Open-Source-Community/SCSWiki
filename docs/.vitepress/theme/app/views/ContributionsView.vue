@@ -860,7 +860,9 @@ a.scs-ledger-item__title:hover {
   margin: 0 !important;
   color: var(--scs-text-secondary) !important;
   font-size: 13px !important;
-  line-height: 1.55 !important;
+  line-height: 1.6 !important;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .scs-notif-item__actions {

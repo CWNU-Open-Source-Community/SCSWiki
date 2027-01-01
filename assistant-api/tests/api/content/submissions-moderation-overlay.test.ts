@@ -2287,4 +2287,169 @@ describe('G5 + G9 + G12 submissions, attachments, moderation, takedown, merge ru
     const resolvedChat = await legacyChat('请问宿舍 ResolvedOverlayToken 饮水机');
     expect(resolvedChat.answer).toContain('ResolvedOverlayToken');
   });
+
+  it('preserves multiline newlines in review comments, request-changes, and reject notes across API and notifications', async () => {
+    const mlStudent = await testUser(ctx, 'student');
+    const draft = await apiSuccess(
+      {
+        method: 'POST',
+        url: ROUTES.submissions,
+        headers: { ...mlStudent.headers, 'idempotency-key': idem('ml-create') },
+        payload: {
+          creditMode: 'public',
+          payload: {
+            type: 'faq_guide',
+            kind: 'faq',
+            target: '/start/faq',
+            question: '多行审核意见换行保留测试问题',
+            answer:
+              '这是一条用于验证多行审核意见、内部备注和站内通知完整保留换行符的测试问答正文内容。',
+            sourceType: 'experience',
+          },
+        },
+      },
+      submissionResponseSchema,
+      201,
+    );
+
+    const submitted = await apiSuccess(
+      {
+        method: 'POST',
+        url: ROUTES.submissionSubmit(draft.id),
+        headers: { ...mlStudent.headers, 'idempotency-key': idem('ml-submit') },
+        payload: {
+          lockVersion: draft.lockVersion,
+          confirmPrivacy: true,
+          confirmLicense: true,
+        },
+      },
+      submissionResponseSchema,
+    );
+
+    const multilineInternal = '内部核验记录：\n1. 已核对来源页面\n2. 需请作者补充操作步骤';
+    const commentRes = await apiSuccess(
+      {
+        method: 'POST',
+        url: ROUTES.adminSubmissionComments(draft.id),
+        headers: reviewer.headers,
+        payload: {
+          revisionNo: submitted.currentRevisionNo,
+          internalNote: multilineInternal,
+        },
+      },
+      reviewCommentResponseSchema,
+      201,
+    );
+    expect(commentRes.review.internalNote).toBe(multilineInternal);
+
+    await apiSuccess(
+      {
+        method: 'POST',
+        url: ROUTES.adminSubmissionClaim(draft.id),
+        headers: reviewer.headers,
+        payload: {},
+      },
+      claimResponseSchema,
+    );
+
+    const multilineFeedback =
+      '请按以下两点补充修改：\n1. 补充具体报错信息与排查步骤\n2. 移除失效外部链接\n\n修改后可直接重新提交。';
+    const reqChanges = await apiSuccess(
+      {
+        method: 'POST',
+        url: ROUTES.adminSubmissionRequestChanges(draft.id),
+        headers: { ...reviewer.headers, 'idempotency-key': idem('ml-req-changes') },
+        payload: {
+          revisionNo: submitted.currentRevisionNo,
+          noteToAuthor: multilineFeedback,
+        },
+      },
+      reviewDecisionResponseSchema,
+    );
+    expect(reqChanges.submission.status).toBe('changes_requested');
+
+    const adminDetail = await apiSuccess(
+      {
+        method: 'GET',
+        url: ROUTES.adminSubmission(draft.id),
+        headers: reviewer.headers,
+      },
+      adminSubmissionResponseSchema,
+    );
+    expect(
+      adminDetail.history.find((entry) => entry.action === 'request_changes')?.noteToAuthor,
+    ).toBe(multilineFeedback);
+
+    const authorDetail = await apiSuccess(
+      {
+        method: 'GET',
+        url: ROUTES.submission(draft.id),
+        headers: mlStudent.headers,
+      },
+      submissionResponseSchema,
+    );
+    expect(authorDetail.latestReview?.noteToAuthor).toBe(multilineFeedback);
+
+    const notifs = await apiSuccess(
+      {
+        method: 'GET',
+        url: ROUTES.meNotifications,
+        headers: mlStudent.headers,
+      },
+      notificationsResponseSchema,
+    );
+    const matchedNotif = notifs.items.find(
+      (item) =>
+        item.kind === 'submission.changes_requested' && item.payload.submissionId === draft.id,
+    );
+    expect(matchedNotif?.payload.noteToAuthor).toBe(multilineFeedback);
+
+    // Resubmit and reject with multiline note -> verify newline preservation on reject as well
+    const resubmitted = await apiSuccess(
+      {
+        method: 'POST',
+        url: ROUTES.submissionSubmit(draft.id),
+        headers: { ...mlStudent.headers, 'idempotency-key': idem('ml-resubmit') },
+        payload: {
+          lockVersion: authorDetail.lockVersion,
+          confirmPrivacy: true,
+          confirmLicense: true,
+        },
+      },
+      submissionResponseSchema,
+    );
+    await apiSuccess(
+      {
+        method: 'POST',
+        url: ROUTES.adminSubmissionClaim(draft.id),
+        headers: reviewer.headers,
+        payload: {},
+      },
+      claimResponseSchema,
+    );
+    const multilineReject = '不予收录原因：\n- 与现有条目高度重复\n- 缺少公开来源依据';
+    const rejected = await apiSuccess(
+      {
+        method: 'POST',
+        url: ROUTES.adminSubmissionReject(draft.id),
+        headers: { ...reviewer.headers, 'idempotency-key': idem('ml-reject') },
+        payload: {
+          revisionNo: resubmitted.currentRevisionNo,
+          noteToAuthor: multilineReject,
+        },
+      },
+      reviewDecisionResponseSchema,
+    );
+    expect(rejected.submission.status).toBe('rejected');
+
+    const authorAfterReject = await apiSuccess(
+      {
+        method: 'GET',
+        url: ROUTES.submission(draft.id),
+        headers: mlStudent.headers,
+      },
+      submissionResponseSchema,
+    );
+    expect(authorAfterReject.latestReview?.noteToAuthor).toBe(multilineReject);
+  });
 });

@@ -151,14 +151,56 @@ test.describe('Track F Axe accessibility scan, API outage resilience & live desk
       await collectSeriousOrCriticalAxe(page, target, `${target.url} (student light)`, failures);
     }
 
-    // 3. Reviewer-authenticated F2.1 review console pages (2 routes) in light & dark theme
-    await setSessionAndTheme(page, 'reviewer', 'light');
-    for (const target of F21_REVIEWER_PAGES) {
-      await collectSeriousOrCriticalAxe(page, target, `${target.url} (reviewer light)`, failures);
-    }
-    await setSessionAndTheme(page, 'reviewer', 'dark');
-    for (const target of F21_REVIEWER_PAGES) {
-      await collectSeriousOrCriticalAxe(page, target, `${target.url} (reviewer dark)`, failures);
+    // 3. Reviewer-authenticated F2.1 review console pages (2 routes) in light & dark theme (closed & open drawer)
+    for (const theme of ['light', 'dark'] as const) {
+      await setSessionAndTheme(page, 'reviewer', theme);
+      for (const target of F21_REVIEWER_PAGES) {
+        await collectSeriousOrCriticalAxe(
+          page,
+          target,
+          `${target.url} (reviewer ${theme})`,
+          failures,
+        );
+      }
+
+      // Also scan the non-blocking review drawer open in both approve & request-changes states
+      await page.goto('/review/');
+      await expect(page.locator('.scs-decision-form__trigger-changes')).toBeVisible();
+      await page.locator('.scs-decision-form__trigger-changes').click();
+      await expect(page.locator('dialog.scs-review-drawer')).toBeVisible();
+      const changesReport = await new AxeBuilder({ page }).analyze();
+      const changesSevere = changesReport.violations.filter(
+        (v) => v.impact === 'serious' || v.impact === 'critical',
+      );
+      if (changesSevere.length > 0) {
+        failures.push({
+          page: `/review/ [requestChanges drawer] (reviewer ${theme})`,
+          violations: changesSevere.map((v) => ({
+            id: v.id,
+            impact: v.impact,
+            help: v.help,
+            nodes: v.nodes.map((n) => ({ target: n.target, failureSummary: n.failureSummary })),
+          })),
+        });
+      }
+
+      await page.locator('.scs-decision-form__trigger-approve').click();
+      await expect(page.locator('dialog.scs-review-drawer input[name="publicName"]')).toBeVisible();
+      const approveReport = await new AxeBuilder({ page }).analyze();
+      const approveSevere = approveReport.violations.filter(
+        (v) => v.impact === 'serious' || v.impact === 'critical',
+      );
+      if (approveSevere.length > 0) {
+        failures.push({
+          page: `/review/ [approve drawer] (reviewer ${theme})`,
+          violations: approveSevere.map((v) => ({
+            id: v.id,
+            impact: v.impact,
+            help: v.help,
+            nodes: v.nodes.map((n) => ({ target: n.target, failureSummary: n.failureSummary })),
+          })),
+        });
+      }
     }
 
     // 4. Dark theme spot-check across student & reader pages
