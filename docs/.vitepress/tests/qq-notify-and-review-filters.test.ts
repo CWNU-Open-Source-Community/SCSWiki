@@ -157,6 +157,70 @@ describe('QQ group @reminder settings & review console multi-status queue filter
     wrapper.unmount();
   });
 
+  it('displays dual QQ channel status (群聊身份 vs 单聊私信通道), maintainer C2C binding prompt, and disambiguated unbind button aria-labels', async () => {
+    window.history.replaceState({}, '', '/account/qq');
+    setAuthenticatedSession(mockReviewerSession);
+
+    let returnBothChannels = false;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(typeof input === 'string' ? input : input.toString());
+        if (url.pathname === '/api/v1/me/qq/bindings') {
+          return jsonResponse({
+            items: returnBothChannels
+              ? [
+                  ...mockQqBindingsResponse.items,
+                  {
+                    id: 'a3b43001-7c3d-4e4f-8a51-334455667702',
+                    botName: 'SCSWiki 学院知识库助手',
+                    platform: 'qq_official',
+                    externalIdKind: 'user_openid',
+                    externalUserMasked: 'C3D4…99E1',
+                    boundAt: '2026-10-18T12:00:00.000Z',
+                  },
+                ]
+              : mockQqBindingsResponse.items,
+            nextCursor: null,
+          });
+        }
+        return jsonResponse({ error: { code: 'not_found', message: url.pathname } }, 404);
+      }),
+    );
+
+    const wrapper = mount(QqBindingView, { attachTo: document.body });
+    await flushPromises();
+    await nextTick();
+
+    // Initially only member_openid is bound: group channel is 已绑定, C2C channel is 未开通, maintainer tip is visible
+    expect(wrapper.get('[data-channel="group"]').text()).toContain('已绑定');
+    expect(wrapper.get('[data-channel="c2c"]').text()).toContain('未开通');
+    expect(wrapper.find('.scs-qq-maintainer-tip').exists()).toBe(true);
+    expect(wrapper.get('.scs-qq-maintainer-tip').text()).toContain('私聊 QQ');
+
+    // Refresh after binding C2C user_openid -> both channels active, maintainer tip disappears, unbind buttons have distinct aria-labels
+    returnBothChannels = true;
+    const refreshBtn = wrapper.findAll('button').find((b) => b.text().includes('刷新列表'))!;
+    await refreshBtn.trigger('click');
+    await flushPromises();
+    await nextTick();
+
+    expect(wrapper.get('[data-channel="group"]').text()).toContain('已绑定');
+    expect(wrapper.get('[data-channel="c2c"]').text()).toContain('已开通');
+    expect(wrapper.find('.scs-qq-maintainer-tip').exists()).toBe(false);
+
+    const unbindButtons = wrapper.findAll('button').filter((b) => b.text().trim() === '解除绑定');
+    expect(unbindButtons).toHaveLength(2);
+    const ariaLabels = unbindButtons.map((b) => b.attributes('aria-label') ?? '');
+    expect(ariaLabels[0]).toContain('解除绑定');
+    expect(ariaLabels[0]).toContain('群聊身份');
+    expect(ariaLabels[1]).toContain('解除绑定');
+    expect(ariaLabels[1]).toContain('单聊私信通道');
+    expect(ariaLabels[0]).not.toBe(ariaLabels[1]);
+
+    wrapper.unmount();
+  });
+
   it('switches review sidebar across 待审核 / 我认领 / 待修改 / 已处理, isolates top pendingTotal count, and supports internal notes on historical tickets', async () => {
     setAuthenticatedSession(mockReviewerSession);
 

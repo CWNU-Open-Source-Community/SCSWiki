@@ -1,6 +1,8 @@
 import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 import { z } from 'zod';
 import { QqUnsafeError, assertQqSafe, qqOfficialValidationSchema } from '@scswiki/shared';
+import type { Env } from '../env';
+import { open } from '../lib/crypto-box';
 
 function key(secret: string) {
   if (!secret) throw new Error('Missing QQ configuration');
@@ -36,18 +38,33 @@ export function verifyEvent(secret: string, timestamp: string, raw: Buffer, sign
   );
 }
 
+export class QqAuthTransportError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = 'QqAuthTransportError';
+  }
+}
+
 const origin = 'https://api.bot.qq.com';
 const accessTokens = new Map<string, { value: string; expires: number }>();
 async function access(appId: string, clientSecret: string, refresh: boolean) {
   const cached = accessTokens.get(appId);
   if (!refresh && cached && cached.expires > Date.now()) return cached.value;
-  const response = await fetch(origin + '/app/getAppAccessToken', {
-    method: 'POST',
-    redirect: 'error',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ appId, clientSecret }),
-    signal: AbortSignal.timeout(5000),
-  });
+  let response: Response;
+  try {
+    response = await fetch(origin + '/app/getAppAccessToken', {
+      method: 'POST',
+      redirect: 'error',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ appId, clientSecret }),
+      signal: AbortSignal.timeout(5000),
+    });
+  } catch (error) {
+    throw new QqAuthTransportError('QQ token transport failed', { cause: error });
+  }
+  if (response.status >= 500 || response.status === 429) {
+    throw new QqAuthTransportError(`QQ token HTTP ${response.status}`);
+  }
   const data = z
     .object({
       access_token: z.string().min(1),
@@ -65,6 +82,17 @@ async function access(appId: string, clientSecret: string, refresh: boolean) {
 
 export const QQ_BLOCK_CACHE_TTL_MS = 10 * 60_000;
 
+export const QQ_PROACTIVE_DISABLED_CODE = 40034105;
+export const QQ_QUIET_HOURS_CODE = 40034107;
+
+export const QQ_PROACTIVE_QUOTA_CODES = new Set([
+  22009, 304023, 304045, 304046, 304047, 304048, 304049, 304050, 40034130,
+]);
+
+export const QQ_PROACTIVE_PERMISSION_CODES = new Set([
+  11253, 11254, 11281, 11282, 304022, 304024, 40034101, 40034102, 40034104, 40034111, 40054005,
+]);
+
 const KEYBOARD_REJECT_CODES = new Set([
   304037, 304038, 305007, 40034029, 40034106, 40034108, 40034109,
 ]);
@@ -73,10 +101,72 @@ const MARKDOWN_REJECT_CODES = new Set([
   304036, 50037, 50041, 50055, 50056, 50057, 40034011, 40034012, 40034013, 40034124, 40034127,
   40034128,
 ]);
-// Global errors affecting all msg_types (proactive disabled, quiet hours, reply window expired, rate limits)
+// Global errors affecting all msg_types (proactive disabled, quiet hours, reply window expired, monthly quota, C2C permissions)
 const NON_FALLBACK_CODES = new Set([
-  40034105, 40034107, 40034111, 40034130, 304045, 304046, 304047, 304048,
+  QQ_PROACTIVE_DISABLED_CODE,
+  QQ_QUIET_HOURS_CODE,
+  ...QQ_PROACTIVE_QUOTA_CODES,
+  ...QQ_PROACTIVE_PERMISSION_CODES,
 ]);
+
+export type QqProactiveCodeClassification = {
+  kind:
+    | 'ok'
+    | 'proactive_disabled'
+    | 'quota_exhausted'
+    | 'permission_denied'
+    | 'quiet_hours'
+    | 'retryable'
+    | 'rejected';
+  retryable: boolean;
+  reason: string;
+};
+
+export function classifyQqProactiveCode(code: number): QqProactiveCodeClassification {
+  if (code === 0) {
+    return { kind: 'ok', retryable: false, reason: '' };
+  }
+  if (code === QQ_PROACTIVE_DISABLED_CODE) {
+    return {
+      kind: 'proactive_disabled',
+      retryable: false,
+      reason: 'proactive_disabled_40034105',
+    };
+  }
+  if (code === QQ_QUIET_HOURS_CODE) {
+    return {
+      kind: 'quiet_hours',
+      retryable: false,
+      reason: 'qq_quiet_hours_40034107',
+    };
+  }
+  if (QQ_PROACTIVE_QUOTA_CODES.has(code)) {
+    return {
+      kind: 'quota_exhausted',
+      retryable: false,
+      reason: `qq_quota_exhausted_${code}`,
+    };
+  }
+  if (QQ_PROACTIVE_PERMISSION_CODES.has(code)) {
+    return {
+      kind: 'permission_denied',
+      retryable: false,
+      reason: `qq_permission_denied_${code}`,
+    };
+  }
+  if ((code >= 500 && code <= 599) || isServer5xxCode(code) || code === 429) {
+    return {
+      kind: 'retryable',
+      retryable: true,
+      reason: `qq_code_${code}`,
+    };
+  }
+  return {
+    kind: 'rejected',
+    retryable: false,
+    reason: `qq_rejected_${code}`,
+  };
+}
 
 export type QqButtonStyle = 0 | 1 | 3 | 4;
 
@@ -327,7 +417,10 @@ function isNonFallbackOutcome(outcome: Extract<SendOutcome, { ok: false }>): num
     return primaryErrorCode(outcome);
   const matched = findMatchingCode(outcome, NON_FALLBACK_CODES);
   if (matched !== undefined) return matched;
-  if (outcome.status === 429 || /频率|限流|rate\s*limit|too\s*many/i.test(outcome.message)) {
+  if (
+    outcome.status === 429 ||
+    /频率|限流|配额|限额|超限|未开通|无权限|rate\s*limit|too\s*many|quota/i.test(outcome.message)
+  ) {
     return primaryErrorCode(outcome);
   }
   if (outcome.status === 401 && outcome.code === undefined && outcome.errCode === undefined) {
@@ -657,6 +750,62 @@ export function sendQqProactiveGroup(
   canSend?: () => boolean,
 ) {
   return sendQqSmart(appId, secret, { kind: 'groups', id: groupOpenId, canSend }, payload);
+}
+
+export type QqProactiveClientCredentials = {
+  id: string;
+  qqAppId?: string | null;
+  qq_app_id?: string | null;
+  qqAppSecretEnc?: string | null;
+  qq_app_secret_enc?: string | null;
+};
+
+export async function sendQqProactiveUser(
+  ctx: { env: Env },
+  client: QqProactiveClientCredentials,
+  userOpenId: string,
+  content: string | QqSmartPayload,
+  canSend?: () => boolean,
+): Promise<QqDeliveryResult>;
+export async function sendQqProactiveUser(
+  appId: string,
+  secret: string,
+  userOpenId: string,
+  content: string | QqSmartPayload,
+  canSend?: () => boolean,
+): Promise<QqDeliveryResult>;
+export async function sendQqProactiveUser(
+  ctxOrAppId: { env: Env } | string,
+  clientOrSecret: QqProactiveClientCredentials | string,
+  userOpenId: string,
+  content: string | QqSmartPayload,
+  canSend?: () => boolean,
+): Promise<QqDeliveryResult> {
+  let appId: string;
+  let secret: string;
+  let botClientId: string | undefined;
+
+  if (typeof ctxOrAppId === 'string') {
+    appId = ctxOrAppId;
+    secret = clientOrSecret as string;
+  } else {
+    const client = clientOrSecret as QqProactiveClientCredentials;
+    const resolvedAppId = client.qqAppId ?? client.qq_app_id;
+    const resolvedSecretEnc = client.qqAppSecretEnc ?? client.qq_app_secret_enc;
+    if (!resolvedAppId || !resolvedSecretEnc) {
+      throw new Error('Missing QQ Official client credentials');
+    }
+    appId = resolvedAppId;
+    botClientId = client.id;
+    secret = open(ctxOrAppId.env, resolvedSecretEnc, `bot_clients:${client.id}:qq_app_secret_enc`);
+  }
+
+  const payload: QqSmartPayload =
+    typeof content === 'string'
+      ? { ...(botClientId ? { botClientId } : {}), plainSafe: content }
+      : { ...(botClientId && !content.botClientId ? { botClientId } : {}), ...content };
+
+  return sendQqSmart(appId, secret, { kind: 'users', id: userOpenId, canSend }, payload);
 }
 
 export async function sendQq(

@@ -422,7 +422,7 @@ function detectBareCommandKind(rawText?: string): BareCommandKind {
   if (/^\/(?:docs|materials|course|资料)$/iu.test(normalized)) return 'docs';
   if (/^\/(?:guide|service|find|search|服务|找)$/iu.test(normalized)) return 'guide';
   if (/^(?:\/(?:ask|q|问)|@机器人)$/iu.test(normalized)) return 'ask';
-  if (/^\/(?:bind|绑定)$/iu.test(normalized)) return 'bind';
+  if (/^\/?(?:bind|绑定)$/iu.test(normalized)) return 'bind';
   return 'help';
 }
 
@@ -1123,6 +1123,9 @@ export function buildQqMarkdown(
         const listOf = (name: string) =>
           [
             `• **绑定账号**：已关联到「**${name}**」`,
+            ...(isC2C
+              ? ['• **私信通道**：已开通 QQ 单聊通知（维护者待审提醒 / 审核状态通知）']
+              : []),
             '• **后续操作**：发送 **/me** 查看贡献与名片，发送 **/unbind** 可随时解除绑定',
           ].join(HARD_BREAK);
         const okButtons: ButtonSpec[] = [

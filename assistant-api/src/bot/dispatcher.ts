@@ -94,9 +94,17 @@ export function parseCommand(text: string): Input {
     case '/bind':
     case '/绑定':
       return arg ? { command: 'bind', arg: arg.toUpperCase() } : help;
+    case 'bind':
+    case '绑定':
+      if (!arg) return help;
+      if (/^[0-9A-Za-z]{4,16}$/.test(arg)) return { command: 'bind', arg: arg.toUpperCase() };
+      return { command: 'ask', arg: original };
     case '/unbind':
     case '/解绑':
       return { command: 'unbind' };
+    case 'unbind':
+    case '解绑':
+      return !arg ? { command: 'unbind' } : { command: 'ask', arg: original };
     default:
       return !original || word.startsWith('/') ? help : { command: 'ask', arg: original };
   }

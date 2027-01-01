@@ -62,6 +62,26 @@ const formattedCountdown = computed(() => {
 
 const isCodeActive = computed(() => Boolean(bindCodeData.value && remainingSeconds.value > 0));
 
+const isMaintainer = computed(() => {
+  const role = session.user.value?.role;
+  return role === 'reviewer' || role === 'admin';
+});
+
+const hasGroupChannel = computed(() =>
+  bindings.value.some((item) => {
+    if (item.externalIdKind === 'member_openid' || item.externalIdKind === 'qq_number') {
+      return true;
+    }
+    return item.externalIdKind === undefined && item.platform !== 'custom';
+  }),
+);
+
+const hasDirectChannel = computed(() =>
+  bindings.value.some(
+    (item) => item.externalIdKind === 'user_openid' || item.externalIdKind === 'qq_number',
+  ),
+);
+
 function clearExpiryTimer(): void {
   if (expiryTimer) {
     clearInterval(expiryTimer);
@@ -100,6 +120,19 @@ function formatPlatform(platform: QqBindingItem['platform']): string {
   if (platform === 'qq_official') return 'QQ 官方机器人';
   if (platform === 'onebot') return 'OneBot';
   return '自定义机器人';
+}
+
+function formatChannelBadge(item: QqBindingItem): { label: string; tagClass: string } {
+  if (item.externalIdKind === 'user_openid') {
+    return { label: '单聊私信通道', tagClass: 'scs-tag--success' };
+  }
+  if (item.externalIdKind === 'member_openid') {
+    return { label: '群聊身份', tagClass: '' };
+  }
+  if (item.externalIdKind === 'qq_number') {
+    return { label: '群聊 + 私聊通用', tagClass: 'scs-tag--success' };
+  }
+  return { label: '群聊身份', tagClass: '' };
 }
 
 function formatDateTime(iso: string): string {
@@ -332,8 +365,8 @@ onBeforeUnmount(() => {
             <p class="scs-account-section__sub">
               绑定后可在学院交流 QQ 群内
               <code>@机器人</code>
-              查询积分与排名、检索课程资料，并在投稿过审后自动接收喜报提醒（不会在公开网页展示你的
-              QQ 号）。
+              查询积分与排名、检索课程资料，并在投稿过审后自动接收喜报提醒；私聊机器人发送绑定码还可额外开通
+              QQ 单聊私信通知（不会在公开网页展示你的 QQ 号）。
             </p>
           </div>
 
@@ -404,10 +437,14 @@ onBeforeUnmount(() => {
               >。
             </li>
             <li>
-              在学院知识库交流 QQ 群内
-              <strong>@机器人</strong> 并粘贴发送该指令，或直接私聊机器人发送。
+              <strong>关联群聊身份</strong>：在学院知识库交流 QQ 群内
+              <strong>@机器人</strong> 并粘贴发送该指令。
             </li>
-            <li>机器人回复绑定成功后，点击下方「刷新列表」即可查看已关联记录。</li>
+            <li>
+              <strong>开通单聊私信通道</strong
+              >：点击机器人头像进入<strong>私聊（单聊）</strong>窗口发送绑定指令（注意：每枚绑定码单次有效，若需同时绑定群聊与单聊，请再点一次「重新获取
+              6 位绑定码」）。
+            </li>
           </ol>
         </div>
 
@@ -417,7 +454,75 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <!-- 2. Submission Status QQ Group @ Reminder & Privacy Policy -->
+      <!-- 2. Dual Channel Status (Group Identity vs C2C Direct Message Channel) -->
+      <section class="scs-card scs-account-section" aria-labelledby="scs-qq-channels-heading">
+        <div class="scs-account-section__head">
+          <div>
+            <h2 id="scs-qq-channels-heading" class="scs-account-section__title">
+              QQ 双通道状态与单聊私信开通指引
+            </h2>
+            <p class="scs-account-section__sub">
+              受腾讯官方机器人平台隔离策略限制，「群聊身份」与「单聊私信通道」相互独立，可同时并存绑定；系统也会自动向你已验证的真实邮箱发送邮件通知兜底。
+            </p>
+          </div>
+        </div>
+
+        <div
+          v-if="isMaintainer && !hasDirectChannel && !loadingBindings"
+          class="scs-qq-maintainer-tip"
+        >
+          <strong>维护者 / 审核员提示：</strong>
+          <span>
+            检测到你尚未开通「单聊私信通道」。点击上方生成 6 位绑定码后，直接<strong
+              >私聊 QQ 机器人</strong
+            >发送 <code>/bind 6位码</code>（或
+            <code>绑定 6位码</code>），即可在收到新投稿或退回重交时第一时间接收 QQ 私聊待审提醒。
+          </span>
+        </div>
+
+        <div class="scs-qq-channel-grid">
+          <div class="scs-qq-channel-card" data-channel="group">
+            <div class="scs-qq-channel-card__head">
+              <strong class="scs-qq-channel-card__title">群聊身份</strong>
+              <span
+                class="scs-tag"
+                :class="hasGroupChannel ? 'scs-tag--success' : 'scs-tag--warning'"
+              >
+                {{ hasGroupChannel ? '已绑定' : '未绑定' }}
+              </span>
+            </div>
+            <p class="scs-qq-channel-card__desc">
+              用于交流群内
+              <code>@机器人</code> 查询个人贡献名片，以及公开署名投稿通过/退回修改时的群内轻量提醒。
+            </p>
+            <p class="scs-qq-channel-card__how">
+              <strong>开通方式：</strong>在学院交流 QQ 群内发送 <code>@机器人 /bind 6位码</code>
+            </p>
+          </div>
+
+          <div class="scs-qq-channel-card" data-channel="c2c">
+            <div class="scs-qq-channel-card__head">
+              <strong class="scs-qq-channel-card__title">单聊私信通道</strong>
+              <span
+                class="scs-tag"
+                :class="hasDirectChannel ? 'scs-tag--success' : 'scs-tag--warning'"
+              >
+                {{ hasDirectChannel ? '已开通' : '未开通' }}
+              </span>
+            </div>
+            <p class="scs-qq-channel-card__desc">
+              用于接收不适合发往公开群的私密引导（维护者新投稿待审提醒、投稿未通过时的中性私聊通知）。
+            </p>
+            <p class="scs-qq-channel-card__how">
+              <strong>开通方式：</strong
+              >在群成员列表点击机器人头像打开<strong>私聊</strong>，直接发送
+              <code>/bind 6位码</code> 或 <code>绑定 6位码</code>
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. Submission Status QQ Group @ Reminder & Privacy Policy -->
       <section class="scs-card scs-account-section" aria-labelledby="scs-qq-notify-heading">
         <div class="scs-account-section__head">
           <div>
@@ -479,19 +584,20 @@ onBeforeUnmount(() => {
             <span class="scs-tag scs-tag--danger">直接驳回</span>
             <span>
               <strong>严禁发送到任何公开 QQ 群</strong
-              >；若机器人支持私聊仅尝试发送中性私聊引导，否则静默保留为站内通知。
+              >；若已开通「单聊私信通道」将发送中性私聊引导，同时通过站内通知与已验证邮箱私密送达。
             </span>
           </li>
         </ul>
       </section>
 
-      <!-- 3. Active QQ Bindings List -->
+      <!-- 4. Active QQ Bindings List -->
       <section class="scs-card scs-account-section" aria-labelledby="scs-qq-list-heading">
         <div class="scs-account-section__head scs-account-section__head--split">
           <div>
             <h2 id="scs-qq-list-heading" class="scs-account-section__title">已绑定 QQ 列表</h2>
             <p class="scs-account-section__sub">
-              管理当前知识库账号已关联的 QQ 机器人身份，可随时解除绑定。
+              管理当前知识库账号已关联的 QQ
+              机器人通道身份（支持群聊身份与单聊私信通道并存），可随时单独解除绑定。
             </p>
           </div>
 
@@ -519,7 +625,7 @@ onBeforeUnmount(() => {
         </div>
 
         <p v-else-if="bindings.length === 0" class="scs-field-row__help">
-          当前尚未绑定任何 QQ 账号。生成上方 6 位绑定码并在群内发送给机器人即可完成关联。
+          当前尚未绑定任何 QQ 通道。生成上方 6 位绑定码并在群内或私聊发送给机器人即可完成关联。
         </p>
 
         <ul v-else class="scs-session-list" role="list">
@@ -528,6 +634,9 @@ onBeforeUnmount(() => {
               <div class="scs-session-item__title">
                 <strong>{{ item.botName }}</strong>
                 <span class="scs-tag scs-tag--brand">{{ formatPlatform(item.platform) }}</span>
+                <span class="scs-tag" :class="formatChannelBadge(item).tagClass">
+                  {{ formatChannelBadge(item).label }}
+                </span>
                 <span class="scs-tag scs-mono">{{ item.externalUserMasked }}</span>
               </div>
               <p class="scs-session-item__meta scs-tabular">
@@ -535,7 +644,12 @@ onBeforeUnmount(() => {
               </p>
             </div>
 
-            <button type="button" class="scs-btn scs-btn--danger" @click="promptUnbind(item)">
+            <button
+              type="button"
+              class="scs-btn scs-btn--danger"
+              :aria-label="`解除绑定 ${item.botName}（${formatChannelBadge(item).label} ${item.externalUserMasked}）`"
+              @click="promptUnbind(item)"
+            >
               解除绑定
             </button>
           </li>
@@ -547,7 +661,7 @@ onBeforeUnmount(() => {
         title="确认解除 QQ 机器人绑定"
         :description="
           unbindTarget
-            ? `解除后，${unbindTarget.externalUserMasked} 将不再关联当前知识库账号，也无法在群内接收过审提醒。`
+            ? `解除后，${unbindTarget.externalUserMasked}（${formatChannelBadge(unbindTarget).label}）将不再关联当前知识库账号。`
             : undefined
         "
         confirm-text="确认解除绑定"
@@ -663,6 +777,56 @@ onBeforeUnmount(() => {
   color: var(--scs-text-secondary);
   font-size: 13.5px;
   line-height: 1.6;
+}
+
+.scs-qq-maintainer-tip {
+  padding: 12px 14px;
+  border: 1px solid var(--scs-brand-border);
+  border-radius: 8px;
+  background: var(--scs-brand-soft);
+  color: var(--scs-text-primary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.scs-qq-channel-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 12px;
+}
+
+.scs-qq-channel-card {
+  padding: 14px 16px;
+  border: 1px solid var(--scs-line);
+  border-radius: 8px;
+  background: var(--scs-bg-alt);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.scs-qq-channel-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.scs-qq-channel-card__title {
+  color: var(--scs-text-primary);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.scs-qq-channel-card__desc,
+.scs-qq-channel-card__how {
+  margin: 0 !important;
+  color: var(--scs-text-secondary);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 
 .scs-qq-notify-toggle-row {

@@ -64,6 +64,34 @@ export async function changeBinding(
     [hmac(ctx.env.otpPepper, 'bind:' + code)],
   );
   if (!live) return invalidCode(ctx, c);
+  const [existing] = await tx.query<{ id: string; user_id: string }>(
+    `SELECT id, user_id FROM qq_bindings
+     WHERE bot_client_id=$1 AND external_user_hmac=$2 AND unbound_at IS NULL
+     FOR UPDATE`,
+    [client.id, user],
+  );
+  if (existing) {
+    if (existing.user_id !== live.user_id) {
+      fail('external_already_bound', '这个 QQ 已绑定其他账号，请先发送 /unbind。');
+    }
+    await tx.query(
+      'UPDATE qq_bind_codes SET consumed_at=now(),consumed_binding_id=$2 WHERE id=$1 AND consumed_at IS NULL',
+      [live.id, existing.id],
+    );
+    return {
+      text: [
+        '✅ 账号绑定成功',
+        `• 已关联到「${live.display_name}」`,
+        ...(caller.externalUserKind === 'user_openid'
+          ? ['• 当前 QQ 单聊私信通知通道已处于开启状态']
+          : caller.externalUserKind === 'member_openid'
+            ? ['• 当前群聊身份已关联；如需开通 QQ 私聊通知，请私聊机器人再发送一次绑定码']
+            : []),
+        '• 发送 /me 查看贡献与名片，发送 /unbind 可随时解除绑定。',
+      ].join('\n'),
+      items: [{ displayName: live.display_name }],
+    };
+  }
   const [{ count }] = await tx.query<{ count: number }>(
     'SELECT count(*)::int AS count FROM qq_bindings WHERE user_id=$1 AND unbound_at IS NULL',
     [live.user_id],
@@ -95,6 +123,11 @@ export async function changeBinding(
     text: [
       '✅ 账号绑定成功',
       `• 已关联到「${live.display_name}」`,
+      ...(caller.externalUserKind === 'user_openid'
+        ? ['• 已开通 QQ 单聊私信通知通道（待审提醒 / 审核状态通知）']
+        : caller.externalUserKind === 'member_openid'
+          ? ['• 已关联群聊身份；如需开通 QQ 私聊通知，请私聊机器人再绑定一次']
+          : []),
       '• 发送 /me 查看贡献与名片，发送 /unbind 可随时解除绑定。',
     ].join('\n'),
     items: [{ displayName: live.display_name }],

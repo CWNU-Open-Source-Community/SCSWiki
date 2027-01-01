@@ -1,4 +1,4 @@
-import { toQqSafeText, type SubmissionType } from '@scswiki/shared';
+import { assertQqSafe, toQqSafeText, type SubmissionType } from '@scswiki/shared';
 import { cardText } from '../bot/proactive-card';
 import { buildKeyboardPair, mdLink } from '../bot/qq-markdown';
 import type { Context } from '../context';
@@ -15,8 +15,21 @@ import {
   type OneBotClientConfig,
   type OneBotSegment,
 } from '../integrations/onebot';
-import { sendQqProactiveGroup, type QqSmartPayload } from '../integrations/qq-official';
+import {
+  QqAuthTransportError,
+  classifyQqProactiveCode,
+  sendQqProactiveGroup,
+  sendQqProactiveUser,
+  type QqSmartPayload,
+} from '../integrations/qq-official';
 import { open } from '../lib/crypto-box';
+import { sendMail } from '../lib/mailer';
+import {
+  buildAuthorSubmissionStatusEmail,
+  buildMaintainerReviewAlertEmail,
+  canSendReviewEmails,
+  isDeliverableRealEmail,
+} from './review-email';
 
 export type SubmissionModerationNotifyAction = 'approve' | 'request_changes' | 'reject';
 
@@ -27,6 +40,12 @@ const SUBMISSION_TYPE_LABELS: Record<SubmissionType, string> = {
   event_entry: '竞赛与活动',
   faq_guide: '补充问答/指南',
 };
+
+const QQ_SAFE_OPENID_RE = /^[A-Za-z0-9_-]{4,128}$/;
+
+export function isValidQqOpenId(candidate: unknown): candidate is string {
+  return typeof candidate === 'string' && QQ_SAFE_OPENID_RE.test(candidate);
+}
 
 export function formatSubmissionTicketCode(id: string): string {
   const clean = id.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
@@ -279,7 +298,7 @@ async function resolveOneBotGroups(ctx: Context, mode: 'submission' | 'review'):
   return [...unique];
 }
 
-type QqOfficialGroupTarget = {
+export type QqOfficialGroupTarget = {
   groupId: string;
   externalGroupId: string;
   clientId: string;
@@ -287,7 +306,7 @@ type QqOfficialGroupTarget = {
   secretEnc: string;
 };
 
-async function resolveQqOfficialGroups(
+export async function resolveQqOfficialGroups(
   ctx: Context,
   mode: 'submission' | 'review',
 ): Promise<QqOfficialGroupTarget[]> {
@@ -310,7 +329,7 @@ async function resolveQqOfficialGroups(
   );
 }
 
-async function resolveAuthorBoundOneBotQq(ctx: Context, userId: string): Promise<string | null> {
+async function resolveUserBoundOneBotQq(ctx: Context, userId: string): Promise<string | null> {
   const rows = await ctx.db.query<{ id: string; external_user_enc: string }>(
     `SELECT q.id, q.external_user_enc
      FROM qq_bindings q
@@ -339,7 +358,170 @@ async function resolveAuthorBoundOneBotQq(ctx: Context, userId: string): Promise
   return null;
 }
 
-function buildQqOfficialApprovedPayload(input: {
+export type QqOfficialAuthorGroupBinding = {
+  hasAnyBinding: boolean;
+  memberOpenId: string | null;
+  maskedId: string | null;
+};
+
+export async function resolveUserQqOfficialBindingsByClient(
+  ctx: Context,
+  userId: string,
+): Promise<Map<string, QqOfficialAuthorGroupBinding>> {
+  const rows = await ctx.db.query<{
+    id: string;
+    bot_client_id: string;
+    external_id_kind: 'member_openid' | 'user_openid';
+    external_user_enc: string;
+    external_user_masked: string;
+  }>(
+    `SELECT q.id,
+            q.bot_client_id,
+            q.external_id_kind,
+            q.external_user_enc,
+            q.external_user_masked
+     FROM qq_bindings q
+     JOIN bot_clients c ON c.id = q.bot_client_id
+     WHERE q.user_id = $1
+       AND q.unbound_at IS NULL
+       AND q.platform = 'qq_official'
+       AND q.external_id_kind IN ('member_openid', 'user_openid')
+       AND c.kind = 'qq_official'
+       AND c.status = 'active'
+     ORDER BY (q.external_id_kind = 'member_openid') DESC, q.bound_at DESC, q.id DESC`,
+    [userId],
+  );
+
+  const byClient = new Map<string, QqOfficialAuthorGroupBinding>();
+  for (const row of rows) {
+    let decrypted = '';
+    try {
+      decrypted = open(
+        ctx.env,
+        row.external_user_enc,
+        `qq_bindings:${row.id}:external_user_enc`,
+      ).trim();
+    } catch {
+      continue;
+    }
+    if (!decrypted) continue;
+
+    const current = byClient.get(row.bot_client_id) ?? {
+      hasAnyBinding: false,
+      memberOpenId: null,
+      maskedId: null,
+    };
+    current.hasAnyBinding = true;
+    current.maskedId ??= row.external_user_masked;
+    if (
+      row.external_id_kind === 'member_openid' &&
+      !current.memberOpenId &&
+      isValidQqOpenId(decrypted)
+    ) {
+      current.memberOpenId = decrypted;
+      current.maskedId = row.external_user_masked;
+    }
+    byClient.set(row.bot_client_id, current);
+  }
+  return byClient;
+}
+
+export type QqOfficialC2cTarget = {
+  userId: string;
+  clientId: string;
+  appId: string;
+  secretEnc: string;
+  userOpenId: string;
+  maskedId: string;
+};
+
+export async function resolveUserQqOfficialC2cTarget(
+  ctx: Context,
+  userId: string,
+): Promise<QqOfficialC2cTarget | null> {
+  const rows = await ctx.db.query<{
+    id: string;
+    bot_client_id: string;
+    external_user_enc: string;
+    external_user_masked: string;
+    qq_app_id: string;
+    qq_app_secret_enc: string;
+  }>(
+    `SELECT q.id,
+            q.bot_client_id,
+            q.external_user_enc,
+            q.external_user_masked,
+            c.qq_app_id,
+            c.qq_app_secret_enc
+     FROM qq_bindings q
+     JOIN bot_clients c ON c.id = q.bot_client_id
+     WHERE q.user_id = $1
+       AND q.unbound_at IS NULL
+       AND q.platform = 'qq_official'
+       AND q.external_id_kind = 'user_openid'
+       AND c.kind = 'qq_official'
+       AND c.status = 'active'
+       AND c.qq_app_id IS NOT NULL
+       AND c.qq_app_secret_enc IS NOT NULL
+     ORDER BY q.bound_at DESC, q.id DESC`,
+    [userId],
+  );
+  for (const row of rows) {
+    try {
+      const decrypted = open(
+        ctx.env,
+        row.external_user_enc,
+        `qq_bindings:${row.id}:external_user_enc`,
+      ).trim();
+      if (decrypted) {
+        return {
+          userId,
+          clientId: row.bot_client_id,
+          appId: row.qq_app_id,
+          secretEnc: row.qq_app_secret_enc,
+          userOpenId: decrypted,
+          maskedId: row.external_user_masked,
+        };
+      }
+    } catch {
+      // Skip unreadable binding row
+    }
+  }
+  return null;
+}
+
+export async function resolveUserDeliverableEmail(db: Sql, userId: string): Promise<string | null> {
+  const rows = await db.query<{ email_normalized: string }>(
+    `SELECT email_normalized
+     FROM user_identities
+     WHERE user_id = $1
+       AND email_normalized IS NOT NULL
+       AND email_verified_at IS NOT NULL
+     ORDER BY (provider = 'email') DESC, last_used_at DESC NULLS LAST, linked_at DESC, id DESC`,
+    [userId],
+  );
+  for (const row of rows) {
+    if (isDeliverableRealEmail(row.email_normalized)) {
+      return row.email_normalized.normalize('NFKC').trim().toLowerCase();
+    }
+  }
+  return null;
+}
+
+async function resolveActiveMaintainerIds(db: Sql, excludeAuthorId: string): Promise<string[]> {
+  const rows = await db.query<{ id: string }>(
+    `SELECT id
+     FROM users
+     WHERE status = 'active'
+       AND role IN ('reviewer', 'admin')
+       AND id <> $1
+     ORDER BY id ASC`,
+    [excludeAuthorId],
+  );
+  return rows.map((r) => r.id);
+}
+
+export function buildQqOfficialApprovedPayload(input: {
   title: string;
   type: SubmissionType;
   points: number;
@@ -377,6 +559,11 @@ function buildQqOfficialApprovedPayload(input: {
     ],
     false,
   );
+  assertQqSafe({
+    markdown: markdownSafe,
+    plainSafe,
+    keyboard: keyboards.keyboardCommandsOnly,
+  });
   return {
     markdownWithLinks,
     markdownSafe,
@@ -385,7 +572,93 @@ function buildQqOfficialApprovedPayload(input: {
   };
 }
 
-function buildQqOfficialReviewAlertPayload(input: {
+export function buildQqOfficialChangesRequestedPayload(input: {
+  title: string;
+  authorName: string;
+  memberOpenId?: string | null;
+  contributionsUrl: string;
+}): QqSmartPayload {
+  const safeTitle = cardText(input.title, 60) || '未命名投稿';
+  const safeAuthor = cardText(input.authorName, 24) || '同学';
+  const mention =
+    input.memberOpenId && isValidQqOpenId(input.memberOpenId) ? `<@${input.memberOpenId}> ` : '';
+  const hardBreak = '  \n';
+
+  const lines = [
+    `• **提醒同学**：${mention}${safeAuthor}`,
+    `• **标题**：《${safeTitle}》`,
+    '• **进度**：收到审核修改意见，请修改后重新提交',
+  ];
+  const body = `### 📝 投稿待修改提醒\n\n${lines.join(hardBreak)}`;
+  const markdownWithLinks = `${body}\n\n> 📍 操作指引：${mdLink('前往站内「我的贡献」查看并修改重交', input.contributionsUrl)}`;
+  const markdownSafe = `${body}\n\n> 💡 请登录 scswiki 点 com 前往站内「我的贡献」查看并修改重交`;
+  const plainSafe = toQqSafeText(
+    [
+      `📝 投稿修改提醒：${mention}${safeAuthor} 同学，你提交的《${safeTitle}》有审核修改意见。`,
+      '• 请前往 scswiki 点 com 站内「我的贡献」查看详情并修改重交。',
+    ].join('\n'),
+  );
+  const keyboards = buildKeyboardPair(
+    [
+      { kind: 'url', label: '我的贡献', url: input.contributionsUrl, style: 4 },
+      { kind: 'cmd', label: '我的名片', data: '/me', style: 1 },
+      { kind: 'cmd', label: '查看指令', data: '/help', style: 0 },
+    ],
+    false,
+  );
+  assertQqSafe({
+    markdown: markdownSafe,
+    plainSafe,
+    keyboard: keyboards.keyboardCommandsOnly,
+  });
+  return {
+    markdownWithLinks,
+    markdownSafe,
+    plainSafe,
+    ...keyboards,
+  };
+}
+
+export function buildQqOfficialRejectedPrivatePayload(input: {
+  title: string;
+  contributionsUrl: string;
+}): QqSmartPayload {
+  const safeTitle = cardText(input.title, 60) || '未命名投稿';
+  const hardBreak = '  \n';
+  const lines = [
+    `• **标题**：《${safeTitle}》`,
+    '• **状态**：未通过本次审核，请前往站内「我的贡献」查看详情',
+  ];
+  const body = `### 📬 投稿审核状态通知\n\n${lines.join(hardBreak)}`;
+  const markdownWithLinks = `${body}\n\n> 📍 ${mdLink('打开站内「我的贡献」查看详情', input.contributionsUrl)}`;
+  const markdownSafe = `${body}\n\n> 💡 请登录 scswiki 点 com 前往「个人中心 › 我的贡献」查看站内详情`;
+  const plainSafe = toQqSafeText(
+    [
+      '📬 投稿审核状态通知',
+      `你提交的《${safeTitle}》未通过本次审核，请登录 scswiki 点 com 前往站内「我的贡献」查看详情。`,
+    ].join('\n'),
+  );
+  const keyboards = buildKeyboardPair(
+    [
+      { kind: 'url', label: '我的贡献', url: input.contributionsUrl, style: 4 },
+      { kind: 'cmd', label: '我的名片', data: '/me', style: 1 },
+    ],
+    true,
+  );
+  assertQqSafe({
+    markdown: markdownSafe,
+    plainSafe,
+    keyboard: keyboards.keyboardCommandsOnly,
+  });
+  return {
+    markdownWithLinks,
+    markdownSafe,
+    plainSafe,
+    ...keyboards,
+  };
+}
+
+export function buildQqOfficialReviewAlertPayload(input: {
   submissionId: string;
   revisionNo: number;
   title: string;
@@ -394,6 +667,7 @@ function buildQqOfficialReviewAlertPayload(input: {
   isAnonymous: boolean;
   attachmentCount: number;
   reviewUrl: string;
+  isC2C?: boolean;
 }): QqSmartPayload {
   const rev = Math.max(1, Math.trunc(input.revisionNo));
   const heading = rev >= 2 ? `🔄 退回重交（第 ${rev} 版）待审` : '📋 新投稿待审';
@@ -429,8 +703,13 @@ function buildQqOfficialReviewAlertPayload(input: {
       { kind: 'url', label: '去审核台', url: input.reviewUrl, style: 4 },
       { kind: 'cmd', label: '查看指令', data: '/help', style: 0 },
     ],
-    false,
+    Boolean(input.isC2C),
   );
+  assertQqSafe({
+    markdown: markdownSafe,
+    plainSafe,
+    keyboard: keyboards.keyboardCommandsOnly,
+  });
   return {
     markdownWithLinks,
     markdownSafe,
@@ -443,22 +722,21 @@ async function deliverToQqOfficialGroups(
   ctx: Context,
   dedupeKey: string,
   targets: readonly QqOfficialGroupTarget[],
-  payload: QqSmartPayload,
+  payloadOrFactory: QqSmartPayload | ((target: QqOfficialGroupTarget) => QqSmartPayload | null),
   disableColumnOn40034105: 'submission_notify_enabled' | 'review_notify_enabled',
-  respectQuietHours: boolean,
 ): Promise<{ sent: number; retryableFailures: number }> {
   if (targets.length === 0) return { sent: 0, retryableFailures: 0 };
-  if (respectQuietHours) {
-    const shanghaiHour = (new Date().getUTCHours() + 8) % 24;
-    if (shanghaiHour < 8 || shanghaiHour >= 22) {
-      return { sent: 0, retryableFailures: 0 };
-    }
-  }
 
   let sent = 0;
   let retryableFailures = 0;
 
   for (const target of targets) {
+    const payload =
+      typeof payloadOrFactory === 'function' ? payloadOrFactory(target) : payloadOrFactory;
+    if (!payload) {
+      continue;
+    }
+
     const targetKey = `qq_official:group:${target.groupId}`;
     const claimState = await claimDeliveryTarget(ctx.db, dedupeKey, targetKey);
     if (claimState === 'already_settled') {
@@ -492,34 +770,173 @@ async function deliverToQqOfficialGroups(
         ...payload,
         botClientId: target.clientId,
       });
-      if (delivery.code === 0) {
+      const classified = classifyQqProactiveCode(delivery.code);
+      if (classified.kind === 'ok') {
         await markTargetSent(ctx.db, dedupeKey, targetKey);
         sent += 1;
-      } else if (delivery.code === 40034105) {
+      } else if (classified.kind === 'proactive_disabled') {
         await ctx.db.query(
           `UPDATE bot_groups SET ${disableColumnOn40034105} = false WHERE id = $1`,
           [target.groupId],
         );
-        await markTargetSkipped(ctx.db, dedupeKey, targetKey, 'proactive_disabled_40034105');
-      } else if (delivery.code >= 500 || delivery.code === 429) {
-        await markTargetFailed(ctx.db, dedupeKey, targetKey, `qq_code_${delivery.code}`);
+        await markTargetSkipped(ctx.db, dedupeKey, targetKey, classified.reason);
+      } else if (classified.retryable) {
+        await markTargetFailed(ctx.db, dedupeKey, targetKey, classified.reason);
         retryableFailures += 1;
       } else {
-        await markTargetSkipped(ctx.db, dedupeKey, targetKey, `qq_rejected_${delivery.code}`);
+        await markTargetSkipped(ctx.db, dedupeKey, targetKey, classified.reason);
       }
-    } catch {
-      // Proactive QQ Official POST has no provider idempotency token; mark skipped on uncertain transport drop
-      await markTargetSkipped(ctx.db, dedupeKey, targetKey, 'qq_transport_uncertain');
+    } catch (error) {
+      if (error instanceof QqAuthTransportError) {
+        await markTargetFailed(ctx.db, dedupeKey, targetKey, 'qq_auth_transport_retryable');
+        retryableFailures += 1;
+      } else {
+        // Proactive QQ Official POST has no provider idempotency token; mark skipped on uncertain transport drop
+        await markTargetSkipped(ctx.db, dedupeKey, targetKey, 'qq_transport_uncertain');
+      }
     }
   }
 
   return { sent, retryableFailures };
 }
 
+async function deliverToQqOfficialC2cTarget(
+  ctx: Context,
+  dedupeKey: string,
+  target: QqOfficialC2cTarget,
+  payload: QqSmartPayload,
+): Promise<{ sent: boolean; retryableFailure: boolean }> {
+  const targetKey = `qq_official:dm:${target.userId}`;
+  const claimState = await claimDeliveryTarget(ctx.db, dedupeKey, targetKey);
+  if (claimState === 'already_settled') {
+    return { sent: false, retryableFailure: false };
+  }
+  if (claimState === 'in_flight') {
+    return { sent: false, retryableFailure: true };
+  }
+
+  try {
+    await limit(ctx, 'qq.proactive.user', target.userId, 20, 60);
+    await limit(ctx, 'qq.proactive.user.daily', target.userId, 500, 86400);
+  } catch {
+    await markTargetFailed(ctx.db, dedupeKey, targetKey, 'qq_presend_rate_or_redis');
+    return { sent: false, retryableFailure: true };
+  }
+
+  try {
+    const delivery = await sendQqProactiveUser(
+      ctx,
+      {
+        id: target.clientId,
+        qqAppId: target.appId,
+        qqAppSecretEnc: target.secretEnc,
+      },
+      target.userOpenId,
+      payload,
+    );
+    const classified = classifyQqProactiveCode(delivery.code);
+    if (classified.kind === 'ok') {
+      await markTargetSent(ctx.db, dedupeKey, targetKey);
+      return { sent: true, retryableFailure: false };
+    }
+    if (classified.retryable) {
+      await markTargetFailed(ctx.db, dedupeKey, targetKey, classified.reason);
+      return { sent: false, retryableFailure: true };
+    }
+    await markTargetSkipped(ctx.db, dedupeKey, targetKey, classified.reason);
+    return { sent: false, retryableFailure: false };
+  } catch (error) {
+    if (error instanceof QqAuthTransportError) {
+      await markTargetFailed(ctx.db, dedupeKey, targetKey, 'qq_auth_transport_retryable');
+      return { sent: false, retryableFailure: true };
+    }
+    if (error instanceof Error && error.message === 'QQ authentication failed') {
+      await markTargetSkipped(ctx.db, dedupeKey, targetKey, 'qq_auth_failed');
+      return { sent: false, retryableFailure: false };
+    }
+    await markTargetSkipped(ctx.db, dedupeKey, targetKey, 'qq_transport_uncertain');
+    return { sent: false, retryableFailure: false };
+  }
+}
+
+/**
+ * Isolated author email sender for `bot.submission_status`.
+ * Only reads `note_to_author` (NEVER `internal_note`) for private delivery to the author's own verified email,
+ * and never exposes it to any QQ group or QQ DM caller.
+ */
+async function deliverAuthorSubmissionStatusEmail(
+  ctx: Context,
+  dedupeKey: string,
+  input: {
+    submissionId: string;
+    revisionNo: number;
+    action: SubmissionModerationNotifyAction;
+    title: string;
+    type: SubmissionType;
+    points: number;
+    pageUrl: string;
+    contributionsUrl: string;
+    authorId: string;
+    authorDisplayName: string;
+    authorStatus: string;
+  },
+): Promise<{ sent: boolean; retryableFailure: boolean }> {
+  if (!canSendReviewEmails(ctx.env) || input.authorStatus !== 'active') {
+    return { sent: false, retryableFailure: false };
+  }
+  const authorEmail = await resolveUserDeliverableEmail(ctx.db, input.authorId);
+  if (!authorEmail) {
+    return { sent: false, retryableFailure: false };
+  }
+
+  const targetKey = `email:author:${input.authorId}`;
+  const claimState = await claimDeliveryTarget(ctx.db, dedupeKey, targetKey);
+  if (claimState === 'already_settled') {
+    return { sent: false, retryableFailure: false };
+  }
+  if (claimState === 'in_flight') {
+    return { sent: false, retryableFailure: true };
+  }
+
+  const [reviewRow] = await ctx.db.query<{ note_to_author: string | null }>(
+    `SELECT note_to_author
+     FROM moderation_reviews
+     WHERE submission_id = $1 AND revision_no = $2 AND action = $3
+     ORDER BY created_at DESC
+     LIMIT 1`,
+    [input.submissionId, input.revisionNo, input.action],
+  );
+
+  const mail = buildAuthorSubmissionStatusEmail({
+    to: authorEmail,
+    action: input.action,
+    ticketCode: formatSubmissionTicketCode(input.submissionId),
+    revisionNo: input.revisionNo,
+    title: input.title,
+    type: input.type,
+    authorDisplayName: input.authorDisplayName,
+    points: input.points,
+    pageUrl: input.pageUrl,
+    contributionsUrl: input.contributionsUrl,
+    noteToAuthor: reviewRow?.note_to_author ?? null,
+    siteOrigin: ctx.env.siteOrigin,
+  });
+
+  try {
+    await sendMail(ctx.env, mail);
+    await markTargetSent(ctx.db, dedupeKey, targetKey);
+    return { sent: true, retryableFailure: false };
+  } catch {
+    await markTargetFailed(ctx.db, dedupeKey, targetKey, 'smtp_send_failed');
+    return { sent: false, retryableFailure: true };
+  }
+}
+
 /**
  * Outbox handler for `bot.submission_status`.
- * NOTE: By strict privacy architecture, `moderation_reviews.note_to_author` is NEVER queried here,
- * making accidental disclosure of rejection/revision reasons to QQ groups structurally impossible.
+ * NOTE: By strict privacy architecture, `moderation_reviews.note_to_author` is NEVER queried here
+ * for any QQ group or QQ DM channel, making accidental disclosure of rejection/revision reasons
+ * to QQ groups structurally impossible.
  */
 export async function runSubmissionStatusNotify(
   ctx: Context,
@@ -527,7 +944,9 @@ export async function runSubmissionStatusNotify(
   revisionNo: number,
   action: SubmissionModerationNotifyAction,
 ): Promise<void> {
-  if (!ctx.env.botSubmissionNotifyEnabled) return;
+  const qqEnabled = ctx.env.botSubmissionNotifyEnabled;
+  const emailEnabled = canSendReviewEmails(ctx.env);
+  if (!qqEnabled && !emailEnabled) return;
   if (!submissionId || !Number.isInteger(revisionNo) || revisionNo < 1) return;
 
   const [row] = await ctx.db.query<{
@@ -573,93 +992,188 @@ export async function runSubmissionStatusNotify(
   if (!row) return;
 
   const dedupeKey = `status:${submissionId}:${revisionNo}:${action}`;
-  const onebotConfig = getOneBotConfig(ctx);
-  const boundQq = await resolveAuthorBoundOneBotQq(ctx, row.author_id);
+  const onebotConfig = qqEnabled ? getOneBotConfig(ctx) : null;
+  const boundQq = qqEnabled ? await resolveUserBoundOneBotQq(ctx, row.author_id) : null;
   const contributionsUrl = buildContributionsUrl(ctx.env.siteOrigin);
+  const pageUrl = buildSubmissionPageUrl(ctx.env.siteOrigin, row.page_path);
+  const points = row.awarded_points ?? 0;
 
   // 1. Direct Rejection (`reject`): NEVER send to ANY public QQ group!
   if (action === 'reject') {
     if (row.status !== 'rejected') return;
-    if (!onebotConfig || !boundQq || row.author_status !== 'active') {
-      return;
+    let retryableFailures = 0;
+    let botDelivered = false;
+
+    if (qqEnabled && row.author_status === 'active') {
+      if (onebotConfig && boundQq) {
+        const targetKey = `onebot:private:${boundQq}`;
+        const claimState = await claimDeliveryTarget(ctx.db, dedupeKey, targetKey);
+        if (claimState === 'in_flight') {
+          retryableFailures += 1;
+        } else if (claimState === 'claimed') {
+          const segments = buildRejectedPrivateOneBotSegments({
+            title: row.title,
+            contributionsUrl,
+          });
+          const outcome = await sendOneBotPrivateMsg(onebotConfig, boundQq, segments);
+          if (outcome.ok) {
+            await markTargetSent(ctx.db, dedupeKey, targetKey);
+            botDelivered = true;
+          } else {
+            // Quietly fall back to existing web inbox & email notification without throwing or retrying
+            await markTargetSkipped(ctx.db, dedupeKey, targetKey, outcome.reason);
+          }
+        }
+      }
+
+      const c2cTarget = await resolveUserQqOfficialC2cTarget(ctx, row.author_id);
+      if (c2cTarget) {
+        const c2cPayload = buildQqOfficialRejectedPrivatePayload({
+          title: row.title,
+          contributionsUrl,
+        });
+        const c2cOutcome = await deliverToQqOfficialC2cTarget(
+          ctx,
+          dedupeKey,
+          c2cTarget,
+          c2cPayload,
+        );
+        if (c2cOutcome.sent) botDelivered = true;
+        if (c2cOutcome.retryableFailure) retryableFailures += 1;
+      }
+
+      if (botDelivered) {
+        await ctx.db.query(
+          `UPDATE notifications
+           SET bot_delivered_at = now()
+           WHERE dedupe_key = $1 AND bot_delivered_at IS NULL`,
+          [`submission.rejected:${submissionId}`],
+        );
+      }
     }
-    const targetKey = `onebot:private:${boundQq}`;
-    const claimState = await claimDeliveryTarget(ctx.db, dedupeKey, targetKey);
-    if (claimState === 'already_settled') {
-      return;
-    }
-    if (claimState === 'in_flight') {
-      throw new Error('rejected_private_delivery_in_flight');
-    }
-    const segments = buildRejectedPrivateOneBotSegments({
+
+    const emailOutcome = await deliverAuthorSubmissionStatusEmail(ctx, dedupeKey, {
+      submissionId,
+      revisionNo,
+      action,
       title: row.title,
+      type: row.type,
+      points,
+      pageUrl,
       contributionsUrl,
+      authorId: row.author_id,
+      authorDisplayName: row.author_display_name,
+      authorStatus: row.author_status,
     });
-    const outcome = await sendOneBotPrivateMsg(onebotConfig, boundQq, segments);
-    if (outcome.ok) {
-      await markTargetSent(ctx.db, dedupeKey, targetKey);
-      await ctx.db.query(
-        `UPDATE notifications
-         SET bot_delivered_at = now()
-         WHERE dedupe_key = $1 AND bot_delivered_at IS NULL`,
-        [`submission.rejected:${submissionId}`],
-      );
-    } else {
-      // Quietly fall back to existing web inbox notification without throwing or retrying
-      await markTargetSkipped(ctx.db, dedupeKey, targetKey, outcome.reason);
+    if (emailOutcome.retryableFailure) retryableFailures += 1;
+
+    if (retryableFailures > 0) {
+      throw new Error('rejected_delivery_retryable');
     }
     return;
   }
 
-  // 2. Changes Requested (`request_changes`): Lightweight `@author` ONLY when bound, public credit, and opted-in; ZERO noteToAuthor!
+  // 2. Changes Requested (`request_changes`): Lightweight `@author` ONLY when bound, public credit, and opted-in; ZERO noteToAuthor in groups!
   if (action === 'request_changes') {
     if (row.status !== 'changes_requested' || row.current_revision_no !== revisionNo) {
       return;
     }
-    const canRemindInGroup = Boolean(
-      onebotConfig &&
-      boundQq &&
-      row.credit_mode === 'public' &&
-      row.author_status === 'active' &&
-      row.qq_group_notify_enabled,
-    );
-    if (!canRemindInGroup || !onebotConfig || !boundQq) {
-      return;
-    }
-
-    const onebotGroups = await resolveOneBotGroups(ctx, 'submission');
-    if (onebotGroups.length === 0) return;
-
-    const segments = buildChangesRequestedOneBotSegments({
-      title: row.title,
-      contributionsUrl,
-      mentionQq: boundQq,
-    });
 
     let retryableFailures = 0;
-    for (const groupId of onebotGroups) {
-      const targetKey = `onebot:group:${groupId}`;
-      const claimState = await claimDeliveryTarget(ctx.db, dedupeKey, targetKey);
-      if (claimState === 'already_settled') {
-        continue;
+
+    if (qqEnabled) {
+      const canRemindOneBotInGroup = Boolean(
+        onebotConfig &&
+        boundQq &&
+        row.credit_mode === 'public' &&
+        row.author_status === 'active' &&
+        row.is_profile_public &&
+        row.qq_group_notify_enabled &&
+        !isReviewOnlyHandle(ctx, row.author_handle),
+      );
+      if (canRemindOneBotInGroup && onebotConfig && boundQq) {
+        const onebotGroups = await resolveOneBotGroups(ctx, 'submission');
+        if (onebotGroups.length > 0) {
+          const segments = buildChangesRequestedOneBotSegments({
+            title: row.title,
+            contributionsUrl,
+            mentionQq: boundQq,
+          });
+
+          for (const groupId of onebotGroups) {
+            const targetKey = `onebot:group:${groupId}`;
+            const claimState = await claimDeliveryTarget(ctx.db, dedupeKey, targetKey);
+            if (claimState === 'already_settled') {
+              continue;
+            }
+            if (claimState === 'in_flight') {
+              retryableFailures += 1;
+              continue;
+            }
+            const outcome = await sendOneBotGroupMsg(onebotConfig, groupId, segments);
+            if (outcome.ok) {
+              await markTargetSent(ctx.db, dedupeKey, targetKey);
+            } else if (outcome.retryable) {
+              await markTargetFailed(ctx.db, dedupeKey, targetKey, outcome.reason);
+              retryableFailures += 1;
+            } else {
+              await markTargetSkipped(ctx.db, dedupeKey, targetKey, outcome.reason);
+            }
+          }
+        }
       }
-      if (claimState === 'in_flight') {
-        retryableFailures += 1;
-        continue;
-      }
-      const outcome = await sendOneBotGroupMsg(onebotConfig, groupId, segments);
-      if (outcome.ok) {
-        await markTargetSent(ctx.db, dedupeKey, targetKey);
-      } else if (outcome.retryable) {
-        await markTargetFailed(ctx.db, dedupeKey, targetKey, outcome.reason);
-        retryableFailures += 1;
-      } else {
-        await markTargetSkipped(ctx.db, dedupeKey, targetKey, outcome.reason);
+
+      const allowQqOfficialGroupReminder =
+        row.credit_mode === 'public' &&
+        row.author_status === 'active' &&
+        row.is_profile_public &&
+        row.qq_group_notify_enabled &&
+        !isReviewOnlyHandle(ctx, row.author_handle);
+
+      if (allowQqOfficialGroupReminder) {
+        const [qqOfficialGroups, authorQqBindingsByClient] = await Promise.all([
+          resolveQqOfficialGroups(ctx, 'submission'),
+          resolveUserQqOfficialBindingsByClient(ctx, row.author_id),
+        ]);
+        if (qqOfficialGroups.length > 0 && authorQqBindingsByClient.size > 0) {
+          const qqOutcome = await deliverToQqOfficialGroups(
+            ctx,
+            dedupeKey,
+            qqOfficialGroups,
+            (target) => {
+              const binding = authorQqBindingsByClient.get(target.clientId);
+              if (!binding?.hasAnyBinding) return null;
+              return buildQqOfficialChangesRequestedPayload({
+                title: row.title,
+                authorName: row.author_display_name,
+                memberOpenId: binding.memberOpenId,
+                contributionsUrl,
+              });
+            },
+            'submission_notify_enabled',
+          );
+          retryableFailures += qqOutcome.retryableFailures;
+        }
       }
     }
 
+    const emailOutcome = await deliverAuthorSubmissionStatusEmail(ctx, dedupeKey, {
+      submissionId,
+      revisionNo,
+      action,
+      title: row.title,
+      type: row.type,
+      points,
+      pageUrl,
+      contributionsUrl,
+      authorId: row.author_id,
+      authorDisplayName: row.author_display_name,
+      authorStatus: row.author_status,
+    });
+    if (emailOutcome.retryableFailure) retryableFailures += 1;
+
     if (retryableFailures > 0) {
-      throw new Error('onebot_group_delivery_retryable');
+      throw new Error('changes_requested_delivery_retryable');
     }
     return;
   }
@@ -668,8 +1182,6 @@ export async function runSubmissionStatusNotify(
   if (action === 'approve') {
     if (row.status !== 'approved' || row.revoked_or_hidden) return;
 
-    const pageUrl = buildSubmissionPageUrl(ctx.env.siteOrigin, row.page_path);
-    const points = row.awarded_points ?? 0;
     const allowPublicCredit =
       row.credit_mode === 'public' &&
       row.author_status === 'active' &&
@@ -681,68 +1193,84 @@ export async function runSubmissionStatusNotify(
     let retryableFailures = 0;
     let sentMentionToGroup = false;
 
-    if (onebotConfig) {
-      const onebotGroups = await resolveOneBotGroups(ctx, 'submission');
-      if (onebotGroups.length > 0) {
-        const segments = buildApprovedOneBotSegments({
+    if (qqEnabled) {
+      if (onebotConfig) {
+        const onebotGroups = await resolveOneBotGroups(ctx, 'submission');
+        if (onebotGroups.length > 0) {
+          const segments = buildApprovedOneBotSegments({
+            title: row.title,
+            type: row.type,
+            points,
+            pageUrl,
+            mentionQq,
+          });
+          for (const groupId of onebotGroups) {
+            const targetKey = `onebot:group:${groupId}`;
+            const claimState = await claimDeliveryTarget(ctx.db, dedupeKey, targetKey);
+            if (claimState === 'already_settled') {
+              continue;
+            }
+            if (claimState === 'in_flight') {
+              retryableFailures += 1;
+              continue;
+            }
+            const outcome = await sendOneBotGroupMsg(onebotConfig, groupId, segments);
+            if (outcome.ok) {
+              await markTargetSent(ctx.db, dedupeKey, targetKey);
+              if (mentionQq) sentMentionToGroup = true;
+            } else if (outcome.retryable) {
+              await markTargetFailed(ctx.db, dedupeKey, targetKey, outcome.reason);
+              retryableFailures += 1;
+            } else {
+              await markTargetSkipped(ctx.db, dedupeKey, targetKey, outcome.reason);
+            }
+          }
+        }
+      }
+
+      const qqOfficialGroups = await resolveQqOfficialGroups(ctx, 'submission');
+      if (qqOfficialGroups.length > 0) {
+        const qqPayload = buildQqOfficialApprovedPayload({
           title: row.title,
           type: row.type,
           points,
           pageUrl,
-          mentionQq,
+          authorName: allowPublicCredit ? row.author_display_name : null,
         });
-        for (const groupId of onebotGroups) {
-          const targetKey = `onebot:group:${groupId}`;
-          const claimState = await claimDeliveryTarget(ctx.db, dedupeKey, targetKey);
-          if (claimState === 'already_settled') {
-            continue;
-          }
-          if (claimState === 'in_flight') {
-            retryableFailures += 1;
-            continue;
-          }
-          const outcome = await sendOneBotGroupMsg(onebotConfig, groupId, segments);
-          if (outcome.ok) {
-            await markTargetSent(ctx.db, dedupeKey, targetKey);
-            if (mentionQq) sentMentionToGroup = true;
-          } else if (outcome.retryable) {
-            await markTargetFailed(ctx.db, dedupeKey, targetKey, outcome.reason);
-            retryableFailures += 1;
-          } else {
-            await markTargetSkipped(ctx.db, dedupeKey, targetKey, outcome.reason);
-          }
-        }
+        const qqOutcome = await deliverToQqOfficialGroups(
+          ctx,
+          dedupeKey,
+          qqOfficialGroups,
+          qqPayload,
+          'submission_notify_enabled',
+        );
+        retryableFailures += qqOutcome.retryableFailures;
+      }
+
+      if (sentMentionToGroup) {
+        await ctx.db.query(
+          `UPDATE notifications
+           SET bot_delivered_at = now()
+           WHERE dedupe_key = $1 AND bot_delivered_at IS NULL`,
+          [`submission.approved:${submissionId}`],
+        );
       }
     }
 
-    const qqOfficialGroups = await resolveQqOfficialGroups(ctx, 'submission');
-    if (qqOfficialGroups.length > 0) {
-      const qqPayload = buildQqOfficialApprovedPayload({
-        title: row.title,
-        type: row.type,
-        points,
-        pageUrl,
-        authorName: allowPublicCredit ? row.author_display_name : null,
-      });
-      const qqOutcome = await deliverToQqOfficialGroups(
-        ctx,
-        dedupeKey,
-        qqOfficialGroups,
-        qqPayload,
-        'submission_notify_enabled',
-        true,
-      );
-      retryableFailures += qqOutcome.retryableFailures;
-    }
-
-    if (sentMentionToGroup) {
-      await ctx.db.query(
-        `UPDATE notifications
-         SET bot_delivered_at = now()
-         WHERE dedupe_key = $1 AND bot_delivered_at IS NULL`,
-        [`submission.approved:${submissionId}`],
-      );
-    }
+    const emailOutcome = await deliverAuthorSubmissionStatusEmail(ctx, dedupeKey, {
+      submissionId,
+      revisionNo,
+      action,
+      title: row.title,
+      type: row.type,
+      points,
+      pageUrl,
+      contributionsUrl,
+      authorId: row.author_id,
+      authorDisplayName: row.author_display_name,
+      authorStatus: row.author_status,
+    });
+    if (emailOutcome.retryableFailure) retryableFailures += 1;
 
     if (retryableFailures > 0) {
       throw new Error('approved_group_delivery_retryable');
@@ -752,8 +1280,10 @@ export async function runSubmissionStatusNotify(
 
 /**
  * Outbox handler for `bot.review_alert`.
- * Sends concise pending-review notifications to configured maintainer review groups
- * on initial submission (`revisionNo = 1`) and resubmission (`revisionNo >= 2`).
+ * Sends concise pending-review notifications to configured maintainer review groups,
+ * maintainer QQ private channels (QQ Official C2C `user_openid` + OneBot `qq_number`),
+ * and maintainer email fallback (`admin@scswiki.com`) on initial submission (`revisionNo = 1`)
+ * and resubmission (`revisionNo >= 2`).
  * Never reads or transmits submission body, notes, or attachment contents.
  */
 export async function runMaintainerReviewAlert(
@@ -763,16 +1293,6 @@ export async function runMaintainerReviewAlert(
 ): Promise<void> {
   if (!submissionId || !Number.isInteger(revisionNo) || revisionNo < 1) return;
 
-  const onebotConfig = getOneBotConfig(ctx);
-  const [onebotGroups, qqOfficialGroups] = await Promise.all([
-    resolveOneBotGroups(ctx, 'review'),
-    resolveQqOfficialGroups(ctx, 'review'),
-  ]);
-
-  if ((!onebotConfig || onebotGroups.length === 0) && qqOfficialGroups.length === 0) {
-    return;
-  }
-
   const [row] = await ctx.db.query<{
     id: string;
     type: SubmissionType;
@@ -781,6 +1301,7 @@ export async function runMaintainerReviewAlert(
     revision_no: number;
     title: string;
     attachment_count: number;
+    author_id: string;
     author_display_name: string;
   }>(
     `SELECT s.id,
@@ -790,6 +1311,7 @@ export async function runMaintainerReviewAlert(
             r.revision_no,
             r.title,
             cardinality(r.attachment_ids)::int AS attachment_count,
+            u.id AS author_id,
             u.display_name AS author_display_name
      FROM submission_revisions r
      JOIN submissions s ON s.id = r.submission_id
@@ -800,22 +1322,31 @@ export async function runMaintainerReviewAlert(
   if (!row) return;
   if (row.status === 'withdrawn') return;
 
+  const onebotConfig = getOneBotConfig(ctx);
+  const [onebotGroups, qqOfficialGroups, maintainerIds] = await Promise.all([
+    resolveOneBotGroups(ctx, 'review'),
+    resolveQqOfficialGroups(ctx, 'review'),
+    resolveActiveMaintainerIds(ctx.db, row.author_id),
+  ]);
+
   const dedupeKey = `review:${submissionId}:${revisionNo}`;
   const reviewUrl = buildReviewItemUrl(ctx.env.siteOrigin, row.id);
+  const isAnonymous = row.credit_mode === 'anonymous';
   let retryableFailures = 0;
 
-  if (onebotConfig && onebotGroups.length > 0) {
-    const segments = buildMaintainerReviewAlertOneBotSegments({
-      submissionId: row.id,
-      revisionNo: row.revision_no,
-      title: row.title,
-      type: row.type,
-      authorDisplayName: row.author_display_name,
-      isAnonymous: row.credit_mode === 'anonymous',
-      attachmentCount: row.attachment_count,
-      reviewUrl,
-    });
+  const onebotAlertSegments = buildMaintainerReviewAlertOneBotSegments({
+    submissionId: row.id,
+    revisionNo: row.revision_no,
+    title: row.title,
+    type: row.type,
+    authorDisplayName: row.author_display_name,
+    isAnonymous,
+    attachmentCount: row.attachment_count,
+    reviewUrl,
+  });
 
+  // 1. OneBot review groups
+  if (onebotConfig && onebotGroups.length > 0) {
     for (const groupId of onebotGroups) {
       const targetKey = `onebot:group:${groupId}`;
       const claimState = await claimDeliveryTarget(ctx.db, dedupeKey, targetKey);
@@ -826,7 +1357,7 @@ export async function runMaintainerReviewAlert(
         retryableFailures += 1;
         continue;
       }
-      const outcome = await sendOneBotGroupMsg(onebotConfig, groupId, segments);
+      const outcome = await sendOneBotGroupMsg(onebotConfig, groupId, onebotAlertSegments);
       if (outcome.ok) {
         await markTargetSent(ctx.db, dedupeKey, targetKey);
       } else if (outcome.retryable) {
@@ -838,26 +1369,113 @@ export async function runMaintainerReviewAlert(
     }
   }
 
+  // 2. QQ Official review groups
   if (qqOfficialGroups.length > 0) {
-    const qqPayload = buildQqOfficialReviewAlertPayload({
+    const qqGroupPayload = buildQqOfficialReviewAlertPayload({
       submissionId: row.id,
       revisionNo: row.revision_no,
       title: row.title,
       type: row.type,
       authorDisplayName: row.author_display_name,
-      isAnonymous: row.credit_mode === 'anonymous',
+      isAnonymous,
       attachmentCount: row.attachment_count,
       reviewUrl,
+      isC2C: false,
     });
     const qqOutcome = await deliverToQqOfficialGroups(
       ctx,
       dedupeKey,
       qqOfficialGroups,
-      qqPayload,
+      qqGroupPayload,
       'review_notify_enabled',
-      false,
     );
     retryableFailures += qqOutcome.retryableFailures;
+  }
+
+  // 3. Per-maintainer private notifications (QQ Official C2C DM, OneBot DM, Email fallback)
+  if (maintainerIds.length > 0) {
+    const qqC2cPayload = buildQqOfficialReviewAlertPayload({
+      submissionId: row.id,
+      revisionNo: row.revision_no,
+      title: row.title,
+      type: row.type,
+      authorDisplayName: row.author_display_name,
+      isAnonymous,
+      attachmentCount: row.attachment_count,
+      reviewUrl,
+      isC2C: true,
+    });
+    const emailReady = canSendReviewEmails(ctx.env);
+
+    for (const maintainerId of maintainerIds) {
+      // 3a. QQ Official C2C DM (`user_openid`)
+      const c2cTarget = await resolveUserQqOfficialC2cTarget(ctx, maintainerId);
+      if (c2cTarget) {
+        const c2cOutcome = await deliverToQqOfficialC2cTarget(
+          ctx,
+          dedupeKey,
+          c2cTarget,
+          qqC2cPayload,
+        );
+        if (c2cOutcome.retryableFailure) retryableFailures += 1;
+      }
+
+      // 3b. OneBot private DM (`qq_number`), quietly skips on non-friend/failure
+      if (onebotConfig) {
+        const maintainerQq = await resolveUserBoundOneBotQq(ctx, maintainerId);
+        if (maintainerQq) {
+          const targetKey = `onebot:dm:${maintainerId}`;
+          const claimState = await claimDeliveryTarget(ctx.db, dedupeKey, targetKey);
+          if (claimState === 'in_flight') {
+            retryableFailures += 1;
+          } else if (claimState === 'claimed') {
+            const outcome = await sendOneBotPrivateMsg(
+              onebotConfig,
+              maintainerQq,
+              onebotAlertSegments,
+            );
+            if (outcome.ok) {
+              await markTargetSent(ctx.db, dedupeKey, targetKey);
+            } else {
+              await markTargetSkipped(ctx.db, dedupeKey, targetKey, outcome.reason);
+            }
+          }
+        }
+      }
+
+      // 3c. Maintainer pending-review email fallback (`email:reviewer:<userId>`)
+      if (emailReady) {
+        const maintainerEmail = await resolveUserDeliverableEmail(ctx.db, maintainerId);
+        if (maintainerEmail) {
+          const targetKey = `email:reviewer:${maintainerId}`;
+          const claimState = await claimDeliveryTarget(ctx.db, dedupeKey, targetKey);
+          if (claimState === 'in_flight') {
+            retryableFailures += 1;
+          } else if (claimState === 'claimed') {
+            const mail = buildMaintainerReviewAlertEmail({
+              to: maintainerEmail,
+              ticketCode: formatSubmissionTicketCode(row.id),
+              submissionId: row.id,
+              revisionNo: row.revision_no,
+              title: row.title,
+              type: row.type,
+              authorDisplayName: row.author_display_name,
+              isAnonymous,
+              attachmentCount: row.attachment_count,
+              reviewUrl,
+              siteOrigin: ctx.env.siteOrigin,
+            });
+            try {
+              await sendMail(ctx.env, mail);
+              await markTargetSent(ctx.db, dedupeKey, targetKey);
+            } catch {
+              await markTargetFailed(ctx.db, dedupeKey, targetKey, 'smtp_send_failed');
+              retryableFailures += 1;
+            }
+          }
+        }
+      }
+    }
   }
 
   if (retryableFailures > 0) {

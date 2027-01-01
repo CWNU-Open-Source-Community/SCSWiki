@@ -28,6 +28,7 @@ const message = z.object({
   content: z.string(),
   group_openid: z.string().max(512).optional(),
   author: z.object({
+    id: z.string().max(512).optional(),
     member_openid: z.string().max(512).optional(),
     user_openid: z.string().max(512).optional(),
   }),
@@ -104,7 +105,7 @@ async function processEvent(
     const d = message.parse(event.d);
     const group = event.t === groupType;
     const isC2C = !group;
-    const user = group ? d.author.member_openid : d.author.user_openid;
+    const user = group ? d.author.member_openid : (d.author.user_openid ?? d.author.id);
     if (!user || (group && !d.group_openid)) throw new Error('Missing sender');
     const text = d.content.replace(/^\s*<@!?\w+>\s*/, '').trim() || '/help';
     const messageRefId = extractQqMessageRefId(event.d);
