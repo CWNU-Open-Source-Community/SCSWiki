@@ -18,7 +18,9 @@ import {
   buildRejectedPrivateOneBotSegments,
   buildSubmissionPageUrl,
   formatSubmissionTicketCode,
+  resolveOneBotGroups,
   resolveQqOfficialGroups,
+  resolveUserBoundOneBotQq,
   resolveUserDeliverableEmail,
   resolveUserQqOfficialBindingsByClient,
   resolveUserQqOfficialC2cTarget,
@@ -29,9 +31,7 @@ import {
   canSendReviewEmails,
   maskEmailForPreview,
 } from '../jobs/review-email';
-import { open } from '../lib/crypto-box';
 import { createRedis, type RedisStore } from '../lib/redis';
-import { isValidQqNumericId } from '../integrations/onebot';
 
 export interface ReplaySubmissionNotifyOptions {
   submissionId: string;
@@ -141,37 +141,6 @@ function maskOpenIdMentions(
   if (!rawOpenId) return text;
   const replacement = maskedId ? `<@${maskedId}>` : '<@***>';
   return text.split(`<@${rawOpenId}>`).join(replacement);
-}
-
-async function resolveBoundOneBotQq(
-  env: Env,
-  db: Database,
-  userId: string,
-): Promise<string | null> {
-  const rows = await db.query<{ id: string; external_user_enc: string }>(
-    `SELECT q.id, q.external_user_enc
-     FROM qq_bindings q
-     JOIN bot_clients c ON c.id = q.bot_client_id
-     WHERE q.user_id = $1
-       AND q.unbound_at IS NULL
-       AND q.external_id_kind = 'qq_number'
-       AND c.status = 'active'
-     ORDER BY q.bound_at DESC, q.id DESC`,
-    [userId],
-  );
-  for (const row of rows) {
-    try {
-      const val = open(
-        env,
-        row.external_user_enc,
-        `qq_bindings:${row.id}:external_user_enc`,
-      ).trim();
-      if (isValidQqNumericId(val)) return val;
-    } catch {
-      // Skip unreadable row
-    }
-  }
-  return null;
 }
 
 export async function replaySubmissionNotify(
@@ -304,11 +273,12 @@ export async function replaySubmissionNotify(
     const targets: ReplayChannelPlan[] = [];
 
     if (env.botSubmissionNotifyEnabled) {
-      const [qqGroups, authorQqByClient, c2cTarget, boundQq] = await Promise.all([
+      const [qqGroups, onebotGroups, authorQqByClient, c2cTarget, boundQq] = await Promise.all([
         resolveQqOfficialGroups(minimalCtx, 'submission'),
+        resolveOneBotGroups(minimalCtx, 'submission'),
         resolveUserQqOfficialBindingsByClient(minimalCtx, row.author_id),
         resolveUserQqOfficialC2cTarget(minimalCtx, row.author_id),
-        resolveBoundOneBotQq(env, db, row.author_id),
+        resolveUserBoundOneBotQq(minimalCtx, row.author_id),
       ]);
 
       if (action === 'approve') {
@@ -329,7 +299,7 @@ export async function replaySubmissionNotify(
             previewText: payload.plainSafe,
           });
         }
-        if (env.onebotHttpUrl) {
+        if (onebotGroups.length > 0) {
           const segs = buildApprovedOneBotSegments({
             title: row.title,
             type: row.type,
@@ -340,8 +310,7 @@ export async function replaySubmissionNotify(
           const preview = segs
             .map((s) => (s.type === 'at' ? `@${maskQqNumber(s.data.qq)}` : s.data.text))
             .join('');
-          for (const grpId of env.botSubmissionGroupIds) {
-            if (!isValidQqNumericId(grpId)) continue;
+          for (const grpId of onebotGroups) {
             const targetKey = `onebot:group:${grpId}`;
             targets.push({
               targetKey,
@@ -395,7 +364,7 @@ export async function replaySubmissionNotify(
           });
         }
 
-        if (env.onebotHttpUrl && boundQq && allowPublicCredit) {
+        if (onebotGroups.length > 0 && boundQq && allowPublicCredit) {
           const segs = buildChangesRequestedOneBotSegments({
             title: row.title,
             contributionsUrl,
@@ -404,8 +373,7 @@ export async function replaySubmissionNotify(
           const preview = segs
             .map((s) => (s.type === 'at' ? `@${maskQqNumber(s.data.qq)}` : s.data.text))
             .join('');
-          for (const grpId of env.botSubmissionGroupIds) {
-            if (!isValidQqNumericId(grpId)) continue;
+          for (const grpId of onebotGroups) {
             const targetKey = `onebot:group:${grpId}`;
             targets.push({
               targetKey,

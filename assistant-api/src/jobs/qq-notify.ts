@@ -264,7 +264,10 @@ function getOneBotConfig(ctx: Context): OneBotClientConfig | null {
   };
 }
 
-async function resolveOneBotGroups(ctx: Context, mode: 'submission' | 'review'): Promise<string[]> {
+export async function resolveOneBotGroups(
+  ctx: Context,
+  mode: 'submission' | 'review',
+): Promise<string[]> {
   if (!ctx.env.onebotHttpUrl) return [];
   const column = mode === 'submission' ? 'submission_notify_enabled' : 'review_notify_enabled';
   const rows = await ctx.db.query<{
@@ -329,7 +332,10 @@ export async function resolveQqOfficialGroups(
   );
 }
 
-async function resolveUserBoundOneBotQq(ctx: Context, userId: string): Promise<string | null> {
+export async function resolveUserBoundOneBotQq(
+  ctx: Context,
+  userId: string,
+): Promise<string | null> {
   const rows = await ctx.db.query<{ id: string; external_user_enc: string }>(
     `SELECT q.id, q.external_user_enc
      FROM qq_bindings q

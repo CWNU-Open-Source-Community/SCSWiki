@@ -953,7 +953,34 @@ describe('QQ Official changes_requested group reminder, C2C user_openid binding 
     expect(qqApiCalls).toHaveLength(0);
     expect(sentMails).toHaveLength(0);
 
-    // 4. Rejects undecidable draft / submitted tickets cleanly
+    // 4. Verify replay --dry-run resolves DB-configured OneBot groups and excludes muted env groups identically to worker
+    const dbEnabledObGroup = '765432188';
+    const mutedEnvObGroup = '765432199';
+    await ctx.db.query(
+      `INSERT INTO bot_groups(id, bot_client_id, external_group_id, display_name, status, submission_notify_enabled)
+       VALUES ($1, $2, $3, 'DB开启OneBot群', 'active', true),
+              ($4, $2, $5, '静音OneBot群', 'muted', true)`,
+      [randomUUID(), onebotClientId, dbEnabledObGroup, randomUUID(), mutedEnvObGroup],
+    );
+    const [approvedPreviewSub] = await ctx.db.query<{ id: string }>(
+      `INSERT INTO submissions(author_user_id, type, status, title, payload, target_key, page_path, credit_mode, current_revision_no, decided_by_user_id, decided_at, awarded_points)
+       VALUES ($1, 'quick_fix', 'approved', 'OneBot群预览一致性测试', '{"type":"quick_fix"}'::jsonb, '/start/faq', '/start/faq', 'public', 1, $2, now(), 5)
+       RETURNING id`,
+      [studentDual.id, reviewerC2c.id],
+    );
+    const obDry = await replaySubmissionNotify(
+      ['--submission-id', approvedPreviewSub!.id, '--dry-run'],
+      {
+        env: { ...ctx.env, botSubmissionGroupIds: [mutedEnvObGroup] },
+        db: ctx.db,
+        redis: ctx.redis,
+        log: () => {},
+      },
+    );
+    const obTargets = obDry.targets.filter((t) => t.channel === 'onebot_group');
+    expect(obTargets.map((t) => t.recipientMasked)).toEqual([dbEnabledObGroup]);
+
+    // 5. Rejects undecidable draft / submitted tickets cleanly
     const pendingDraft = await createFaqSubmission(studentDual, {
       question: '未审结工单禁止补发状态通知测试？',
       submit: false,
