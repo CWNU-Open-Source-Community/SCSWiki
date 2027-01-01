@@ -117,6 +117,90 @@ describe('Layer 3 deterministic static precheck & AI prereview parser / injectio
     });
   });
 
+  it('bounds EXIF IFD traversal against exponential diamond DAGs and multi-node IFD cycles', () => {
+    // 1. 24-level diamond DAG where each IFD has two ExifIFD (0x8769) pointers to the next IFD
+    // (2^24 = 16.7M paths if visited offsets were not tracked)
+    const levels = 24;
+    const ifdSize = 2 + 2 * 12; // 26 bytes per IFD
+    const dagTiff = Buffer.alloc(8 + (levels + 1) * ifdSize);
+    dagTiff.write('II', 0, 'ascii');
+    dagTiff.writeUInt16LE(0x002a, 2);
+    dagTiff.writeUInt32LE(8, 4); // IFD0 at offset 8
+
+    for (let lvl = 0; lvl < levels; lvl += 1) {
+      const off = 8 + lvl * ifdSize;
+      const nextOff = 8 + (lvl + 1) * ifdSize;
+      dagTiff.writeUInt16LE(2, off); // 2 entries
+      for (let e = 0; e < 2; e += 1) {
+        const entryOff = off + 2 + e * 12;
+        dagTiff.writeUInt16LE(0x8769, entryOff); // ExifIFD
+        dagTiff.writeUInt16LE(4, entryOff + 2); // LONG
+        dagTiff.writeUInt32LE(1, entryOff + 4);
+        dagTiff.writeUInt32LE(nextOff, entryOff + 8);
+      }
+    }
+    const leafOff = 8 + levels * ifdSize;
+    dagTiff.writeUInt16LE(1, leafOff);
+    dagTiff.writeUInt16LE(0x8825, leafOff + 2); // GPSInfo at leaf beyond maxIfds budget
+    dagTiff.writeUInt16LE(4, leafOff + 4);
+    dagTiff.writeUInt32LE(1, leafOff + 6);
+    dagTiff.writeUInt32LE(0, leafOff + 10);
+
+    const wrapExifJpeg = (tiff: Buffer) => {
+      const payload = Buffer.concat([Buffer.from('Exif\0\0', 'ascii'), tiff]);
+      const app1 = Buffer.alloc(4 + payload.length);
+      app1[0] = 0xff;
+      app1[1] = 0xe1;
+      app1.writeUInt16BE(2 + payload.length, 2);
+      payload.copy(app1, 4);
+      return Buffer.concat([Buffer.from([0xff, 0xd8]), app1, Buffer.from([0xff, 0xd9])]);
+    };
+
+    const t0 = performance.now();
+    const dagInfo = inspectImageHeader(wrapExifJpeg(dagTiff));
+    const elapsedMs = performance.now() - t0;
+
+    expect(elapsedMs).toBeLessThan(50);
+    expect(dagInfo.mime).toBe('image/jpeg');
+    expect(dagInfo.hasExif).toBe(true);
+    // Leaf at depth 24 is beyond the 8-IFD traversal budget
+    expect(dagInfo.hasGps).toBe(false);
+
+    // 2. Mutual 2-IFD cycle: IFD0 (offset 8) -> IFD1 (offset 34) -> IFD0 (offset 8)
+    const cycleTiff = Buffer.alloc(64);
+    cycleTiff.write('II', 0, 'ascii');
+    cycleTiff.writeUInt16LE(0x002a, 2);
+    cycleTiff.writeUInt32LE(8, 4);
+    // IFD0 at 8: Make (0x010f) + ExifIFD -> 34
+    cycleTiff.writeUInt16LE(2, 8);
+    cycleTiff.writeUInt16LE(0x010f, 10);
+    cycleTiff.writeUInt16LE(2, 12);
+    cycleTiff.writeUInt32LE(4, 14);
+    cycleTiff.write('SCS\0', 18, 'ascii');
+    cycleTiff.writeUInt16LE(0x8769, 22);
+    cycleTiff.writeUInt16LE(4, 24);
+    cycleTiff.writeUInt32LE(1, 26);
+    cycleTiff.writeUInt32LE(34, 30);
+    // IFD1 at 34: GPSInfo (0x8825) + ExifIFD -> 8 (cycle back to IFD0!)
+    cycleTiff.writeUInt16LE(2, 34);
+    cycleTiff.writeUInt16LE(0x8825, 36);
+    cycleTiff.writeUInt16LE(4, 38);
+    cycleTiff.writeUInt32LE(1, 40);
+    cycleTiff.writeUInt32LE(0, 44);
+    cycleTiff.writeUInt16LE(0x8769, 48);
+    cycleTiff.writeUInt16LE(4, 50);
+    cycleTiff.writeUInt32LE(1, 52);
+    cycleTiff.writeUInt32LE(8, 56);
+
+    const cycleInfo = inspectImageHeader(wrapExifJpeg(cycleTiff));
+    expect(cycleInfo).toMatchObject({
+      mime: 'image/jpeg',
+      hasExif: true,
+      hasGps: true,
+      exifTags: ['Make', 'ExifIFD', 'GPSInfo'],
+    });
+  });
+
   it('collects ZIP page count mismatches, HTML/MD broken relative links, non-reserved emails, GPS EXIF, and enforces ZIP safety bounds', async () => {
     const zipBytes = buildTestZip([
       {

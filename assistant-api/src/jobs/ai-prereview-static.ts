@@ -239,11 +239,22 @@ function parseTiffExifTags(tiffBuf: Buffer): { hasExif: boolean; hasGps: boolean
 
   const tags = new Set<string>();
   let hasGps = false;
+  const visitedOffsets = new Set<number>();
+  const queue: number[] = [ifd0Offset];
+  const maxIfds = 8;
+  const maxTotalEntries = 256;
+  let entriesVisited = 0;
 
-  const scanIfd = (offset: number) => {
-    if (offset + 2 > tiffBuf.length) return;
+  while (queue.length > 0 && visitedOffsets.size < maxIfds && entriesVisited < maxTotalEntries) {
+    const offset = queue.shift()!;
+    if (visitedOffsets.has(offset) || offset < 8 || offset + 2 > tiffBuf.length) {
+      continue;
+    }
+    visitedOffsets.add(offset);
+
     const count = Math.min(u16(offset), 128);
-    for (let i = 0; i < count; i += 1) {
+    for (let i = 0; i < count && entriesVisited < maxTotalEntries; i += 1) {
+      entriesVisited += 1;
       const entryOff = offset + 2 + i * 12;
       if (entryOff + 12 > tiffBuf.length) break;
       const tagId = u16(entryOff);
@@ -255,14 +266,13 @@ function parseTiffExifTags(tiffBuf: Buffer): { hasExif: boolean; hasGps: boolean
       }
       if (tagId === 0x8769) {
         const subIfd = u32(entryOff + 8);
-        if (subIfd > 0 && subIfd !== offset && subIfd + 2 <= tiffBuf.length) {
-          scanIfd(subIfd);
+        if (subIfd >= 8 && !visitedOffsets.has(subIfd) && subIfd + 2 <= tiffBuf.length) {
+          queue.push(subIfd);
         }
       }
     }
-  };
+  }
 
-  scanIfd(ifd0Offset);
   return {
     hasExif: true,
     hasGps,
@@ -271,6 +281,9 @@ function parseTiffExifTags(tiffBuf: Buffer): { hasExif: boolean; hasGps: boolean
 }
 
 export function inspectImageHeader(buf: Buffer): ImageHeaderInfo {
+  const maxChunks = 256;
+  const maxExifSegments = 8;
+
   // 1. PNG
   if (
     buf.length >= 24 &&
@@ -283,12 +296,16 @@ export function inspectImageHeader(buf: Buffer): ImageHeaderInfo {
     let hasGps = false;
     const exifTags = new Set<string>();
     let offset = 8;
-    while (offset + 8 <= buf.length) {
+    let chunks = 0;
+    let exifSegments = 0;
+    while (offset + 12 <= buf.length && chunks < maxChunks) {
+      chunks += 1;
       const length = buf.readUInt32BE(offset);
       const type = buf.toString('ascii', offset + 4, offset + 8);
       const dataStart = offset + 8;
       const dataEnd = Math.min(buf.length, dataStart + length);
-      if (type === 'eXIf') {
+      if (type === 'eXIf' && exifSegments < maxExifSegments) {
+        exifSegments += 1;
         const parsed = parseTiffExifTags(buf.subarray(dataStart, dataEnd));
         hasExif = true;
         if (parsed.hasGps) hasGps = true;
@@ -324,11 +341,16 @@ export function inspectImageHeader(buf: Buffer): ImageHeaderInfo {
     let hasGps = false;
     const exifTags = new Set<string>();
     let offset = 2;
-    while (offset + 4 <= buf.length) {
+    let segments = 0;
+    let exifSegments = 0;
+    while (offset + 4 <= buf.length && segments < maxChunks) {
       if (buf[offset] !== 0xff) {
-        offset += 1;
+        const nextFf = buf.indexOf(0xff, offset + 1);
+        if (nextFf < 0) break;
+        offset = nextFf;
         continue;
       }
+      segments += 1;
       let markerOffset = offset + 1;
       while (markerOffset < buf.length && buf[markerOffset] === 0xff) markerOffset += 1;
       if (markerOffset >= buf.length) break;
@@ -344,9 +366,10 @@ export function inspectImageHeader(buf: Buffer): ImageHeaderInfo {
       const segStart = markerOffset + 3;
       const segEnd = Math.min(buf.length, markerOffset + 1 + segLen);
 
-      if (marker === 0xe1 && segStart + 6 <= segEnd) {
+      if (marker === 0xe1 && segStart + 6 <= segEnd && exifSegments < maxExifSegments) {
         const header = buf.toString('ascii', segStart, segStart + 6);
         if (header === 'Exif\0\0') {
+          exifSegments += 1;
           const parsed = parseTiffExifTags(buf.subarray(segStart + 6, segEnd));
           hasExif = true;
           if (parsed.hasGps) hasGps = true;
@@ -383,7 +406,10 @@ export function inspectImageHeader(buf: Buffer): ImageHeaderInfo {
     let hasGps = false;
     const exifTags = new Set<string>();
     let offset = 12;
-    while (offset + 8 <= buf.length) {
+    let chunks = 0;
+    let exifSegments = 0;
+    while (offset + 8 <= buf.length && chunks < maxChunks) {
+      chunks += 1;
       const chunkId = buf.toString('ascii', offset, offset + 4);
       const chunkSize = buf.readUInt32LE(offset + 4);
       const dataStart = offset + 8;
@@ -391,7 +417,8 @@ export function inspectImageHeader(buf: Buffer): ImageHeaderInfo {
       if (chunkId === 'VP8X' && dataStart + 10 <= buf.length) {
         width = 1 + buf.readUIntLE(dataStart + 4, 3);
         height = 1 + buf.readUIntLE(dataStart + 7, 3);
-      } else if (chunkId === 'EXIF') {
+      } else if (chunkId === 'EXIF' && exifSegments < maxExifSegments) {
+        exifSegments += 1;
         const sub = buf.subarray(dataStart, dataEnd);
         const tiffSub = sub.toString('ascii', 0, 6) === 'Exif\0\0' ? sub.subarray(6) : sub;
         const parsed = parseTiffExifTags(tiffSub);
@@ -451,10 +478,39 @@ function resolveZipRelativePath(currentFile: string, relativeTarget: string): st
   return joined;
 }
 
+function stripPairedSubstrings(
+  input: string,
+  openToken: string,
+  closeToken: string,
+  caseInsensitive = false,
+): string {
+  const haystack = caseInsensitive ? input.toLowerCase() : input;
+  const openNeedle = caseInsensitive ? openToken.toLowerCase() : openToken;
+  const closeNeedle = caseInsensitive ? closeToken.toLowerCase() : closeToken;
+
+  let cursor = 0;
+  let firstIdx = haystack.indexOf(openNeedle, cursor);
+  if (firstIdx < 0) return input;
+
+  const parts: string[] = [];
+  let idx = firstIdx;
+  while (idx >= 0) {
+    const closeIdx = haystack.indexOf(closeNeedle, idx + openNeedle.length);
+    if (closeIdx < 0) {
+      break;
+    }
+    parts.push(input.slice(cursor, idx), ' ');
+    cursor = closeIdx + closeNeedle.length;
+    idx = haystack.indexOf(openNeedle, cursor);
+  }
+  parts.push(input.slice(cursor));
+  return parts.join('');
+}
+
 function extractHtmlRelativeTargets(html: string): string[] {
-  const cleaned = html
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<(?:script|style)\b[^>]*>[\s\S]*?<\/(?:script|style)>/gi, ' ');
+  let cleaned = stripPairedSubstrings(html, '<!--', '-->');
+  cleaned = stripPairedSubstrings(cleaned, '<script', '</script>', true);
+  cleaned = stripPairedSubstrings(cleaned, '<style', '</style>', true);
   const targets: string[] = [];
   const attrRe = /\b(?:href|src)\s*=\s*(?:"([^"]+)"|'([^']+)')/gi;
   let match: RegExpExecArray | null;
@@ -467,7 +523,7 @@ function extractHtmlRelativeTargets(html: string): string[] {
 }
 
 function extractMarkdownRelativeTargets(markdown: string): string[] {
-  const withoutFences = markdown.replace(/```[\s\S]*?```/g, ' ');
+  const withoutFences = stripPairedSubstrings(markdown, '```', '```');
   const targets: string[] = [];
   const mdLinkRe = /!?\[[^\]]*\]\(\s*<?([^>\s)]+)>?(?:\s+["'][^"']*["'])?\s*\)/g;
   let match: RegExpExecArray | null;
@@ -589,7 +645,7 @@ export async function runStaticPrecheck(input: {
     // 2. Non-reserved emails (avoiding @2x.png asset names)
     const withoutUrls = text.replace(/https?:\/\/\S+/gi, ' ');
     const emailRe =
-      /(?<![A-Za-z0-9._%+-])([A-Za-z0-9._%+-]{1,64})@([A-Za-z0-9.-]+\.([A-Za-z]{2,24}))(?![A-Za-z0-9.-])/g;
+      /(?<![A-Za-z0-9._%+-])([A-Za-z0-9._%+-]{1,64})@([A-Za-z0-9.-]{1,253}\.([A-Za-z]{2,24}))(?![A-Za-z0-9.-])/g;
     let em: RegExpExecArray | null;
     while ((em = emailRe.exec(withoutUrls)) !== null) {
       const local = em[1]!;
@@ -681,7 +737,9 @@ export async function runStaticPrecheck(input: {
   analyzeTextBlock('submission.title', input.submissionTitle);
   const proseForPageClaim: string[] = [input.submissionTitle];
 
-  function walkPayload(node: unknown, pathParts: string[]) {
+  let visitedPayloadNodes = 0;
+  function walkPayload(node: unknown, pathParts: string[], depth = 0) {
+    if (depth > 12 || ++visitedPayloadNodes > 500) return;
     if (typeof node === 'string') {
       const lastKey = pathParts.at(-1) ?? '';
       if (SKIP_PAYLOAD_KEYS.has(lastKey)) return;
@@ -713,13 +771,13 @@ export async function runStaticPrecheck(input: {
         });
         return;
       }
-      node.forEach((child, idx) => walkPayload(child, [...pathParts, String(idx)]));
+      node.forEach((child, idx) => walkPayload(child, [...pathParts, String(idx)], depth + 1));
       return;
     }
     if (node && typeof node === 'object') {
       for (const [key, child] of Object.entries(node)) {
         if (SKIP_PAYLOAD_KEYS.has(key)) continue;
-        walkPayload(child, [...pathParts, key]);
+        walkPayload(child, [...pathParts, key], depth + 1);
       }
     }
   }
