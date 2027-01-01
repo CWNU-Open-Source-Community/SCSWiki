@@ -598,6 +598,12 @@ export async function decideNegative(
     ],
   );
 
+  await job(tx, 'bot.submission_status', {
+    submissionId: id,
+    revisionNo: String(input.revisionNo),
+    action,
+  });
+
   await audit(
     tx,
     reviewerId,
@@ -1149,6 +1155,11 @@ export async function prepareApprove(
       ],
     );
     await job(tx, 'bot.fanout', { notificationId: notification.id });
+    await job(tx, 'bot.submission_status', {
+      submissionId: id,
+      revisionNo: String(input.revisionNo),
+      action: 'approve',
+    });
 
     // Step 15: Insert audit_logs and complete idempotency response.
     await audit(

@@ -7,6 +7,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   smallint,
   text,
   unique,
@@ -91,6 +92,8 @@ export const botGroups = pgTable(
     askPerMinute: smallint('ask_per_minute').notNull().default(10),
     askPerDay: integer('ask_per_day').notNull().default(200),
     proactiveEnabled: boolean('proactive_enabled').notNull().default(false),
+    submissionNotifyEnabled: boolean('submission_notify_enabled').notNull().default(false),
+    reviewNotifyEnabled: boolean('review_notify_enabled').notNull().default(false),
     lastSeenAt: tz('last_seen_at').notNull().defaultNow(),
     createdAt: createdAt(),
   },
@@ -241,6 +244,35 @@ export const webhookDeliveries = pgTable(
     check(
       'webhook_deliveries_done_ck',
       sql`(${t.status} = 'done') = (${t.deliveredAt} is not null)`,
+    ),
+  ],
+);
+
+export const botSubmissionDeliveries = pgTable(
+  'bot_submission_deliveries',
+  {
+    dedupeKey: text('dedupe_key').notNull(),
+    targetKey: text('target_key').notNull(),
+    status: text('status').notNull().default('pending'),
+    attempts: smallint('attempts').notNull().default(0),
+    lastError: text('last_error'),
+    deliveredAt: tz('delivered_at'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    primaryKey({
+      name: 'bot_submission_deliveries_pk',
+      columns: [t.dedupeKey, t.targetKey],
+    }),
+    check(
+      'bot_submission_deliveries_status_ck',
+      sql`${t.status} in ('pending', 'sent', 'failed', 'skipped')`,
+    ),
+    check('bot_submission_deliveries_attempts_ck', sql`${t.attempts} >= 0`),
+    check(
+      'bot_submission_deliveries_delivered_ck',
+      sql`(${t.status} = 'sent') = (${t.deliveredAt} is not null)`,
     ),
   ],
 );

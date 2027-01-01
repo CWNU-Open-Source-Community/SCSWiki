@@ -173,7 +173,7 @@ bash deploy/update-assistant.sh --skip-migrate
 
 运行 `0004_bot_proactive_digest.sql` 迁移后重启 API 和 `scswiki-worker`。配置 `SCS_CONTENT_REPO_DIR` 为包含完整历史的独立内容仓库，确保运行用户可以非交互拉取 `origin/main`。早报仅抓取远端引用，不切换工作分支。本地无远端时读取 `HEAD`。
 
-- 新群默认关闭。审核员与管理员可通过 `GET /api/v1/admin/bot/groups` 分页查看群组，使用 `PATCH /api/v1/admin/bot/groups/:id` 修改 `displayName` 和 `proactiveEnabled`。该开关也控制已有的审核通过祝贺通知。
+- 新群默认关闭。审核员与管理员可通过 `GET /api/v1/admin/bot/groups` 分页查看群组，使用 `PATCH /api/v1/admin/bot/groups/:id` 修改 `displayName`、`proactiveEnabled`（每日早报与手动广播开关）和 `submissionNotifyEnabled`（投稿审核状态群播报开关）。管理员还可通过 `PATCH /api/v1/admin/bot-groups/:id` 为任意机器人群组设置 `reviewNotifyEnabled`（维护者待审提醒群开关）。
 - 仅管理员可以调用 `POST /api/v1/admin/bot/broadcast`。所有写操作需要网页登录会话、受信任的 Origin 和 `X-CSRF-Token`。CLI/MCP 令牌无法访问这些接口。
 - 公告使用 `preset: "mobile_app_v1"` 或自定义 `title`、`items`、可选 `footerNote`。自定义公告必填 `idempotencyKey`，预设默认使用同名键。可传非空 `groupIds` 限定接收群，省略时面向全部已开启的活跃群。同一键只能对应同一内容，按群去重。启动和定时任务都不会发送首发公告。
 - 首次启动只记录基线。此后北京时间每天 09:00 至 09:59 检查一次，已同步投稿、直接知识更新或手机版发布均可触发早报，无更新时静默。
@@ -202,3 +202,20 @@ bash deploy/update-assistant.sh --skip-migrate
   - 默认复用聊天模型配置，也可通过 `SCS_AI_PREREVIEW_BASE_URL`、`SCS_AI_PREREVIEW_MODEL`、`SCS_AI_PREREVIEW_API_KEY`、`SCS_AI_PREREVIEW_MAX_IMAGES`（默认 `6`）、`SCS_AI_PREREVIEW_TIMEOUT_MS`（默认 `45000`）单独指向 Gemini OpenAI 兼容端点（如 `gemini-3.5-flash-lite`，默认自动启用 `reasoning_effort=minimal` 控延迟与成本）。
   - 先在本地只读收集确定性静态预检线索（ZIP 页面数核对、HTML/Markdown 内部相对死链、外链域名、非 `.example` 邮箱、敏感号码模式、图片 EXIF/GPS 与限量抽检图片），再附带严格反提示词注入边界交由模型输出结构化只读核查清单。
   - 全程通过 `outbox_jobs`（`submission.ai_prereview`）异步执行，首次提交与退回重提新版本自动入队，绝不阻塞投稿入审；维护者可在审核台通过 `POST /api/v1/admin/submissions/:id/ai-prereview` 手动重新预审（带 15 秒冷却与并发去重）。
+
+## 投稿审核状态 QQ 自动同步与维护者群待审提醒
+
+运行 `0006_qq_status_sync.sql` 迁移后重启 API 和 `scswiki-worker`，可启用用户侧审核结果分级同步与维护者群新单/重交提醒（支持 OneBot v11 / NapCat HTTP 网关及 QQ 官方机器人主动推送）：
+
+- **环境变量配置**：
+  - `SCS_ONEBOT_HTTP_URL`：OneBot v11 / NapCat HTTP 服务地址（如 `http://127.0.0.1:3000`），可选配置 `SCS_ONEBOT_ACCESS_TOKEN` 与 `SCS_ONEBOT_TIMEOUT_MS`（默认 `8000`）。
+  - `SCS_BOT_SUBMISSION_NOTIFY_ENABLED`：用户侧投稿审核状态 QQ 同步总开关（默认 `true`）。
+  - `SCS_BOT_SUBMISSION_GROUP_IDS`：接收公开过审喜报与退回轻量提醒的 OneBot QQ 群号列表（逗号分隔；也会自动合并 `bot_groups.submission_notify_enabled = true` 的活跃群并按群号去重）。
+  - `SCS_BOT_REVIEW_GROUP_ID`：接收新投稿待审与退回重交提醒的维护者审核群号（支持单个或逗号分隔多个 QQ 群号；未配置且无 `review_notify_enabled = true` 群时静默跳过）。
+- **用户侧分级隐私红线（`outbox_jobs` 主题 `bot.submission_status`）**：
+  - **审核通过（`approved`）**：向开启播报的交流群发送喜报；仅当投稿为公开署名（`credit_mode = 'public'`）、用户公开主页开启且开启群内 `@提醒`（`users.qq_group_notify_enabled = true`，可在 `/account/qq` 随时切换）并已绑定 QQ 号时，使用 OneBot v11 标准消息段数组 `{ type: 'at', data: { qq } }` 点名祝贺；匿名投稿或关闭群内提醒时仅发送无署名上线简报，绝不暴露 QQ 号或昵称。
+  - **退回修改（`changes_requested`）**：仅对公开署名、已绑定 QQ 且开启群内提醒的投稿人发送轻量 `@本人` 引导（前往 `/account/contributions` 查看），**数据库查询层与消息层严格隔离 `noteToAuthor`，绝不在群公屏泄露具体退回原因**。
+  - **直接驳回（`rejected`）**：**严禁发送到任何公开 QQ 群**；若配置了 OneBot 网关且用户已绑定 QQ 号，仅尝试调用 `send_private_msg` 发送中性引导通知，非好友或私聊失败时静默回退至站内通知，不重试死循环、不降级到公开群。
+- **维护者群待审提醒（`outbox_jobs` 主题 `bot.review_alert`）**：
+  - 首次提交（`revisionNo = 1`，「新投稿待审」）与退回修改后重新提交（`revisionNo >= 2`，「退回重交（第 N 版）待审」）自动异步入队，包含工单编号、标题、类型、投稿人昵称、附件数量与直达审核链接 `/review/item?id=<id>`，不拼接正文、备注或原始未转义 CQ 码。
+  - 所有投递通过 `bot_submission_deliveries` 按 `(dedupe_key, target_key)` 持久化幂等去重，防止部分群重试时重复刷屏。

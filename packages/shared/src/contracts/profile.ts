@@ -80,6 +80,7 @@ export const updateProfileRequestSchema = z
     bio: z.string().trim().max(200).nullable().optional(),
     isProfilePublic: z.boolean().optional(),
     isOnLeaderboard: z.boolean().optional(),
+    qqGroupNotifyEnabled: z.boolean().optional(),
     gitAttribution: z.enum(gitAttributions).optional(),
   })
   .strict();

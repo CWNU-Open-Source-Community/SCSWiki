@@ -1153,6 +1153,9 @@ async function dispatchMockRequest(
     if (body.gitAttribution === 'alias' || body.gitAttribution === 'github') {
       user.gitAttribution = body.gitAttribution;
     }
+    if (typeof body.qqGroupNotifyEnabled === 'boolean') {
+      user.qqGroupNotifyEnabled = body.qqGroupNotifyEnabled;
+    }
     return {
       user: {
         ...cloneDeep(user),
@@ -1560,24 +1563,116 @@ async function dispatchMockRequest(
   }
 
   // ----- Admin Review & Git Sync -----
-  if (method === 'GET' && path === ROUTES.adminQueue) {
-    requireReviewerUser();
+  if (method === 'GET' && (path === ROUTES.adminQueue || path === ROUTES.adminSubmissions)) {
+    const reviewer = requireReviewerUser();
     if (isEmpty) {
-      return { items: [], nextCursor: null };
+      return {
+        items: [],
+        nextCursor: null,
+        counts: {
+          available: 0,
+          mine: 0,
+          pendingTotal: 0,
+          changesRequested: 0,
+          resolved: 0,
+        },
+      };
     }
-    const state = typeof query.state === 'string' ? query.state : 'all';
-    let list = [...store.queue];
-    if (state === 'available') {
-      list = list.filter((item) => item.status === 'submitted' && item.claim === null);
+
+    const toQueueItemFromDetail = (detail: AdminSubmissionDetail): QueueItem => {
+      const s = detail.submission;
+      const qEntry = store.queue.find((q) => q.id === s.id);
+      const isPending = s.status === 'submitted' || s.status === 'in_review';
+      const claim = isPending ? (qEntry?.claim ?? detail.claim ?? null) : null;
+      const isSelf = detail.author.handle === reviewer.handle;
+      return {
+        id: s.id,
+        type: s.type,
+        title: s.title,
+        status: s.status,
+        author: {
+          handle: detail.author.handle,
+          displayName: detail.author.displayName,
+        },
+        submittedAt: s.submittedAt ?? s.createdAt,
+        ...(s.submittedVia ? { submittedVia: s.submittedVia } : {}),
+        currentRevisionNo: s.currentRevisionNo,
+        awardedPoints: s.awardedPoints,
+        decidedAt: s.decidedAt,
+        updatedAt: s.updatedAt,
+        claim,
+        canClaim: isPending && !isSelf && claim === null,
+        attachmentCount: s.attachments.length,
+      };
+    };
+
+    const allItemsMap = new Map<string, QueueItem>();
+    for (const qItem of store.queue) {
+      const det = store.adminDetails.get(qItem.id);
+      allItemsMap.set(qItem.id, det ? toQueueItemFromDetail(det) : cloneDeep(qItem));
+    }
+    for (const [id, det] of store.adminDetails.entries()) {
+      if (!allItemsMap.has(id) && det.submission.currentRevisionNo >= 1) {
+        allItemsMap.set(id, toQueueItemFromDetail(det));
+      }
+    }
+    const allItems = [...allItemsMap.values()];
+
+    const pendingItems = allItems.filter(
+      (item) => item.status === 'submitted' || item.status === 'in_review',
+    );
+    const counts = {
+      available: pendingItems.filter((item) => item.status === 'submitted' && item.claim === null)
+        .length,
+      mine: pendingItems.filter((item) => item.claim?.isMine === true).length,
+      pendingTotal: pendingItems.length,
+      changesRequested: allItems.filter((item) => item.status === 'changes_requested').length,
+      resolved: allItems.filter(
+        (item) =>
+          item.status === 'approved' || item.status === 'rejected' || item.status === 'withdrawn',
+      ).length,
+    };
+
+    const statusFilter = typeof query.status === 'string' && query.status ? query.status : '';
+    const state = typeof query.state === 'string' ? query.state : 'available';
+
+    let list: QueueItem[];
+    if (statusFilter) {
+      if (statusFilter === 'draft') {
+        list = [];
+      } else {
+        list = allItems.filter((item) => item.status === statusFilter);
+      }
+    } else if (state === 'changes_requested') {
+      list = allItems
+        .filter((item) => item.status === 'changes_requested')
+        .sort((a, b) => (b.updatedAt ?? b.submittedAt).localeCompare(a.updatedAt ?? a.submittedAt));
+    } else if (state === 'resolved') {
+      list = allItems
+        .filter(
+          (item) =>
+            item.status === 'approved' || item.status === 'rejected' || item.status === 'withdrawn',
+        )
+        .sort((a, b) =>
+          (b.decidedAt ?? b.updatedAt ?? b.submittedAt).localeCompare(
+            a.decidedAt ?? a.updatedAt ?? a.submittedAt,
+          ),
+        );
+    } else if (state === 'available') {
+      list = pendingItems.filter((item) => item.status === 'submitted' && item.claim === null);
     } else if (state === 'mine') {
-      list = list.filter((item) => item.claim?.isMine === true);
+      list = pendingItems.filter((item) => item.claim?.isMine === true);
+    } else {
+      list = pendingItems;
     }
+
     if (typeof query.type === 'string' && query.type) {
       list = list.filter((item) => item.type === query.type);
     }
     return {
       items: cloneDeep(list),
       nextCursor: null,
+      counts,
     };
   }
 
@@ -1660,6 +1755,10 @@ async function dispatchMockRequest(
     const gitSyncStatus = gitSync ? ('pending' as const) : ('not_required' as const);
     const stamp = nowIso();
 
+    const approveInternalNote =
+      typeof body.internalNote === 'string' && body.internalNote.trim().length > 0
+        ? body.internalNote.trim()
+        : undefined;
     detail.submission.status = 'approved';
     detail.submission.awardedPoints = points;
     detail.submission.gitSyncStatus = gitSyncStatus;
@@ -1670,6 +1769,7 @@ async function dispatchMockRequest(
       revisionNo: detail.submission.currentRevisionNo || 1,
       reviewer: reviewer.displayName,
       noteToAuthor,
+      ...(approveInternalNote ? { internalNote: approveInternalNote } : {}),
       createdAt: stamp,
     });
 
@@ -1737,6 +1837,10 @@ async function dispatchMockRequest(
         : '请根据审核意见补充修改后重新提交。';
     const stamp = nowIso();
 
+    const decisionInternalNote =
+      typeof body.internalNote === 'string' && body.internalNote.trim().length > 0
+        ? body.internalNote.trim()
+        : undefined;
     detail.submission.status = nextStatus;
     detail.submission.awardedPoints = null;
     detail.submission.gitSyncStatus = 'not_required';
@@ -1746,6 +1850,7 @@ async function dispatchMockRequest(
       revisionNo: detail.submission.currentRevisionNo || 1,
       reviewer: reviewer.displayName,
       noteToAuthor,
+      ...(decisionInternalNote ? { internalNote: decisionInternalNote } : {}),
       createdAt: stamp,
     });
 
@@ -1796,6 +1901,7 @@ async function dispatchMockRequest(
       revisionNo: detail.submission.currentRevisionNo || 1,
       reviewer: reviewer.displayName,
       noteToAuthor: null,
+      ...(internalNote ? { internalNote } : {}),
       createdAt: stamp,
     };
     detail.history.push(entry);

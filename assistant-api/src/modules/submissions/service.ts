@@ -138,6 +138,10 @@ export async function prepareSubmit(
         ':submit:' + randomUUID(),
       );
     }
+    await job(tx, 'bot.review_alert', {
+      submissionId: id,
+      revisionNo: String(row.current_revision_no),
+    });
     await audit(
       tx,
       user,

@@ -4,13 +4,16 @@ import type { SubmissionDetail } from '@scswiki/shared/contracts/submission-endp
 import type { SubmissionType } from '@scswiki/shared/contracts/submissions';
 import { channelBadge, type ChannelBadge } from '../../api/tokens';
 
-export type QueueScope = 'available' | 'mine' | 'all';
+export type QueueScope = 'available' | 'mine' | 'all' | 'changes_requested' | 'resolved';
+export type ResolvedStatusFilter = '' | 'approved' | 'rejected' | 'withdrawn';
 export type ReviewConsoleTab = 'tickets' | 'sync' | 'claims';
 
 export type QueueCounts = {
   available: number;
   mine: number;
-  all: number;
+  all: number; // Strictly pendingTotal (submitted + in_review)
+  changesRequested?: number;
+  resolved?: number;
 };
 
 export const SUBMISSION_TYPE_LABELS: Record<SubmissionType, string> = {
@@ -202,6 +205,7 @@ const props = withDefaults(
     items?: QueueItem[];
     activeId?: string;
     queueState?: QueueScope;
+    resolvedStatus?: ResolvedStatusFilter;
     typeFilter?: SubmissionType | '';
     searchQuery?: string;
     activeTab?: ReviewConsoleTab;
@@ -218,6 +222,7 @@ const props = withDefaults(
     items: () => [],
     activeId: '',
     queueState: 'available',
+    resolvedStatus: '',
     typeFilter: '',
     searchQuery: '',
     activeTab: 'tickets',
@@ -234,6 +239,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   'update:queueState': [scope: QueueScope];
+  'update:resolvedStatus': [status: ResolvedStatusFilter];
   'update:typeFilter': [type: SubmissionType | ''];
   'update:searchQuery': [query: string];
   'update:activeTab': [tab: ReviewConsoleTab];
@@ -301,17 +307,52 @@ function handleViewTabKeydown(event: KeyboardEvent, current: ReviewConsoleTab): 
   }
 }
 
-const resolvedCounts = computed<QueueCounts>(() => {
-  const fallbackLen = props.items.length;
+const resolvedCounts = computed<Required<QueueCounts>>(() => {
+  const isPendingScope =
+    props.queueState === 'available' || props.queueState === 'mine' || props.queueState === 'all';
+  const fallbackLen = isPendingScope ? props.items.length : 0;
   return {
     available:
-      props.counts.available ?? (props.queueState === 'available' ? fallbackLen : fallbackLen),
-    mine: props.counts.mine ?? (props.queueState === 'mine' ? fallbackLen : 0),
-    all: props.counts.all ?? (props.queueState === 'all' ? fallbackLen : fallbackLen),
+      props.counts.available ??
+      (props.queueState === 'available' ? props.items.length : fallbackLen),
+    mine: props.counts.mine ?? (props.queueState === 'mine' ? props.items.length : 0),
+    all: props.counts.all ?? fallbackLen,
+    changesRequested:
+      props.counts.changesRequested ??
+      (props.queueState === 'changes_requested' ? props.items.length : 0),
+    resolved: props.counts.resolved ?? (props.queueState === 'resolved' ? props.items.length : 0),
   };
 });
 
 const pendingTotalCount = computed(() => resolvedCounts.value.all);
+
+const isPendingScope = computed(
+  () =>
+    props.queueState === 'available' || props.queueState === 'mine' || props.queueState === 'all',
+);
+
+const showAllPendingSubChip = computed(
+  () =>
+    isPendingScope.value &&
+    (props.queueState === 'all' ||
+      resolvedCounts.value.all > resolvedCounts.value.available + resolvedCounts.value.mine),
+);
+
+const emptyQueueStateText = computed(() => {
+  if (props.typeFilter || props.searchQuery.trim() || props.resolvedStatus) {
+    return '当前筛选条件下暂无匹配工单';
+  }
+  if (props.queueState === 'changes_requested') {
+    return '暂无已退回等待修改的工单';
+  }
+  if (props.queueState === 'resolved') {
+    return '暂无已审结的历史工单';
+  }
+  if (props.queueState !== 'all' && resolvedCounts.value.all > 0) {
+    return '当前筛选条件下暂无匹配工单';
+  }
+  return '待审队列已清空';
+});
 
 const filteredItems = computed<QueueItem[]>(() => {
   const q = props.searchQuery.trim().toLowerCase();
@@ -333,9 +374,30 @@ const hasActiveFilter = computed(() =>
   Boolean(
     props.typeFilter ||
     props.searchQuery.trim() ||
-    (props.queueState !== 'all' && resolvedCounts.value.all > 0),
+    props.resolvedStatus ||
+    (isPendingScope.value && props.queueState !== 'all' && resolvedCounts.value.all > 0),
   ),
 );
+
+function queueItemDisplayTime(item: QueueItem): string {
+  if (item.status === 'approved' || item.status === 'rejected' || item.status === 'withdrawn') {
+    return item.decidedAt ?? item.updatedAt ?? item.submittedAt;
+  }
+  if (item.status === 'changes_requested') {
+    return item.updatedAt ?? item.submittedAt;
+  }
+  return item.submittedAt;
+}
+
+function resetFilters(): void {
+  if (props.queueState === 'resolved') {
+    emit('update:resolvedStatus', '');
+  } else if (isPendingScope.value) {
+    emit('update:queueState', 'all');
+  }
+  emit('update:typeFilter', '');
+  emit('update:searchQuery', '');
+}
 
 function handleTypeChange(event: Event): void {
   const val = (event.target as HTMLSelectElement).value as SubmissionType | '';
@@ -347,10 +409,19 @@ function handleSearchInput(event: Event): void {
   emit('update:searchQuery', val);
 }
 
-function resetFilters(): void {
-  emit('update:queueState', 'all');
-  emit('update:typeFilter', '');
-  emit('update:searchQuery', '');
+function queueItemHref(id: string): string {
+  const params = new URLSearchParams();
+  params.set('id', id);
+  if (props.queueState !== 'available') {
+    params.set('state', props.queueState);
+  }
+  if (props.queueState === 'resolved' && props.resolvedStatus) {
+    params.set('status', props.resolvedStatus);
+  }
+  if (props.typeFilter) {
+    params.set('type', props.typeFilter);
+  }
+  return withSiteBase(`/review/item?${params.toString()}`);
 }
 
 function handleQueueItemClick(event: MouseEvent, id: string): void {
@@ -575,35 +646,97 @@ function handleSessionRetry(): void {
         role="tabpanel"
         :aria-labelledby="viewTabId(activeTab === 'sync' ? 'sync' : 'tickets')"
       >
-        <aside class="scs-admin-queue" aria-label="待审工单队列栏">
+        <aside class="scs-admin-queue" aria-label="审核工单队列栏">
           <div class="scs-admin-queue__top">
-            <div class="scs-segmented scs-admin-scope-bar" role="group" aria-label="队列认领筛选">
+            <div class="scs-segmented scs-admin-scope-bar" role="group" aria-label="队列状态筛选">
               <button
                 type="button"
-                class="scs-segmented__item"
+                class="scs-segmented__item scs-admin-scope-btn"
                 :class="{ 'is-active': queueState === 'available' }"
                 :aria-pressed="queueState === 'available'"
                 @click="emit('update:queueState', 'available')"
               >
-                <span class="scs-tabular">待审核 ({{ resolvedCounts.available }})</span>
+                <span>待审核</span>
+                <span class="scs-admin-scope-btn__count scs-tabular">
+                  {{ resolvedCounts.available }}
+                </span>
               </button>
               <button
                 type="button"
-                class="scs-segmented__item"
+                class="scs-segmented__item scs-admin-scope-btn"
                 :class="{ 'is-active': queueState === 'mine' }"
                 :aria-pressed="queueState === 'mine'"
                 @click="emit('update:queueState', 'mine')"
               >
-                <span class="scs-tabular">我认领 ({{ resolvedCounts.mine }})</span>
+                <span>我认领</span>
+                <span class="scs-admin-scope-btn__count scs-tabular">
+                  {{ resolvedCounts.mine }}
+                </span>
               </button>
               <button
                 type="button"
-                class="scs-segmented__item"
+                class="scs-segmented__item scs-admin-scope-btn"
+                :class="{ 'is-active': queueState === 'changes_requested' }"
+                :aria-pressed="queueState === 'changes_requested'"
+                @click="emit('update:queueState', 'changes_requested')"
+              >
+                <span>待修改</span>
+                <span class="scs-admin-scope-btn__count scs-tabular">
+                  {{ resolvedCounts.changesRequested }}
+                </span>
+              </button>
+              <button
+                type="button"
+                class="scs-segmented__item scs-admin-scope-btn"
+                :class="{ 'is-active': queueState === 'resolved' }"
+                :aria-pressed="queueState === 'resolved'"
+                @click="emit('update:queueState', 'resolved')"
+              >
+                <span>已处理</span>
+                <span class="scs-admin-scope-btn__count scs-tabular">
+                  {{ resolvedCounts.resolved }}
+                </span>
+              </button>
+            </div>
+
+            <div
+              v-if="queueState === 'resolved'"
+              class="scs-admin-subfilter"
+              role="group"
+              aria-label="已处理工单结果细分"
+            >
+              <button
+                v-for="opt in [
+                  { value: '' as const, label: '全部已审' },
+                  { value: 'approved' as const, label: '已通过' },
+                  { value: 'rejected' as const, label: '未通过' },
+                  { value: 'withdrawn' as const, label: '已撤回' },
+                ]"
+                :key="opt.value || 'all-resolved'"
+                type="button"
+                class="scs-admin-subfilter__btn"
+                :class="{ 'is-active': resolvedStatus === opt.value }"
+                :aria-pressed="resolvedStatus === opt.value"
+                @click="emit('update:resolvedStatus', opt.value)"
+              >
+                {{ opt.label }}
+              </button>
+            </div>
+
+            <div
+              v-else-if="showAllPendingSubChip"
+              class="scs-admin-subfilter"
+              role="group"
+              aria-label="全部待审范围"
+            >
+              <button
+                type="button"
+                class="scs-admin-subfilter__btn scs-tabular"
                 :class="{ 'is-active': queueState === 'all' }"
                 :aria-pressed="queueState === 'all'"
-                @click="emit('update:queueState', 'all')"
+                @click="emit('update:queueState', queueState === 'all' ? 'available' : 'all')"
               >
-                <span class="scs-tabular">全部 ({{ resolvedCounts.all }})</span>
+                全部待审（含他人审阅中 {{ resolvedCounts.all }}）
               </button>
             </div>
 
@@ -663,7 +796,7 @@ function handleSessionRetry(): void {
 
           <div v-else-if="filteredItems.length === 0" class="scs-admin-queue__state" role="status">
             <p class="scs-admin-queue__state-text">
-              {{ hasActiveFilter ? '当前筛选条件下暂无匹配工单' : '待审队列已清空' }}
+              {{ emptyQueueStateText }}
             </p>
             <button
               v-if="hasActiveFilter"
@@ -671,14 +804,14 @@ function handleSessionRetry(): void {
               class="scs-btn scs-btn--secondary"
               @click="resetFilters"
             >
-              查看全部待办
+              {{ queueState === 'resolved' ? '重置筛选条件' : '查看全部待办' }}
             </button>
           </div>
 
           <ul v-else class="scs-admin-queue__list" role="list">
             <li v-for="item in filteredItems" :key="item.id" class="scs-admin-queue__li">
               <a
-                :href="withSiteBase(`/review/item?id=${encodeURIComponent(item.id)}`)"
+                :href="queueItemHref(item.id)"
                 class="scs-admin-queue-item"
                 :class="{
                   'is-active': activeTab === 'tickets' && item.id === activeId,
@@ -698,8 +831,17 @@ function handleSessionRetry(): void {
                   >
                     {{ channelBadge(item.submittedVia)!.label }}
                   </span>
-                  <time class="scs-admin-queue-item__time scs-tabular" :datetime="item.submittedAt">
-                    {{ formatRelativeTime(item.submittedAt) }}
+                  <span
+                    v-if="item.currentRevisionNo && item.currentRevisionNo > 1"
+                    class="scs-tag scs-tabular"
+                  >
+                    第 {{ item.currentRevisionNo }} 版
+                  </span>
+                  <time
+                    class="scs-admin-queue-item__time scs-tabular"
+                    :datetime="queueItemDisplayTime(item)"
+                  >
+                    {{ formatRelativeTime(queueItemDisplayTime(item)) }}
                   </time>
                 </div>
 
@@ -717,7 +859,31 @@ function handleSessionRetry(): void {
                     · 附件 {{ item.attachmentCount }}
                   </span>
                   <span
-                    v-if="item.claim"
+                    v-if="item.status === 'changes_requested'"
+                    class="scs-tag scs-tag--warning scs-admin-queue-item__status"
+                  >
+                    待修改
+                  </span>
+                  <span
+                    v-else-if="item.status === 'approved'"
+                    class="scs-tag scs-tag--success scs-admin-queue-item__status scs-tabular"
+                  >
+                    已通过{{ item.awardedPoints != null ? ` +${item.awardedPoints}` : '' }}
+                  </span>
+                  <span
+                    v-else-if="item.status === 'rejected'"
+                    class="scs-tag scs-tag--danger scs-admin-queue-item__status"
+                  >
+                    未通过
+                  </span>
+                  <span
+                    v-else-if="item.status === 'withdrawn'"
+                    class="scs-tag scs-admin-queue-item__status"
+                  >
+                    已撤回
+                  </span>
+                  <span
+                    v-else-if="item.claim"
                     class="scs-admin-queue-item__claim"
                     :class="{ 'is-mine': item.claim.isMine }"
                   >
@@ -1191,17 +1357,80 @@ body:has(.scs-admin-console) :is(.scs-floating-actions, .scs-assistant) {
 
 .scs-admin-scope-bar {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   width: 100%;
   padding: 2px;
   gap: 2px;
+  border-radius: 2px !important;
 }
 
 .scs-admin-console .scs-admin-scope-bar .scs-segmented__item {
-  min-height: 28px;
-  padding: 3px 6px;
-  font-size: 12px;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 30px;
+  padding: 4px 3px;
+  font-size: 11.5px;
+  line-height: 1.2;
+  white-space: nowrap;
+  border-radius: 1px !important;
   box-shadow: none;
+}
+
+.scs-admin-console .scs-admin-scope-bar .scs-segmented__item.is-active::after {
+  content: '';
+  position: absolute;
+  inset: auto 2px 0;
+  border-block-end: 2px solid var(--scs-brand);
+}
+
+.scs-admin-scope-btn__count {
+  font-size: 11px;
+  opacity: 0.9;
+}
+
+.scs-admin-subfilter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.scs-admin-subfilter__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 26px;
+  padding: 2px 8px;
+  border: 1px solid var(--scs-line);
+  border-radius: 2px !important;
+  background: var(--scs-bg-page);
+  color: var(--scs-text-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 530;
+  line-height: 1.25;
+  cursor: pointer;
+}
+
+.scs-admin-subfilter__btn:hover {
+  color: var(--scs-text-primary);
+  border-color: var(--scs-line-strong);
+}
+
+.scs-admin-subfilter__btn.is-active {
+  background: var(--scs-brand-soft);
+  border-color: var(--scs-brand-border);
+  color: var(--scs-info-text);
+  font-weight: 620;
+}
+
+.scs-admin-queue-item__status {
+  margin-inline-start: auto;
+  font-size: 11px;
+  padding: 0 5px;
 }
 
 .scs-admin-queue__search {

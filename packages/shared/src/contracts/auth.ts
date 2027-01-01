@@ -43,6 +43,7 @@ export const sessionUserSchema = z.object({
   avatarUrl: z.string().url().nullable(),
   role: z.enum(userRoles),
   isReviewOnly: z.boolean().optional(),
+  qqGroupNotifyEnabled: z.boolean().optional(),
   hasPassword: z.boolean(),
   totalPoints: z.number().int(),
   gitAttribution: z.enum(gitAttributions),

@@ -924,7 +924,13 @@ function handleDrawerTextareaKeydown(event: KeyboardEvent): void {
         <span v-if="submission.submission.awardedPoints !== null" class="scs-tabular">
           已评定贡献值：<strong>+{{ submission.submission.awardedPoints }}</strong>
         </span>
-        <span class="scs-decision-form__strip-muted">该工单已完成审核决议，无需重复操作。</span>
+        <span class="scs-decision-form__strip-muted">
+          {{
+            submission.submission.status === 'changes_requested'
+              ? '该工单已退回等待投稿人修改重交，可随时补充维护组内部核验备注。'
+              : '该工单已完成审核决议，无需重复操作。'
+          }}
+        </span>
       </div>
 
       <div class="scs-decision-form__actions">

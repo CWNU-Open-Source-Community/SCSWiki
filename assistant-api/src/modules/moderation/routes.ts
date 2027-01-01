@@ -1,5 +1,5 @@
 import { ROUTES, emptyRequestSchema, queueQuerySchema } from '@scswiki/shared';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { paramId, prepared } from '../../content/actions';
 import type { Context } from '../../context';
 import { guard, limit } from '../../http/guards';
@@ -19,11 +19,14 @@ import {
 } from './service';
 
 export function registerRoutes(app: FastifyInstance, ctx: Context) {
-  app.get(ROUTES.adminQueue, async (req) => {
+  const handleListQueue = async (req: FastifyRequest) => {
     const { userId } = await guard(ctx, req, 'reviewer');
     const query = queueQuerySchema.parse(req.query);
     return listQueue(ctx.db, userId, query);
-  });
+  };
+
+  app.get(ROUTES.adminQueue, handleListQueue);
+  app.get(ROUTES.adminSubmissions, handleListQueue);
 
   app.get(ROUTES.adminSubmission(':id'), async (req) => {
     const { userId } = await guard(ctx, req, 'reviewer');
@@ -66,17 +69,21 @@ export function registerRoutes(app: FastifyInstance, ctx: Context) {
   app.post(ROUTES.adminSubmissionReject(':id'), async (req) => {
     const { userId } = await guard(ctx, req, 'reviewer');
     const id = paramId(req);
-    return idempotent(ctx, req, 'user:' + userId, 200, (tx) =>
+    const result = await idempotent(ctx, req, 'user:' + userId, 200, (tx) =>
       decideNegative(tx, id, userId, 'reject', req.body, req.id),
     );
+    void ctx.redis.publish('scs:worker', '{"type":"wake"}').catch(() => {});
+    return result;
   });
 
   app.post(ROUTES.adminSubmissionRequestChanges(':id'), async (req) => {
     const { userId } = await guard(ctx, req, 'reviewer');
     const id = paramId(req);
-    return idempotent(ctx, req, 'user:' + userId, 200, (tx) =>
+    const result = await idempotent(ctx, req, 'user:' + userId, 200, (tx) =>
       decideNegative(tx, id, userId, 'request_changes', req.body, req.id),
     );
+    void ctx.redis.publish('scs:worker', '{"type":"wake"}').catch(() => {});
+    return result;
   });
 
   app.post(ROUTES.adminSubmissionComments(':id'), async (req, reply) => {

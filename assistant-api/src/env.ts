@@ -123,6 +123,18 @@ export function readEnv(input: NodeJS.ProcessEnv = process.env) {
       ? 'minimal'
       : undefined);
 
+  const rawOnebotUrl = scs('ONEBOT_HTTP_URL');
+  const onebotHttpUrl = rawOnebotUrl ? rawOnebotUrl.replace(/\/+$/, '') : undefined;
+  const onebotAccessToken = scs('ONEBOT_ACCESS_TOKEN');
+  const onebotTimeoutMs = positive.catch(8_000).parse(scs('ONEBOT_TIMEOUT_MS'));
+  const botSubmissionNotifyEnabled = flag
+    .catch(true)
+    .parse((scs('BOT_SUBMISSION_NOTIFY_ENABLED') ?? 'true').toLowerCase());
+  const botSubmissionGroupIds = list.parse(scs('BOT_SUBMISSION_GROUP_IDS') ?? '');
+  const botReviewGroupIds = list.parse(
+    scs('BOT_REVIEW_GROUP_ID') ?? scs('BOT_REVIEW_GROUP_IDS') ?? '',
+  );
+
   return {
     configured,
     databaseUrl,
@@ -189,6 +201,12 @@ export function readEnv(input: NodeJS.ProcessEnv = process.env) {
       .nonnegative()
       .catch(1500)
       .parse(scs('BOT_ASK_DAILY_CAP')),
+    onebotHttpUrl,
+    onebotAccessToken,
+    onebotTimeoutMs,
+    botSubmissionNotifyEnabled,
+    botSubmissionGroupIds,
+    botReviewGroupIds,
     workerId: scs('WORKER_ID') ?? hostname() + '-' + process.pid,
     assistantEmbeddingDimensions: positive.catch(1024).parse(scs('ASSISTANT_EMBEDDING_DIMENSIONS')),
     assistantEmbeddingModel: scs('ASSISTANT_EMBEDDING_MODEL') ?? 'text-embedding-v4',

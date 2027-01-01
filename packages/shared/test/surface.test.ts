@@ -12,7 +12,7 @@ describe('ROUTES', () => {
   const paths = Object.values(ROUTES).map(patternOf);
 
   it('contains exactly the paths of section 4', () => {
-    expect(surface.endpoints).toHaveLength(107);
+    expect(surface.endpoints).toHaveLength(108);
     const documented = surface.endpoints.map(
       (endpoint) => API_PREFIX + endpoint.split(' ')[1]!.replace(/:\w+/g, ':id'),
     );

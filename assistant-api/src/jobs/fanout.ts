@@ -14,9 +14,7 @@ export async function fanout(ctx: Context, id: string) {
  JOIN submissions s ON s.id=(n.payload->>'submissionId')::uuid AND s.status='approved' AND s.credit_mode='public'
  JOIN bot_clients c ON c.id=q.bot_client_id AND c.status='active'
  WHERE n.id=$1 AND n.kind='submission.approved' AND n.bot_delivered_at IS NULL AND
- ((c.kind IN ('custom','onebot') AND c.webhook_url IS NOT NULL) OR
- (c.kind='qq_official' AND c.qq_app_secret_enc IS NOT NULL AND EXISTS
- (SELECT 1 FROM bot_groups g WHERE g.bot_client_id=c.id AND g.status='active' AND g.proactive_enabled)))
+ (c.kind IN ('custom','onebot') AND c.webhook_url IS NOT NULL)
  ON CONFLICT DO NOTHING`,
     [id],
   );

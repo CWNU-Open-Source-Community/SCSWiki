@@ -39,7 +39,8 @@ export async function updateProfile(
     `UPDATE users SET display_name=coalesce($2,display_name),handle=coalesce($3,handle),
     handle_changed_at=CASE WHEN $3 IS NOT NULL AND handle<>$3 THEN now() ELSE handle_changed_at END,
     bio=CASE WHEN $4::boolean THEN $5 ELSE bio END,is_profile_public=coalesce($6,is_profile_public),
-    is_on_leaderboard=coalesce($7,is_on_leaderboard),git_attribution=coalesce($8,git_attribution),updated_at=now()
+    is_on_leaderboard=coalesce($7,is_on_leaderboard),git_attribution=coalesce($8,git_attribution),
+    qq_group_notify_enabled=coalesce($9,qq_group_notify_enabled),updated_at=now()
     WHERE id=$1`,
     [
       userId,
@@ -50,6 +51,7 @@ export async function updateProfile(
       body.isProfilePublic ?? null,
       body.isOnLeaderboard ?? null,
       body.gitAttribution ?? null,
+      body.qqGroupNotifyEnabled ?? null,
     ],
   );
   const [user] = await tx.query(
@@ -86,7 +88,7 @@ export async function deleteAccount(tx: Sql, req: FastifyRequest, userId: string
   await tx.query('DELETE FROM qq_bindings WHERE user_id=$1', [userId]);
   await tx.query(
     `UPDATE users SET status='deleted',display_name='已注销用户',handle='u-'||left(replace(id::text,'-',''),26),
-    bio=NULL,avatar_url=NULL,is_profile_public=false,is_on_leaderboard=false,password_hash=NULL,password_updated_at=NULL,
+    bio=NULL,avatar_url=NULL,is_profile_public=false,is_on_leaderboard=false,qq_group_notify_enabled=false,password_hash=NULL,password_updated_at=NULL,
     git_attribution='alias',updated_at=now() WHERE id=$1`,
     [userId],
   );
