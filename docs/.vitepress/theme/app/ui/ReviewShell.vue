@@ -211,6 +211,8 @@ const props = withDefaults(
     activeTab?: ReviewConsoleTab;
     queueLoading?: boolean;
     queueError?: string;
+    hasMore?: boolean;
+    loadingMore?: boolean;
     counts?: Partial<QueueCounts>;
     reviewedCount?: number;
     claimsPendingCount?: number;
@@ -228,6 +230,8 @@ const props = withDefaults(
     activeTab: 'tickets',
     queueLoading: false,
     queueError: '',
+    hasMore: false,
+    loadingMore: false,
     counts: () => ({}),
     reviewedCount: 0,
     claimsPendingCount: 0,
@@ -245,6 +249,7 @@ const emit = defineEmits<{
   'update:activeTab': [tab: ReviewConsoleTab];
   select: [id: string];
   retryQueue: [];
+  loadMore: [];
 }>();
 
 const session = useSession();
@@ -799,6 +804,15 @@ function handleSessionRetry(): void {
               {{ emptyQueueStateText }}
             </p>
             <button
+              v-if="hasMore"
+              type="button"
+              class="scs-btn scs-btn--secondary scs-admin-queue__more-btn"
+              :disabled="loadingMore"
+              @click="emit('loadMore')"
+            >
+              {{ loadingMore ? '正在加载更多工单…' : '加载更多工单' }}
+            </button>
+            <button
               v-if="hasActiveFilter"
               type="button"
               class="scs-btn scs-btn--secondary"
@@ -808,94 +822,109 @@ function handleSessionRetry(): void {
             </button>
           </div>
 
-          <ul v-else class="scs-admin-queue__list" role="list">
-            <li v-for="item in filteredItems" :key="item.id" class="scs-admin-queue__li">
-              <a
-                :href="queueItemHref(item.id)"
-                class="scs-admin-queue-item"
-                :class="{
-                  'is-active': activeTab === 'tickets' && item.id === activeId,
-                  'vp-raw': navigationMode === 'query',
-                }"
-                :aria-current="activeTab === 'tickets' && item.id === activeId ? 'true' : undefined"
-                @click="handleQueueItemClick($event, item.id)"
+          <template v-else>
+            <ul class="scs-admin-queue__list" role="list">
+              <li v-for="item in filteredItems" :key="item.id" class="scs-admin-queue__li">
+                <a
+                  :href="queueItemHref(item.id)"
+                  class="scs-admin-queue-item"
+                  :class="{
+                    'is-active': activeTab === 'tickets' && item.id === activeId,
+                    'vp-raw': navigationMode === 'query',
+                  }"
+                  :aria-current="
+                    activeTab === 'tickets' && item.id === activeId ? 'true' : undefined
+                  "
+                  @click="handleQueueItemClick($event, item.id)"
+                >
+                  <div class="scs-admin-queue-item__top">
+                    <span class="scs-tag" :class="submissionTypeTagClass(item.type)">
+                      {{ SUBMISSION_TYPE_LABELS[item.type] }}
+                    </span>
+                    <span
+                      v-if="channelBadge(item.submittedVia)"
+                      class="scs-tag scs-tag--indigo scs-mono"
+                      :title="channelBadge(item.submittedVia)!.hint"
+                    >
+                      {{ channelBadge(item.submittedVia)!.label }}
+                    </span>
+                    <span
+                      v-if="item.currentRevisionNo && item.currentRevisionNo > 1"
+                      class="scs-tag scs-tabular"
+                    >
+                      第 {{ item.currentRevisionNo }} 版
+                    </span>
+                    <time
+                      class="scs-admin-queue-item__time scs-tabular"
+                      :datetime="queueItemDisplayTime(item)"
+                    >
+                      {{ formatRelativeTime(queueItemDisplayTime(item)) }}
+                    </time>
+                  </div>
+
+                  <div class="scs-admin-queue-item__title">{{ item.title }}</div>
+
+                  <div class="scs-admin-queue-item__bottom">
+                    <span class="scs-avatar scs-admin-queue-item__avatar" aria-hidden="true">
+                      {{ avatarInitial(item.author.displayName) }}
+                    </span>
+                    <span class="scs-admin-queue-item__author">{{ item.author.displayName }}</span>
+                    <span
+                      v-if="item.attachmentCount > 0"
+                      class="scs-admin-queue-item__meta scs-tabular"
+                    >
+                      · 附件 {{ item.attachmentCount }}
+                    </span>
+                    <span
+                      v-if="item.status === 'changes_requested'"
+                      class="scs-tag scs-tag--warning scs-admin-queue-item__status"
+                    >
+                      待修改
+                    </span>
+                    <span
+                      v-else-if="item.status === 'approved'"
+                      class="scs-tag scs-tag--success scs-admin-queue-item__status scs-tabular"
+                    >
+                      已通过{{ item.awardedPoints != null ? ` +${item.awardedPoints}` : '' }}
+                    </span>
+                    <span
+                      v-else-if="item.status === 'rejected'"
+                      class="scs-tag scs-tag--danger scs-admin-queue-item__status"
+                    >
+                      未通过
+                    </span>
+                    <span
+                      v-else-if="item.status === 'withdrawn'"
+                      class="scs-tag scs-admin-queue-item__status"
+                    >
+                      已撤回
+                    </span>
+                    <span
+                      v-else-if="item.claim"
+                      class="scs-admin-queue-item__claim"
+                      :class="{ 'is-mine': item.claim.isMine }"
+                    >
+                      {{ item.claim.isMine ? '我已认领' : `${item.claim.reviewer} 审核中` }}
+                    </span>
+                    <span v-else-if="!item.canClaim" class="scs-admin-queue-item__claim">
+                      本人投稿
+                    </span>
+                  </div>
+                </a>
+              </li>
+            </ul>
+
+            <div v-if="hasMore" class="scs-admin-queue__more">
+              <button
+                type="button"
+                class="scs-btn scs-btn--secondary scs-admin-queue__more-btn"
+                :disabled="loadingMore"
+                @click="emit('loadMore')"
               >
-                <div class="scs-admin-queue-item__top">
-                  <span class="scs-tag" :class="submissionTypeTagClass(item.type)">
-                    {{ SUBMISSION_TYPE_LABELS[item.type] }}
-                  </span>
-                  <span
-                    v-if="channelBadge(item.submittedVia)"
-                    class="scs-tag scs-tag--indigo scs-mono"
-                    :title="channelBadge(item.submittedVia)!.hint"
-                  >
-                    {{ channelBadge(item.submittedVia)!.label }}
-                  </span>
-                  <span
-                    v-if="item.currentRevisionNo && item.currentRevisionNo > 1"
-                    class="scs-tag scs-tabular"
-                  >
-                    第 {{ item.currentRevisionNo }} 版
-                  </span>
-                  <time
-                    class="scs-admin-queue-item__time scs-tabular"
-                    :datetime="queueItemDisplayTime(item)"
-                  >
-                    {{ formatRelativeTime(queueItemDisplayTime(item)) }}
-                  </time>
-                </div>
-
-                <div class="scs-admin-queue-item__title">{{ item.title }}</div>
-
-                <div class="scs-admin-queue-item__bottom">
-                  <span class="scs-avatar scs-admin-queue-item__avatar" aria-hidden="true">
-                    {{ avatarInitial(item.author.displayName) }}
-                  </span>
-                  <span class="scs-admin-queue-item__author">{{ item.author.displayName }}</span>
-                  <span
-                    v-if="item.attachmentCount > 0"
-                    class="scs-admin-queue-item__meta scs-tabular"
-                  >
-                    · 附件 {{ item.attachmentCount }}
-                  </span>
-                  <span
-                    v-if="item.status === 'changes_requested'"
-                    class="scs-tag scs-tag--warning scs-admin-queue-item__status"
-                  >
-                    待修改
-                  </span>
-                  <span
-                    v-else-if="item.status === 'approved'"
-                    class="scs-tag scs-tag--success scs-admin-queue-item__status scs-tabular"
-                  >
-                    已通过{{ item.awardedPoints != null ? ` +${item.awardedPoints}` : '' }}
-                  </span>
-                  <span
-                    v-else-if="item.status === 'rejected'"
-                    class="scs-tag scs-tag--danger scs-admin-queue-item__status"
-                  >
-                    未通过
-                  </span>
-                  <span
-                    v-else-if="item.status === 'withdrawn'"
-                    class="scs-tag scs-admin-queue-item__status"
-                  >
-                    已撤回
-                  </span>
-                  <span
-                    v-else-if="item.claim"
-                    class="scs-admin-queue-item__claim"
-                    :class="{ 'is-mine': item.claim.isMine }"
-                  >
-                    {{ item.claim.isMine ? '我已认领' : `${item.claim.reviewer} 审核中` }}
-                  </span>
-                  <span v-else-if="!item.canClaim" class="scs-admin-queue-item__claim">
-                    本人投稿
-                  </span>
-                </div>
-              </a>
-            </li>
-          </ul>
+                {{ loadingMore ? '正在加载更多工单…' : '加载更多工单' }}
+              </button>
+            </div>
+          </template>
         </aside>
 
         <div class="scs-admin-workspace">
@@ -1562,6 +1591,18 @@ body:has(.scs-admin-console) :is(.scs-floating-actions, .scs-assistant) {
   color: var(--scs-danger-text);
   font-size: 13px;
   line-height: 1.5;
+}
+
+.scs-admin-queue__more {
+  padding: 10px 12px;
+  border-top: 1px solid var(--scs-line);
+  background: var(--scs-bg-page);
+}
+
+.scs-admin-queue__more-btn {
+  width: 100%;
+  justify-content: center;
+  border-radius: 2px !important;
 }
 
 .scs-admin-workspace {

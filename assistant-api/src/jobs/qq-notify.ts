@@ -451,14 +451,26 @@ async function deliverToQqOfficialGroups(
     if (!(await claimDeliveryTarget(ctx.db, dedupeKey, targetKey))) {
       continue;
     }
+
+    let secret: string;
     try {
-      const secret = open(
-        ctx.env,
-        target.secretEnc,
-        `bot_clients:${target.clientId}:qq_app_secret_enc`,
-      );
+      secret = open(ctx.env, target.secretEnc, `bot_clients:${target.clientId}:qq_app_secret_enc`);
+    } catch {
+      await markTargetSkipped(ctx.db, dedupeKey, targetKey, 'qq_secret_invalid');
+      continue;
+    }
+
+    try {
       await limit(ctx, 'qq.proactive.group', target.groupId, 20, 60);
       await limit(ctx, 'qq.proactive.daily', target.groupId, 1000, 86400);
+    } catch {
+      // Pre-send rate-limit or Redis failure: HTTP POST has not started, so mark retryable
+      await markTargetFailed(ctx.db, dedupeKey, targetKey, 'qq_presend_rate_or_redis');
+      retryableFailures += 1;
+      continue;
+    }
+
+    try {
       const delivery = await sendQqProactiveGroup(target.appId, secret, target.externalGroupId, {
         ...payload,
         botClientId: target.clientId,

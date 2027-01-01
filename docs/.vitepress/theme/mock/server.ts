@@ -1669,9 +1669,26 @@ async function dispatchMockRequest(
     if (typeof query.type === 'string' && query.type) {
       list = list.filter((item) => item.type === query.type);
     }
+
+    const rawLimit = Number(query.limit);
+    const limit = Number.isInteger(rawLimit) && rawLimit >= 1 && rawLimit <= 50 ? rawLimit : 20;
+    const rawCursor = typeof query.cursor === 'string' ? query.cursor : '';
+    let startIndex = 0;
+    if (rawCursor) {
+      const idxById = list.findIndex((item) => item.id === rawCursor);
+      if (idxById >= 0) {
+        startIndex = idxById + 1;
+      }
+    }
+    const pageItems = list.slice(startIndex, startIndex + limit);
+    const nextCursor =
+      startIndex + limit < list.length && pageItems.length > 0
+        ? pageItems[pageItems.length - 1]!.id
+        : null;
+
     return {
-      items: cloneDeep(list),
-      nextCursor: null,
+      items: cloneDeep(pageItems),
+      nextCursor,
       counts,
     };
   }

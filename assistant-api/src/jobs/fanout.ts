@@ -10,7 +10,9 @@ import { limit } from '../http/guards';
 export async function fanout(ctx: Context, id: string) {
   await ctx.db.query(
     `INSERT INTO webhook_deliveries(bot_client_id,notification_id)
- SELECT DISTINCT c.id,n.id FROM notifications n JOIN qq_bindings q ON q.user_id=n.user_id AND q.unbound_at IS NULL
+ SELECT DISTINCT c.id,n.id FROM notifications n
+ JOIN users u ON u.id=n.user_id AND u.status='active' AND u.qq_group_notify_enabled=true
+ JOIN qq_bindings q ON q.user_id=n.user_id AND q.unbound_at IS NULL
  JOIN submissions s ON s.id=(n.payload->>'submissionId')::uuid AND s.status='approved' AND s.credit_mode='public'
  JOIN bot_clients c ON c.id=q.bot_client_id AND c.status='active'
  WHERE n.id=$1 AND n.kind='submission.approved' AND n.bot_delivered_at IS NULL AND
@@ -73,7 +75,7 @@ async function send(ctx: Context, d: Delivery) {
     `SELECT c.*,s.title,s.awarded_points AS points,u.display_name,
  (SELECT jsonb_agg(jsonb_build_object('id',q.id,'value',q.external_user_enc)) FROM qq_bindings q
   WHERE q.bot_client_id=c.id AND q.user_id=u.id AND q.unbound_at IS NULL) AS bindings
- FROM bot_clients c CROSS JOIN notifications n JOIN users u ON u.id=n.user_id AND u.status='active'
+ FROM bot_clients c CROSS JOIN notifications n JOIN users u ON u.id=n.user_id AND u.status='active' AND u.qq_group_notify_enabled=true
  JOIN submissions s ON s.id=(n.payload->>'submissionId')::uuid AND s.credit_mode='public' AND s.status='approved'
  WHERE c.id=$1 AND c.status='active' AND n.id=$2 AND n.kind='submission.approved'
  AND (n.bot_delivered_at IS NULL OR EXISTS(SELECT 1 FROM webhook_deliveries WHERE notification_id=n.id AND status='done'))

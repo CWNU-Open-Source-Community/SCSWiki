@@ -29,8 +29,12 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { buildApp } from '../../../src/app';
 import { signature as botSignature } from '../../../src/bot/auth';
 import { createContext, type Context } from '../../../src/context';
+import { limit } from '../../../src/http/rate-limit';
+import { deliver, fanout } from '../../../src/jobs/fanout';
+import { runMaintainerReviewAlert } from '../../../src/jobs/qq-notify';
 import { claimJobs, runJob } from '../../../src/jobs/runner';
 import { scan } from '../../../src/jobs/scan';
+import { seal } from '../../../src/lib/crypto-box';
 import type { Storage } from '../../../src/lib/storage';
 import { testEnv, testUser } from '../../fixtures/app';
 import { testDatabase } from '../../fixtures/database';
@@ -1104,5 +1108,144 @@ describe('QQ Bot submission status sync, maintainer review alerts & multi-status
     });
     expect(draftFilterRes.statusCode).toBe(200);
     expect(queueResponseSchema.parse(draftFilterRes.json()).items).toEqual([]);
+  });
+
+  it('enforces qqGroupNotifyEnabled opt-out on legacy webhook fanout (both before fanout and on already-queued webhook_deliveries) and retries pre-send QQ Official rate limits', async () => {
+    // 1. Configure webhook_url on onebotClient so legacy fanout path is active
+    const whSecretEnc = seal(
+      ctx.env,
+      'webhook-secret-test',
+      `bot_clients:${onebotClient.id}:webhook_secret_enc`,
+    );
+    await ctx.db.query(
+      `UPDATE bot_clients SET webhook_url = 'https://webhook.example.com/onebot', webhook_secret_enc = $2 WHERE id = $1`,
+      [onebotClient.id, whSecretEnc],
+    );
+
+    // Approve a public submission while qqGroupNotifyEnabled = true -> fanout queues a webhook_deliveries row
+    const subQueued = await createFaqSubmission(boundStudent, {
+      question: '测试旧版 Webhook 队列退订拦截工单？',
+      creditMode: 'public',
+    });
+    await app.inject({
+      method: 'POST',
+      url: ROUTES.adminSubmissionClaim(subQueued.id),
+      headers: reviewer.headers,
+      payload: {},
+    });
+    const appRes1 = await app.inject({
+      method: 'POST',
+      url: ROUTES.adminSubmissionApprove(subQueued.id),
+      headers: { ...reviewer.headers, 'idempotency-key': `idem-${randomUUID()}` },
+      payload: { revisionNo: 1, points: 15, pointReason: 'faq_guide' },
+    });
+    expect(appRes1.statusCode, appRes1.body).toBe(200);
+
+    const [notif1] = await ctx.db.query<{ id: string }>(
+      'SELECT id FROM notifications WHERE dedupe_key = $1',
+      [`submission.approved:${subQueued.id}`],
+    );
+    await fanout(ctx, notif1!.id);
+    const queuedBeforeOptOut = await ctx.db.query<{ id: string; status: string }>(
+      'SELECT id, status FROM webhook_deliveries WHERE notification_id = $1',
+      [notif1!.id],
+    );
+    expect(queuedBeforeOptOut).toHaveLength(1);
+    expect(queuedBeforeOptOut[0]!.status).toBe('pending');
+
+    // User opts out BEFORE deliver() runs -> already-queued delivery must be skipped ('dead' / 'inactive') without sending!
+    await app.inject({
+      method: 'PATCH',
+      url: ROUTES.meProfile,
+      headers: boundStudent.headers,
+      payload: { qqGroupNotifyEnabled: false },
+    });
+    await deliver(ctx);
+
+    const [afterDeliver] = await ctx.db.query<{ status: string; last_error: string | null }>(
+      'SELECT status, last_error FROM webhook_deliveries WHERE notification_id = $1',
+      [notif1!.id],
+    );
+    expect(afterDeliver).toEqual({ status: 'dead', last_error: 'inactive' });
+
+    // While opted out, fanout() on a new approved submission creates ZERO webhook_deliveries rows
+    const subWhileOptedOut = await createFaqSubmission(boundStudent, {
+      question: '测试退订期间旧版 Webhook 零入队工单？',
+      creditMode: 'public',
+    });
+    await app.inject({
+      method: 'POST',
+      url: ROUTES.adminSubmissionClaim(subWhileOptedOut.id),
+      headers: reviewer.headers,
+      payload: {},
+    });
+    const appRes2 = await app.inject({
+      method: 'POST',
+      url: ROUTES.adminSubmissionApprove(subWhileOptedOut.id),
+      headers: { ...reviewer.headers, 'idempotency-key': `idem-${randomUUID()}` },
+      payload: { revisionNo: 1, points: 15, pointReason: 'faq_guide' },
+    });
+    expect(appRes2.statusCode, appRes2.body).toBe(200);
+    const [notif2] = await ctx.db.query<{ id: string }>(
+      'SELECT id FROM notifications WHERE dedupe_key = $1',
+      [`submission.approved:${subWhileOptedOut.id}`],
+    );
+    await fanout(ctx, notif2!.id);
+    const queuedWhileOptOut = await ctx.db.query(
+      'SELECT id FROM webhook_deliveries WHERE notification_id = $1',
+      [notif2!.id],
+    );
+    expect(queuedWhileOptOut).toHaveLength(0);
+
+    // Restore user opt-in & clear webhook_url
+    await app.inject({
+      method: 'PATCH',
+      url: ROUTES.meProfile,
+      headers: boundStudent.headers,
+      payload: { qqGroupNotifyEnabled: true },
+    });
+    await ctx.db.query(
+      'UPDATE bot_clients SET webhook_url = NULL, webhook_secret_enc = NULL WHERE id = $1',
+      [onebotClient.id],
+    );
+
+    // 2. Pre-send rate-limit failure on QQ Official review group stays retryable ('failed'), NOT 'skipped'!
+    const qqOfficialClientId = randomUUID();
+    const qqOfficialReviewGroupId = randomUUID();
+    await ctx.db.query(
+      `INSERT INTO bot_clients(id,key_id,name,kind,output_mode,scopes,secret_enc,qq_app_id,qq_app_secret_enc,created_by_user_id)
+       VALUES($1,'bk_QQRLIMIT0001','QQ Official Review','qq_official','qq_official_safe','{bot:read}','unused',$2,$3,$4)`,
+      [
+        qqOfficialClientId,
+        randomUUID(),
+        seal(ctx.env, 'qq-secret', `bot_clients:${qqOfficialClientId}:qq_app_secret_enc`),
+        admin.id,
+      ],
+    );
+    await ctx.db.query(
+      `INSERT INTO bot_groups(id,bot_client_id,external_group_id,display_name,status,review_notify_enabled)
+       VALUES($1,$2,'OPEN_REVIEW_GRP_RL','官方审核群','active',true)`,
+      [qqOfficialReviewGroupId, qqOfficialClientId],
+    );
+
+    const rlSub = await createFaqSubmission(unboundStudent, {
+      question: '测试官方群限流可重试不丢单工单？',
+    });
+    // Exhaust the 20/min local rate limit bucket BEFORE sendQqProactiveGroup runs
+    for (let i = 0; i < 20; i++) {
+      await limit(ctx, 'qq.proactive.group', qqOfficialReviewGroupId, 20, 60);
+    }
+
+    await expect(runMaintainerReviewAlert(ctx, rlSub.id, 1)).rejects.toThrow(
+      /review_alert_delivery_retryable/,
+    );
+    const [rlDelivery] = await ctx.db.query<{ status: string; last_error: string | null }>(
+      'SELECT status, last_error FROM bot_submission_deliveries WHERE dedupe_key = $1 AND target_key = $2',
+      [`review:${rlSub.id}:1`, `qq_official:group:${qqOfficialReviewGroupId}`],
+    );
+    expect(rlDelivery).toEqual({
+      status: 'failed',
+      last_error: 'qq_presend_rate_or_redis',
+    });
   });
 });

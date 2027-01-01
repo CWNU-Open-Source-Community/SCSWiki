@@ -164,7 +164,9 @@ const searchQuery = ref('');
 const queueItems = ref<QueueItem[]>([]);
 const allQueueSnapshot = ref<QueueItem[]>([]);
 const serverQueueCounts = ref<QueueSummaryCounts | null>(null);
+const queueNextCursor = ref<string | null>(null);
 const queueLoading = ref(false);
+const queueLoadingMore = ref(false);
 const queueError = ref('');
 
 const selectedId = ref<string>(query.values.value.id || '');
@@ -614,6 +616,8 @@ async function loadQueue(): Promise<void> {
 
     if (seq !== queueReqSeq) return;
     queueItems.value = scopedRes.items;
+    queueNextCursor.value = scopedRes.nextCursor;
+    queueLoadingMore.value = false;
     serverQueueCounts.value = scopedRes.counts ?? null;
     if (fallbackAllRes) {
       allQueueSnapshot.value = fallbackAllRes.items;
@@ -643,6 +647,57 @@ async function loadQueue(): Promise<void> {
   } finally {
     if (seq === queueReqSeq) {
       queueLoading.value = false;
+    }
+  }
+}
+
+async function loadMoreQueue(): Promise<void> {
+  if (
+    !isReviewerReady.value ||
+    queueLoading.value ||
+    queueLoadingMore.value ||
+    !queueNextCursor.value
+  ) {
+    return;
+  }
+
+  const seq = queueReqSeq;
+  const cursor = queueNextCursor.value;
+  queueLoadingMore.value = true;
+  actionError.value = '';
+
+  try {
+    const activeStatusParam =
+      queueState.value === 'resolved' && resolvedStatusFilter.value
+        ? resolvedStatusFilter.value
+        : undefined;
+
+    const moreRes = await useApi().request(ROUTES.adminQueue, {
+      method: 'GET',
+      query: {
+        state: queueState.value,
+        status: activeStatusParam,
+        type: typeFilter.value || undefined,
+        cursor,
+      },
+      schema: queueResponseSchema,
+    });
+
+    if (seq !== queueReqSeq) return;
+    const seenIds = new Set(queueItems.value.map((item) => item.id));
+    const appended = moreRes.items.filter((item) => !seenIds.has(item.id));
+    queueItems.value = [...queueItems.value, ...appended];
+    queueNextCursor.value = moreRes.nextCursor;
+    if (moreRes.counts) {
+      serverQueueCounts.value = moreRes.counts;
+    }
+  } catch (err) {
+    if (seq !== queueReqSeq) return;
+    actionError.value =
+      err instanceof ApiError ? err.message : '加载更多历史工单失败，请稍后重试。';
+  } finally {
+    if (seq === queueReqSeq) {
+      queueLoadingMore.value = false;
     }
   }
 }
@@ -1221,6 +1276,8 @@ function baseStateClass(state: SubmissionDetail['baseState']): string {
     :active-tab="activeTab"
     :queue-loading="queueLoading"
     :queue-error="queueError"
+    :has-more="Boolean(queueNextCursor)"
+    :loading-more="queueLoadingMore"
     :counts="queueCounts"
     :reviewed-count="reviewedCount"
     :claims-pending-count="claimsPendingCount"
@@ -1234,6 +1291,7 @@ function baseStateClass(state: SubmissionDetail['baseState']): string {
     @update:active-tab="handleTabUpdate"
     @select="handleSelectTicket"
     @retry-queue="loadQueue"
+    @load-more="loadMoreQueue"
   >
     <template #claims>
       <ClaimsReviewPanel

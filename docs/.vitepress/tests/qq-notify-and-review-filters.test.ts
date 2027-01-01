@@ -357,4 +357,104 @@ describe('QQ group @reminder settings & review console multi-status queue filter
 
     wrapper.unmount();
   });
+
+  it('supports cursor pagination via 加载更多工单 in historical resolved review queue', async () => {
+    setAuthenticatedSession(mockReviewerSession);
+
+    const page1Item = {
+      id: mockAdminSubmissionDetailDmApproved.submission.id,
+      type: mockAdminSubmissionDetailDmApproved.submission.type,
+      title: mockAdminSubmissionDetailDmApproved.submission.title,
+      status: 'approved' as const,
+      author: {
+        handle: mockAdminSubmissionDetailDmApproved.author.handle,
+        displayName: mockAdminSubmissionDetailDmApproved.author.displayName,
+      },
+      submittedAt: '2026-10-12T10:00:00.000Z',
+      decidedAt: '2026-10-12T10:30:00.000Z',
+      awardedPoints: 40,
+      claim: null,
+      canClaim: false,
+      attachmentCount: 1,
+    };
+    const page2Item = {
+      id: '3f1c2b7a-5d0e-4f86-9a51-2f7f6f0d1e99',
+      type: 'faq_guide' as const,
+      title: '早期历史已审结归档问答工单第 21 条',
+      status: 'rejected' as const,
+      author: { handle: 'wuyutong', displayName: '吴雨桐' },
+      submittedAt: '2026-09-01T10:00:00.000Z',
+      decidedAt: '2026-09-02T10:00:00.000Z',
+      awardedPoints: null,
+      claim: null,
+      canClaim: false,
+      attachmentCount: 0,
+    };
+
+    const seenQueries: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(typeof input === 'string' ? input : input.toString());
+        if (url.pathname === '/api/v1/admin/queue') {
+          seenQueries.push(url.search);
+          const cursor = url.searchParams.get('cursor');
+          if (!cursor) {
+            return jsonResponse({
+              items: [page1Item],
+              nextCursor: 'cursor-resolved-p2',
+              counts: {
+                available: 0,
+                mine: 0,
+                pendingTotal: 0,
+                changesRequested: 0,
+                resolved: 21,
+              },
+            });
+          }
+          return jsonResponse({
+            items: [page2Item],
+            nextCursor: null,
+            counts: {
+              available: 0,
+              mine: 0,
+              pendingTotal: 0,
+              changesRequested: 0,
+              resolved: 21,
+            },
+          });
+        }
+        if (
+          url.pathname ===
+          `/api/v1/admin/submissions/${mockAdminSubmissionDetailDmApproved.submission.id}`
+        ) {
+          return jsonResponse(mockAdminSubmissionDetailDmApproved);
+        }
+        return jsonResponse({ error: { code: 'not_found', message: url.pathname } }, 404);
+      }),
+    );
+
+    window.history.replaceState({}, '', '/review/?state=resolved');
+    const wrapper = mount(ReviewItemView, {
+      props: { mode: 'queue' },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    await nextTick();
+
+    expect(wrapper.findAll('.scs-admin-queue-item')).toHaveLength(1);
+    const loadMoreBtn = wrapper.get('.scs-admin-queue__more-btn');
+    expect(loadMoreBtn.text()).toBe('加载更多工单');
+
+    await loadMoreBtn.trigger('click');
+    await flushPromises();
+    await nextTick();
+
+    expect(seenQueries).toContain('?state=resolved&cursor=cursor-resolved-p2');
+    expect(wrapper.findAll('.scs-admin-queue-item')).toHaveLength(2);
+    expect(wrapper.text()).toContain('早期历史已审结归档问答工单第 21 条');
+    expect(wrapper.find('.scs-admin-queue__more-btn').exists()).toBe(false);
+
+    wrapper.unmount();
+  });
 });
