@@ -870,17 +870,22 @@ describe('Gate G6 — Real PostgreSQL 17 Concurrency & Locking Races', () => {
       return origFetch(input, init);
     });
 
+    let outcomes: PromiseSettledResult<void>[];
     try {
-      await Promise.all([
+      outcomes = await Promise.allSettled([
         runMaintainerReviewAlert(raceCtx, subId, 1),
         runMaintainerReviewAlert(raceCtx, subId, 1),
         runMaintainerReviewAlert(raceCtx, subId, 1),
         runMaintainerReviewAlert(raceCtx, subId, 1),
       ]);
+      // Once the winner settles the row as 'sent', a subsequent invocation sees 'already_settled' and succeeds with 0 extra sends
+      await runMaintainerReviewAlert(raceCtx, subId, 1);
     } finally {
       vi.restoreAllMocks();
     }
 
+    expect(outcomes.filter((o) => o.status === 'fulfilled')).toHaveLength(1);
+    expect(outcomes.filter((o) => o.status === 'rejected')).toHaveLength(3);
     expect(onebotGroupCalls).toHaveLength(1);
     const [delivery] = await db.query<{ status: string; attempts: number }>(
       'SELECT status, attempts FROM bot_submission_deliveries WHERE dedupe_key = $1',

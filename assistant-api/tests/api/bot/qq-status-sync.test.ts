@@ -1247,5 +1247,53 @@ describe('QQ Bot submission status sync, maintainer review alerts & multi-status
       status: 'failed',
       last_error: 'qq_presend_rate_or_redis',
     });
+    // Disable temporary QQ Official review group so subsequent tests stay isolated
+    await ctx.db.query('UPDATE bot_groups SET review_notify_enabled = false WHERE id = $1', [
+      qqOfficialReviewGroupId,
+    ]);
+
+    // 3. Unclaimed in-flight pending target stays retryable (does NOT prematurely complete outbox_jobs) until lease expires
+    const pendingLeaseSub = await createFaqSubmission(unboundStudent, {
+      question: '测试未到期 pending 锁保持可重试工单？',
+    });
+    const pendingJobKey = `bot.review_alert:${pendingLeaseSub.id}:1`;
+    const pendingTargetKey = `onebot:group:${REVIEW_GROUP_ID}`;
+    await ctx.db.query('DELETE FROM outbox_jobs WHERE dedupe_key <> $1', [pendingJobKey]);
+    await ctx.db.query(
+      `INSERT INTO bot_submission_deliveries(dedupe_key, target_key, status, attempts, updated_at)
+       VALUES ($1, $2, 'pending', 1, now())`,
+      [`review:${pendingLeaseSub.id}:1`, pendingTargetKey],
+    );
+
+    onebotCalls = [];
+    const [inFlightJob] = await claimJobs(ctx.db, 'worker-inflight-1');
+    await runJob(ctx, inFlightJob!);
+
+    // Must remain failed_retryable (NOT done!) while target is still pending within active lease
+    expect(onebotCalls).toHaveLength(0);
+    const [jobAfterInFlight] = await ctx.db.query<{ status: string }>(
+      'SELECT status FROM outbox_jobs WHERE dedupe_key = $1',
+      [pendingJobKey],
+    );
+    expect(jobAfterInFlight?.status).toBe('failed_retryable');
+
+    // Once pending lease ages past 25s and outbox next_attempt_at arrives, retry reclaims and delivers!
+    await ctx.db.query(
+      `UPDATE bot_submission_deliveries SET updated_at = now() - interval '30 seconds'
+       WHERE dedupe_key = $1 AND target_key = $2`,
+      [`review:${pendingLeaseSub.id}:1`, pendingTargetKey],
+    );
+    await ctx.db.query('UPDATE outbox_jobs SET next_attempt_at = now() WHERE dedupe_key = $1', [
+      pendingJobKey,
+    ]);
+    const [reclaimJob] = await claimJobs(ctx.db, 'worker-inflight-2');
+    await runJob(ctx, reclaimJob!);
+
+    expect(onebotCalls).toHaveLength(1);
+    const [jobAfterReclaim] = await ctx.db.query<{ status: string }>(
+      'SELECT status FROM outbox_jobs WHERE dedupe_key = $1',
+      [pendingJobKey],
+    );
+    expect(jobAfterReclaim?.status).toBe('done');
   });
 });

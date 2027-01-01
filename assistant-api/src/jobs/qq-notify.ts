@@ -157,17 +157,19 @@ export function buildMaintainerReviewAlertOneBotSegments(input: {
   return [onebotText(lines.join('\n'))];
 }
 
+type ClaimTargetResult = 'claimed' | 'already_settled' | 'in_flight';
+
 async function claimDeliveryTarget(
   db: Sql,
   dedupeKey: string,
   targetKey: string,
-): Promise<boolean> {
+): Promise<ClaimTargetResult> {
   const [existing] = await db.query<{ status: string }>(
     'SELECT status FROM bot_submission_deliveries WHERE dedupe_key = $1 AND target_key = $2',
     [dedupeKey, targetKey],
   );
   if (existing && (existing.status === 'sent' || existing.status === 'skipped')) {
-    return false;
+    return 'already_settled';
   }
   const claimed = await db.query<{ attempts: number }>(
     `INSERT INTO bot_submission_deliveries(dedupe_key, target_key, status, attempts, updated_at)
@@ -179,12 +181,22 @@ async function claimDeliveryTarget(
      WHERE bot_submission_deliveries.status = 'failed'
         OR (
           bot_submission_deliveries.status = 'pending'
-          AND bot_submission_deliveries.updated_at < now() - interval '60 seconds'
+          AND bot_submission_deliveries.updated_at < now() - interval '25 seconds'
         )
      RETURNING attempts`,
     [dedupeKey, targetKey],
   );
-  return claimed.length > 0;
+  if (claimed.length > 0) {
+    return 'claimed';
+  }
+  const [after] = await db.query<{ status: string }>(
+    'SELECT status FROM bot_submission_deliveries WHERE dedupe_key = $1 AND target_key = $2',
+    [dedupeKey, targetKey],
+  );
+  if (after && (after.status === 'sent' || after.status === 'skipped')) {
+    return 'already_settled';
+  }
+  return 'in_flight';
 }
 
 async function markTargetSent(db: Sql, dedupeKey: string, targetKey: string): Promise<void> {
@@ -448,7 +460,12 @@ async function deliverToQqOfficialGroups(
 
   for (const target of targets) {
     const targetKey = `qq_official:group:${target.groupId}`;
-    if (!(await claimDeliveryTarget(ctx.db, dedupeKey, targetKey))) {
+    const claimState = await claimDeliveryTarget(ctx.db, dedupeKey, targetKey);
+    if (claimState === 'already_settled') {
+      continue;
+    }
+    if (claimState === 'in_flight') {
+      retryableFailures += 1;
       continue;
     }
 
@@ -567,8 +584,12 @@ export async function runSubmissionStatusNotify(
       return;
     }
     const targetKey = `onebot:private:${boundQq}`;
-    if (!(await claimDeliveryTarget(ctx.db, dedupeKey, targetKey))) {
+    const claimState = await claimDeliveryTarget(ctx.db, dedupeKey, targetKey);
+    if (claimState === 'already_settled') {
       return;
+    }
+    if (claimState === 'in_flight') {
+      throw new Error('rejected_private_delivery_in_flight');
     }
     const segments = buildRejectedPrivateOneBotSegments({
       title: row.title,
@@ -618,7 +639,12 @@ export async function runSubmissionStatusNotify(
     let retryableFailures = 0;
     for (const groupId of onebotGroups) {
       const targetKey = `onebot:group:${groupId}`;
-      if (!(await claimDeliveryTarget(ctx.db, dedupeKey, targetKey))) {
+      const claimState = await claimDeliveryTarget(ctx.db, dedupeKey, targetKey);
+      if (claimState === 'already_settled') {
+        continue;
+      }
+      if (claimState === 'in_flight') {
+        retryableFailures += 1;
         continue;
       }
       const outcome = await sendOneBotGroupMsg(onebotConfig, groupId, segments);
@@ -667,7 +693,12 @@ export async function runSubmissionStatusNotify(
         });
         for (const groupId of onebotGroups) {
           const targetKey = `onebot:group:${groupId}`;
-          if (!(await claimDeliveryTarget(ctx.db, dedupeKey, targetKey))) {
+          const claimState = await claimDeliveryTarget(ctx.db, dedupeKey, targetKey);
+          if (claimState === 'already_settled') {
+            continue;
+          }
+          if (claimState === 'in_flight') {
+            retryableFailures += 1;
             continue;
           }
           const outcome = await sendOneBotGroupMsg(onebotConfig, groupId, segments);
@@ -787,7 +818,12 @@ export async function runMaintainerReviewAlert(
 
     for (const groupId of onebotGroups) {
       const targetKey = `onebot:group:${groupId}`;
-      if (!(await claimDeliveryTarget(ctx.db, dedupeKey, targetKey))) {
+      const claimState = await claimDeliveryTarget(ctx.db, dedupeKey, targetKey);
+      if (claimState === 'already_settled') {
+        continue;
+      }
+      if (claimState === 'in_flight') {
+        retryableFailures += 1;
         continue;
       }
       const outcome = await sendOneBotGroupMsg(onebotConfig, groupId, segments);
