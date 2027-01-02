@@ -28,11 +28,32 @@ vi.mock('../theme/api/base', () => ({
 }));
 
 import {
+  ROUTES,
+  supersedeSubmissionResponseSchema,
+  submissionResponseSchema,
+} from '@scswiki/shared';
+import Fastify from 'fastify';
+import { registerRoutes as registerBotRoutes } from '../../../assistant-api/src/bot/routes';
+import type { Context } from '../../../assistant-api/src/context';
+import { registerRoutes as registerAdminRoutes } from '../../../assistant-api/src/modules/admin/routes';
+import { registerRoutes as registerAttachmentsRoutes } from '../../../assistant-api/src/modules/attachments/routes';
+import { registerRoutes as registerAuthRoutes } from '../../../assistant-api/src/modules/auth/routes';
+import { registerRoutes as registerCatalogRoutes } from '../../../assistant-api/src/modules/catalog/routes';
+import { registerRoutes as registerModerationRoutes } from '../../../assistant-api/src/modules/moderation/routes';
+import { registerRoutes as registerProfilesRoutes } from '../../../assistant-api/src/modules/profiles/routes';
+import { registerRoutes as registerSubmissionsRoutes } from '../../../assistant-api/src/modules/submissions/routes';
+import { registerRoutes as registerTokensRoutes } from '../../../assistant-api/src/modules/tokens/routes';
+import {
   ApiError,
   createApiClient,
+  IDEMPOTENCY_KEY_MAX_LENGTH,
+  IDEMPOTENCY_KEY_MIN_LENGTH,
+  isValidIdempotencyKey,
   parseRetryAfter,
+  requiresIdempotencyHeader,
   type ApiClientSessionAdapter,
 } from '../theme/api/client';
+import { mockClient, mockRequiresIdempotencyKey, resetMockServerState } from '../theme/mock/server';
 import {
   getApiSessionAdapter,
   resetSessionStateForTest,
@@ -66,6 +87,7 @@ describe('api client, session state, AsyncButton countdown & AccountMenu', () =>
     window.localStorage.clear();
     window.sessionStorage.clear();
     resetSessionStateForTest();
+    resetMockServerState();
   });
 
   afterEach(() => {
@@ -440,6 +462,243 @@ describe('api client, session state, AsyncButton countdown & AccountMenu', () =>
       expect(wrapper.find('.scs-qq-steps').text()).toContain('/bind 7KX2QM');
 
       wrapper.unmount();
+    });
+  });
+
+  describe('Idempotency-Key parity, client auto-injection, and mock server validation', () => {
+    it('keeps requiresIdempotencyHeader and mockRequiresIdempotencyKey in 1-to-1 sync with every assistant-api route handler', async () => {
+      type RecordedRoute = {
+        method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+        url: string;
+        usesHeaderIdempotency: boolean;
+      };
+      const isCheckedMethod = (m: string): m is RecordedRoute['method'] =>
+        m === 'GET' || m === 'POST' || m === 'PUT' || m === 'PATCH' || m === 'DELETE';
+      const recorded: RecordedRoute[] = [];
+      const app = Fastify({ logger: false });
+      app.addHook('onRoute', (opts) => {
+        const methods = Array.isArray(opts.method) ? opts.method : [opts.method];
+        const source = typeof opts.handler === 'function' ? opts.handler.toString() : '';
+        const usesHeaderIdempotency = /\b(?:idempotent|prepared)\s*\(/.test(source);
+        for (const m of methods) {
+          if (isCheckedMethod(m)) {
+            recorded.push({
+              method: m,
+              url: opts.url,
+              usesHeaderIdempotency,
+            });
+          }
+        }
+      });
+
+      for (const register of [
+        registerAuthRoutes,
+        registerTokensRoutes,
+        registerCatalogRoutes,
+        registerProfilesRoutes,
+        registerSubmissionsRoutes,
+        registerAttachmentsRoutes,
+        registerModerationRoutes,
+        registerAdminRoutes,
+        registerBotRoutes,
+      ]) {
+        await register(app, {} as Context);
+      }
+      await app.close();
+
+      const sampleId = '1e755210-38d5-49d9-a5c5-e044b7194ddd';
+      const backendIdempotentEndpoints = recorded
+        .filter((r) => r.usesHeaderIdempotency)
+        .map((r) => `${r.method} ${r.url}`)
+        .sort();
+
+      expect(backendIdempotentEndpoints).toEqual(
+        [
+          `POST ${ROUTES.authMerge}`,
+          `POST ${ROUTES.submissions}`,
+          `POST ${ROUTES.submissionSubmit(':id')}`,
+          `POST ${ROUTES.attachments}`,
+          `POST ${ROUTES.adminLedgerAdjustments}`,
+          `POST ${ROUTES.adminLedgerReversal(':id')}`,
+          `POST ${ROUTES.adminSubmissionApprove(':id')}`,
+          `POST ${ROUTES.adminSubmissionReject(':id')}`,
+          `POST ${ROUTES.adminSubmissionRequestChanges(':id')}`,
+          `POST ${ROUTES.adminSubmissionSupersede(':id')}`,
+          `POST ${ROUTES.adminSubmissionTakedown(':id')}`,
+        ].sort(),
+      );
+
+      for (const route of recorded) {
+        const concretePath = route.url.replace(/:([a-zA-Z]+)/g, sampleId);
+        expect(
+          requiresIdempotencyHeader(route.method, concretePath),
+          `client requiresIdempotencyHeader mismatch on ${route.method} ${route.url}`,
+        ).toBe(route.usesHeaderIdempotency);
+        expect(
+          mockRequiresIdempotencyKey(route.method, concretePath),
+          `mockRequiresIdempotencyKey mismatch on ${route.method} ${route.url}`,
+        ).toBe(route.usesHeaderIdempotency);
+      }
+    });
+
+    it('validates Idempotency-Key length bounds (8..128) and auto-attaches valid keys across all idempotent POST calls including supersede', async () => {
+      expect(IDEMPOTENCY_KEY_MIN_LENGTH).toBe(8);
+      expect(IDEMPOTENCY_KEY_MAX_LENGTH).toBe(128);
+      expect(isValidIdempotencyKey(undefined)).toBe(false);
+      expect(isValidIdempotencyKey('')).toBe(false);
+      expect(isValidIdempotencyKey('1234567')).toBe(false);
+      expect(isValidIdempotencyKey('12345678')).toBe(true);
+      expect(isValidIdempotencyKey('k'.repeat(128))).toBe(true);
+      expect(isValidIdempotencyKey('k'.repeat(129))).toBe(false);
+
+      const subId = '1e755210-38d5-49d9-a5c5-e044b7194ddd';
+      const seenRequests: Array<{ path: string; idempotencyKey: string | undefined }> = [];
+      const client = createApiClient({
+        base: 'https://api.scswiki.local',
+        enabled: true,
+        mock: false,
+        session: {
+          getStatus: () => 'authenticated',
+          getCsrfToken: () => 'csrf-review-token',
+          ensure: async () => {},
+          refresh: async () => {},
+          markAnonymous: () => {},
+        },
+        fetchImpl: vi.fn<typeof fetch>(async (input, init) => {
+          const url = new URL(String(input));
+          const headers = (init?.headers ?? {}) as Record<string, string>;
+          seenRequests.push({
+            path: url.pathname,
+            idempotencyKey: headers['idempotency-key'],
+          });
+          return jsonResponse({ ok: true });
+        }),
+      });
+
+      const idempotentPaths = [
+        ROUTES.authMerge,
+        ROUTES.submissions,
+        ROUTES.submissionSubmit(subId),
+        ROUTES.attachments,
+        ROUTES.adminLedgerAdjustments,
+        ROUTES.adminLedgerReversal(subId),
+        ROUTES.adminSubmissionApprove(subId),
+        ROUTES.adminSubmissionReject(subId),
+        ROUTES.adminSubmissionRequestChanges(subId),
+        ROUTES.adminSubmissionSupersede(subId),
+        ROUTES.adminSubmissionTakedown(subId),
+      ];
+
+      for (const path of idempotentPaths) {
+        await client.request(path, {
+          method: 'POST',
+          body: {},
+          schema: z.object({ ok: z.literal(true) }),
+        });
+      }
+
+      const nonIdempotentPaths = [
+        ROUTES.adminSubmissionClaim(subId),
+        ROUTES.adminSubmissionRelease(subId),
+        ROUTES.adminSubmissionComments(subId),
+        ROUTES.adminSubmissionAiPrereview(subId),
+      ];
+
+      for (const path of nonIdempotentPaths) {
+        await client.request(path, {
+          method: 'POST',
+          body: {},
+          schema: z.object({ ok: z.literal(true) }),
+        });
+      }
+
+      expect(seenRequests.slice(0, idempotentPaths.length)).toHaveLength(idempotentPaths.length);
+      for (const req of seenRequests.slice(0, idempotentPaths.length)) {
+        expect(isValidIdempotencyKey(req.idempotencyKey), req.path).toBe(true);
+      }
+      for (const req of seenRequests.slice(idempotentPaths.length)) {
+        expect(req.idempotencyKey, req.path).toBeUndefined();
+      }
+    });
+
+    it('enforces Idempotency-Key validation, replay, and reuse conflict in mock/server.ts and forwards auto-generated keys in mock mode', async () => {
+      window.localStorage.setItem('scs:mock-role', 'reviewer');
+      const returnedTicketId = '3f1c2b7a-5d0e-4f86-9a51-2f7f6f0d1e07';
+
+      // 1. Direct mockClient calls without a valid 8..128 Idempotency-Key fail identically to assistant-api
+      for (const invalidKey of [undefined, '', '1234567', 'x'.repeat(129)]) {
+        await expect(
+          mockClient.request(ROUTES.adminSubmissionSupersede(returnedTicketId), {
+            method: 'POST',
+            body: { internalNote: '新单已替代' },
+            idempotencyKey: invalidKey,
+            schema: supersedeSubmissionResponseSchema,
+          }),
+        ).rejects.toMatchObject({
+          kind: 'validation',
+          status: 400,
+          code: 'validation_failed',
+          message: expect.stringMatching(/^请提供有效的幂等键。（错误编号 .+）$/),
+        });
+      }
+
+      // 2. createApiClient({ mock: true }) preserves explicitly invalid caller keys (does not mask bugs)
+      const mockedApiClient = createApiClient({
+        mock: true,
+        getMockClient: async () => mockClient,
+      });
+      await expect(
+        mockedApiClient.request(ROUTES.adminSubmissionSupersede(returnedTicketId), {
+          method: 'POST',
+          body: { internalNote: '新单已替代' },
+          idempotencyKey: 'short',
+          schema: supersedeSubmissionResponseSchema,
+        }),
+      ).rejects.toMatchObject({
+        status: 400,
+        code: 'validation_failed',
+      });
+
+      // 3. createApiClient({ mock: true }) auto-generates and forwards a valid Idempotency-Key for supersede
+      const closed = await mockedApiClient.request(
+        ROUTES.adminSubmissionSupersede(returnedTicketId),
+        {
+          method: 'POST',
+          body: { internalNote: '新单已替代，关闭旧单' },
+          schema: supersedeSubmissionResponseSchema,
+        },
+      );
+      expect(closed.submission.status).toBe('withdrawn');
+
+      // 4. Same key + same payload replays cleanly; same key + different payload throws 409 idempotency_key_reused
+      window.localStorage.setItem('scs:mock-role', 'student');
+      const sharedKey = 'idem-replay-check-key-0001';
+      const firstCreated = await mockClient.request(ROUTES.submissions, {
+        method: 'POST',
+        body: { creditMode: 'public', payload: { type: 'quick_fix', comment: '初版纠错' } },
+        idempotencyKey: sharedKey,
+        schema: submissionResponseSchema,
+      });
+      const replayed = await mockClient.request(ROUTES.submissions, {
+        method: 'POST',
+        body: { creditMode: 'public', payload: { type: 'quick_fix', comment: '初版纠错' } },
+        idempotencyKey: sharedKey,
+        schema: submissionResponseSchema,
+      });
+      expect(replayed.id).toBe(firstCreated.id);
+
+      await expect(
+        mockClient.request(ROUTES.submissions, {
+          method: 'POST',
+          body: { creditMode: 'public', payload: { type: 'quick_fix', comment: '篡改后参数' } },
+          idempotencyKey: sharedKey,
+          schema: submissionResponseSchema,
+        }),
+      ).rejects.toMatchObject({
+        kind: 'conflict',
+        status: 409,
+        code: 'idempotency_key_reused',
+      });
     });
   });
 });
