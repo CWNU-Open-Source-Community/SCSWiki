@@ -8,6 +8,7 @@ import {
   deleteAttachmentResponseSchema,
   draftPayloadSchema,
   submissionResponseSchema,
+  submissionsResponseSchema,
   uploadPolicy,
   type Attachment,
   type AttachmentRejectCode,
@@ -96,6 +97,54 @@ const jobs = new Map<string, UploadJob>();
 
 function reviewUrl(id: string): string {
   return `https://scswiki.com/account/contribution?id=${id}`;
+}
+
+function formatTicketCode(id: string): string {
+  const suffix =
+    id
+      .replace(/[^a-zA-Z0-9]/g, '')
+      .toUpperCase()
+      .slice(-6) || '000000';
+  return `#SUB-${suffix}`;
+}
+
+async function detectOpenChangesRequestedWarning(
+  api: Api,
+  excludeSubmissionId: string,
+): Promise<Warning | null> {
+  try {
+    const res = await api.request(ROUTES.submissions, submissionsResponseSchema, {
+      query: { status: 'changes_requested', limit: 5 },
+    });
+    const items = res.items.filter(
+      (item) => item.status === 'changes_requested' && item.id !== excludeSubmissionId,
+    );
+    if (items.length === 0) return null;
+
+    if (api.client === 'mcp') {
+      const summary = items
+        .map(
+          (item) =>
+            `${formatTicketCode(item.id)}（submissionId: ${item.id}, lockVersion: ${item.lockVersion}，《${item.title}》）`,
+        )
+        .join('；');
+      return {
+        code: 'open_changes_requested',
+        message: `检测到当前账号已有待修改重交的退回工单：${summary}。若本次是为了按审核意见修改原稿，请先调用 scswiki_list_my_submissions 读取该 submissionId 的审核意见与最新 lockVersion，并调用 scswiki_revise_submission 在原工单上修改重交，无需新建投稿。`,
+      };
+    }
+
+    const summary = items
+      .map((item) => `${formatTicketCode(item.id)}（${item.id}，《${item.title}》）`)
+      .join('；');
+    const firstId = items[0]!.id;
+    return {
+      code: 'open_changes_requested',
+      message: `检测到你有待修改重交的退回工单：${summary}。若本次是为了按审核意见修改原稿，请直接在原工单上执行 scswiki revise ${firstId} --file <json>（可先用 scswiki submissions --id ${firstId} 查看审核意见），无需新建投稿。`,
+    };
+  } catch {
+    return null;
+  }
 }
 
 function statusToState(status: Attachment['status']): AttachmentState {
@@ -911,6 +960,13 @@ export async function contribute(api: Api, options: ContributeOptions): Promise<
       }
     }
 
+    const openChangesWarning = !options.submissionId
+      ? await detectOpenChangesRequestedWarning(api, draft.id)
+      : null;
+    if (openChangesWarning) {
+      warnings = [...warnings, openChangesWarning];
+    }
+
     if (!wantSubmit) {
       return {
         submissionId: draft.id,
@@ -938,7 +994,9 @@ export async function contribute(api: Api, options: ContributeOptions): Promise<
     if (!payloadValidated) {
       const storedCheck = await validate(api, draft.type, draft.payload);
       if (!storedCheck.ok) throw validationCliError(storedCheck);
-      warnings = storedCheck.warnings;
+      warnings = openChangesWarning
+        ? [...storedCheck.warnings, openChangesWarning]
+        : storedCheck.warnings;
     }
 
     let extraAttachments: Attachment[] = [];

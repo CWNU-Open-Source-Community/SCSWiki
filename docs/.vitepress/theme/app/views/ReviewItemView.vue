@@ -8,12 +8,14 @@ import {
   releaseResponseSchema,
   reviewCommentResponseSchema,
   reviewDecisionResponseSchema,
+  supersedeSubmissionResponseSchema,
   type AdminSubmissionDetail,
   type AiPrereviewState,
   type ApproveInput,
   type QueueItem,
   type QueueSummaryCounts,
   type ReviewNoteInput,
+  type SupersedeSubmissionInput,
 } from '@scswiki/shared/contracts/admin';
 import type { SubmissionDetail } from '@scswiki/shared/contracts/submission-endpoints';
 import { docFileOf, type SubmissionType } from '@scswiki/shared/contracts/submissions';
@@ -1130,7 +1132,7 @@ async function handleApproveDecision(input: ApproveInput): Promise<void> {
     const syncText =
       res.submission.gitSyncStatus === 'not_required'
         ? '仅发放贡献值（无需 Git 同步）'
-        : '知识库检索已秒级更新，并已推入 Git 自动同步队列';
+        : '知识库检索已秒级更新，并已推入 Git 自动同步队列（启用自动同步时约 1 分钟内创建/更新同步批次）';
     await advanceAfterDecision(
       current.submission.id,
       `已通过「${current.submission.title}」（+${res.submission.awardedPoints ?? input.points} 贡献值 · ${syncText}）。`,
@@ -1138,6 +1140,31 @@ async function handleApproveDecision(input: ApproveInput): Promise<void> {
   } catch (err) {
     actionError.value =
       err instanceof ApiError ? err.message : '执行审核通过操作失败，请稍后重试。';
+  } finally {
+    decisionPending.value = false;
+  }
+}
+
+async function handleSupersedeDecision(input: SupersedeSubmissionInput): Promise<void> {
+  const current = detail.value;
+  if (!current || decisionPending.value) return;
+  decisionPending.value = true;
+  actionError.value = '';
+  actionNotice.value = '';
+
+  try {
+    await useApi().request(ROUTES.adminSubmissionSupersede(current.submission.id), {
+      method: 'POST',
+      body: input,
+      schema: supersedeSubmissionResponseSchema,
+    });
+    await advanceAfterDecision(
+      current.submission.id,
+      `已将退回工单「${current.submission.title}」标记由新单替代并关闭。`,
+    );
+  } catch (err) {
+    actionError.value =
+      err instanceof ApiError ? err.message : '标记替代并关闭工单失败，请稍后重试。';
   } finally {
     decisionPending.value = false;
   }
@@ -1544,6 +1571,33 @@ function baseStateClass(state: SubmissionDetail['baseState']): string {
               投稿同学已根据上一轮（第
               {{ detail.previousRevision.revisionNo }} 版）审核意见修改后重新提交。
             </span>
+          </div>
+
+          <!-- Duplicate Alert: Same author also has other open changes_requested ticket(s) -->
+          <div
+            v-if="detail.authorOpenChangesRequested && detail.authorOpenChangesRequested.length > 0"
+            class="scs-review-open-changes-notice"
+            role="status"
+          >
+            <div class="scs-review-open-changes-notice__head">
+              <span class="scs-tag scs-tag--warning">疑似新单替代退回单</span>
+              <span>
+                该投稿人还有
+                <strong class="scs-tabular">{{ detail.authorOpenChangesRequested.length }}</strong>
+                份未关闭的退回待修改工单（可能新建了当前工单而非原单重交，核实后可在旧单将其标记替代关闭）：
+              </span>
+            </div>
+            <div class="scs-review-open-changes-notice__links">
+              <a
+                v-for="openItem in detail.authorOpenChangesRequested"
+                :key="openItem.id"
+                :href="withSiteBase(`/review/item?id=${encodeURIComponent(openItem.id)}`)"
+                class="scs-review-open-changes-notice__link"
+              >
+                <span class="scs-mono">{{ formatTicketCode(openItem.id) }}</span>
+                <span>《{{ openItem.title }}》（第 v{{ openItem.currentRevisionNo }} 版）→</span>
+              </a>
+            </div>
           </div>
 
           <!-- Layer 3: Read-only AI Prereview Checklist Card -->
@@ -2095,6 +2149,7 @@ function baseStateClass(state: SubmissionDetail['baseState']): string {
             @approve="handleApproveDecision"
             @request-changes="handleRequestChangesDecision"
             @reject="handleRejectDecision"
+            @supersede="handleSupersedeDecision"
             @add-comment="handleAddComment"
             @clear-error="actionError = ''"
           />
@@ -2127,6 +2182,46 @@ function baseStateClass(state: SubmissionDetail['baseState']): string {
   background: var(--scs-danger-bg);
   border-bottom-color: var(--scs-danger-border);
   color: var(--scs-danger-text);
+}
+
+.scs-review-open-changes-notice {
+  padding: 10px 14px;
+  border: 1px solid var(--scs-warning-border);
+  border-radius: 4px;
+  background: var(--scs-warning-bg);
+  color: var(--scs-text-primary);
+  font-size: 13px;
+  line-height: 1.55;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.scs-review-open-changes-notice__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.scs-review-open-changes-notice__links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+.scs-review-open-changes-notice__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  color: var(--scs-brand) !important;
+  text-decoration: none !important;
+}
+
+.scs-review-open-changes-notice__link:hover {
+  text-decoration: underline !important;
 }
 
 .scs-review-banner__close {

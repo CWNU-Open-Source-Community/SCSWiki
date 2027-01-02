@@ -36,8 +36,12 @@ import {
   setAuthenticatedSession,
 } from '../theme/app/composables/useSession';
 import DecisionForm from '../theme/app/ui/DecisionForm.vue';
+import FormShell from '../theme/app/ui/FormShell.vue';
+import FormTypeTabs from '../theme/app/ui/FormTypeTabs.vue';
+import SyncPanel from '../theme/app/ui/SyncPanel.vue';
 import ContributionView from '../theme/app/views/ContributionView.vue';
 import ContributionsView from '../theme/app/views/ContributionsView.vue';
+import HubView from '../theme/app/views/HubView.vue';
 import ReviewItemView from '../theme/app/views/ReviewItemView.vue';
 import {
   mockAdminQueueResponse,
@@ -500,5 +504,258 @@ describe('review console slim action bar, non-blocking drawer & multiline feedba
     expect(notifBody.text()).toBe(multilineFeedback);
     expect(notifBody.find('script').exists()).toBe(false);
     listWrapper.unmount();
+  });
+
+  it('guides contributors to revise changes_requested tickets in-place across HubView, FormShell, FormTypeTabs, and ContributionsView', async () => {
+    setAuthenticatedSession(mockStudentSession);
+    const returnedSub = {
+      ...structuredClone(mockSubmissionsDetailList[6]!),
+      id: '1e755210-38d5-49d9-a5c5-e044b7194ddd',
+      type: 'course_material' as const,
+      title: '计算机网络期末复习思维导图',
+      status: 'changes_requested' as const,
+      currentRevisionNo: 1,
+      latestReview: {
+        action: 'request_changes' as const,
+        noteToAuthor: '1. 请补充章节页码说明\n2. 请确认思维导图原图清晰度',
+        createdAt: '2026-12-30T10:00:00.000Z',
+      },
+    };
+    const { payload: _omitted, ...returnedListItem } = returnedSub;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input) => {
+        const url = new URL(String(input));
+        if (url.pathname === '/api/v1/submissions') {
+          return jsonResponse({ items: [returnedListItem], nextCursor: null });
+        }
+        if (url.pathname === '/api/v1/me/contributions') {
+          return jsonResponse(mockContributionsResponse);
+        }
+        if (url.pathname === '/api/v1/me/notifications') {
+          return jsonResponse({
+            items: [
+              {
+                id: '550e8400-e29b-41d4-a716-446655440099',
+                kind: 'submission.changes_requested',
+                payload: {
+                  submissionId: returnedSub.id,
+                  type: 'course_material',
+                  title: returnedSub.title,
+                  noteToAuthor: returnedSub.latestReview.noteToAuthor,
+                },
+                readAt: null,
+                createdAt: '2026-12-30T10:00:00.000Z',
+              },
+            ],
+            nextCursor: null,
+            unreadCount: 1,
+          });
+        }
+        return jsonResponse({ items: [], nextCursor: null });
+      }),
+    );
+
+    // 1. HubView hoists prominent amber callout above cards with direct edit link
+    window.history.replaceState({}, '', '/contribute/');
+    const hubWrapper = mount(HubView);
+    await flushPromises();
+    await nextTick();
+    const hubCallout = hubWrapper.get('.scs-hub-changes-callout');
+    expect(hubCallout.text()).toContain('#SUB-194DDD');
+    expect(hubCallout.get('a.scs-hub-changes-callout__cta').attributes('href')).toBe(
+      `/contribute/material?draft=${returnedSub.id}`,
+    );
+    hubWrapper.unmount();
+
+    // 2. ContributionsView notification card includes direct "按意见修改重交 →" primary link
+    window.history.replaceState({}, '', '/account/contributions');
+    const contribWrapper = mount(ContributionsView);
+    await flushPromises();
+    await nextTick();
+    const primaryEditLink = contribWrapper.get('a.scs-notif-link--primary');
+    expect(primaryEditLink.text()).toContain('按意见修改重交');
+    expect(primaryEditLink.attributes('href')).toBe(`/contribute/material?draft=${returnedSub.id}`);
+    contribWrapper.unmount();
+
+    // 3. FormShell without ?draft= warns about open changes_requested tickets with 1-click deep link
+    window.history.replaceState({}, '', '/contribute/material');
+    const blankShell = mount(FormShell, {
+      props: {
+        type: 'course_material',
+        title: '补充课程资料',
+        saveState: 'idle',
+        busy: false,
+        errors: {},
+        restored: false,
+        remoteDetail: null,
+      },
+    });
+    await flushPromises();
+    await nextTick();
+    const openChangesBanner = blankShell.get('.scs-form-shell__open-changes');
+    expect(openChangesBanner.text()).toContain('#SUB-194DDD');
+    expect(openChangesBanner.get('a.scs-form-shell__open-changes-cta').attributes('href')).toBe(
+      `/contribute/material?draft=${returnedSub.id}`,
+    );
+    blankShell.unmount();
+
+    // 4. FormShell with active changes_requested ?draft= renders noteToAuthor checklist & "提交修改（更新原工单）"
+    window.history.replaceState({}, '', `/contribute/material?draft=${returnedSub.id}`);
+    const editShell = mount(FormShell, {
+      props: {
+        type: 'course_material',
+        title: '补充课程资料',
+        saveState: 'saved-remote',
+        busy: false,
+        errors: {},
+        restored: false,
+        remoteDetail: returnedSub,
+      },
+    });
+    await nextTick();
+    const revBanner = editShell.get('.scs-form-shell__revision-banner');
+    expect(revBanner.text()).toContain('#SUB-194DDD');
+    expect(revBanner.text()).toContain('第 v1 版 → 提交后升为第 v2 版');
+    expect(revBanner.text()).toContain('请补充章节页码说明');
+    expect(editShell.get('button[type="submit"]').text()).toBe('提交修改（更新原工单）');
+    editShell.unmount();
+
+    // 5. FormTypeTabs intercepts tab switch when editing an active changes_requested draft
+    const tabsWrapper = mount(FormTypeTabs, {
+      props: {
+        current: 'course_material',
+        activeDraft: returnedSub,
+      },
+      attachTo: document.body,
+    });
+    const eventTab = tabsWrapper.findAll('a.scs-form-tabs__item')[1]!;
+    await eventTab.trigger('click');
+    await nextTick();
+    const guardDialog = tabsWrapper.get('dialog.scs-form-tabs__dialog');
+    expect(guardDialog.attributes('open')).toBeDefined();
+    expect(guardDialog.text()).toContain('#SUB-194DDD');
+    tabsWrapper.unmount();
+  });
+
+  it('supports maintainer supersede drawer on changes_requested tickets, duplicate author alert, and SyncPanel runtime interval badges', async () => {
+    setAuthenticatedSession(mockReviewerSession);
+    const oldId = '1e755210-38d5-49d9-a5c5-e044b7194ddd';
+    const newId = '8fa0472e-38d5-49d9-a5c5-e044b7194eee';
+
+    // 1. DecisionForm on a changes_requested submission exposes "标记已由新单替代并关闭" drawer & validates optional UUID
+    const returnedAdminDetail = {
+      ...structuredClone(mockAdminSubmissionDetailOs),
+      submission: {
+        ...structuredClone(mockAdminSubmissionDetailOs.submission),
+        id: oldId,
+        status: 'changes_requested' as const,
+      },
+    };
+    const dfWrapper = mount(DecisionForm, {
+      props: {
+        submission: returnedAdminDetail,
+        pending: false,
+      },
+      attachTo: document.body,
+    });
+    await nextTick();
+    const supersedeBtn = dfWrapper.get('.scs-decision-form__trigger-supersede');
+    expect(supersedeBtn.text()).toBe('标记已由新单替代并关闭');
+    await supersedeBtn.trigger('click');
+    await nextTick();
+
+    const drawer = dfWrapper.get('dialog.scs-review-drawer');
+    const idInput = drawer.get('input[name="supersededBySubmissionId"]');
+    await idInput.setValue('not-a-uuid');
+    await drawer.get('.scs-review-drawer__form').trigger('submit');
+    await nextTick();
+    expect(drawer.get('.scs-review-drawer__alert').text()).toContain('UUID');
+    expect(dfWrapper.emitted('supersede')).toBeUndefined();
+
+    await idInput.setValue(newId);
+    await drawer
+      .get('textarea[name="supersedeInternalNote"]')
+      .setValue('已由新单过审替代，归档旧单');
+    await drawer.get('.scs-review-drawer__form').trigger('submit');
+    await nextTick();
+    expect(dfWrapper.emitted('supersede')).toEqual([
+      [
+        {
+          supersededBySubmissionId: newId,
+          internalNote: '已由新单过审替代，归档旧单',
+        },
+      ],
+    ]);
+    dfWrapper.unmount();
+
+    // 2. ReviewItemView renders authorOpenChangesRequested duplicate alert and SyncPanel renders gitSync interval badges
+    const newSubmissionWithDupAlert = {
+      ...structuredClone(mockAdminSubmissionDetailRevision),
+      submission: {
+        ...structuredClone(mockAdminSubmissionDetailRevision.submission),
+        id: newId,
+      },
+      authorOpenChangesRequested: [
+        {
+          id: oldId,
+          type: 'course_material' as const,
+          title: '计算机网络期末复习思维导图',
+          currentRevisionNo: 1,
+          updatedAt: '2026-12-30T10:00:00.000Z',
+        },
+      ],
+    };
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input) => {
+        const url = new URL(String(input));
+        if (url.pathname === '/api/v1/admin/queue') {
+          return jsonResponse({
+            items: [
+              {
+                ...structuredClone(mockAdminQueueResponse.items[0]!),
+                id: newId,
+              },
+            ],
+            nextCursor: null,
+          });
+        }
+        if (url.pathname === `/api/v1/admin/submissions/${newId}`) {
+          return jsonResponse(newSubmissionWithDupAlert);
+        }
+        if (url.pathname === '/api/v1/admin/git-sync') {
+          return jsonResponse({
+            items: [],
+            nextCursor: null,
+            gitSync: {
+              enabled: true,
+              autoMerge: true,
+              minIntervalSeconds: 60,
+            },
+          });
+        }
+        return jsonResponse({ items: [], nextCursor: null });
+      }),
+    );
+
+    const reviewWrapper = mount(ReviewItemView, { props: { mode: 'queue' } });
+    await flushPromises();
+    await nextTick();
+    const dupNotice = reviewWrapper.get('.scs-review-open-changes-notice');
+    expect(dupNotice.text()).toContain('#SUB-194DDD');
+    expect(dupNotice.text()).toContain('计算机网络期末复习思维导图');
+    reviewWrapper.unmount();
+
+    const syncWrapper = mount(SyncPanel);
+    await flushPromises();
+    await nextTick();
+    const badges = syncWrapper.get('.scs-sync-panel__runtime-badges');
+    expect(badges.text()).toContain('自动同步已启用');
+    expect(badges.text()).toContain('约 1 分钟（60s）');
+    expect(badges.text()).toContain('PR 检查通过自动合入');
+    syncWrapper.unmount();
   });
 });

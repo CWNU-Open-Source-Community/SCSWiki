@@ -31,6 +31,15 @@ const tone = ref<Tone>('silver');
 const searchOpen = ref(false);
 const qrDialogOpen = ref(false);
 const qrDialogId = `scs-home-qr-dialog-${useId()}`;
+const OFFICIAL_QQ_GROUP_NUMBER = '1036399266';
+const OFFICIAL_QQ_GROUP_URL = 'https://qm.qq.com/q/GKen4KYYaC';
+const qqGroupCodeId = `scs-home-qq-group-${useId()}`;
+const qqCopyButton = ref<HTMLButtonElement>();
+const qqGroupCodeEl = ref<HTMLElement>();
+const qqCopyState = ref<'copied' | 'failed' | null>(null);
+const qqCopyTip = ref('');
+let qqCopyTimer: ReturnType<typeof setTimeout> | undefined;
+let lastQqCopyAnnouncement = '';
 const section = computed(() =>
   allSections.find((item) => item.id === page.value.params?.sectionId),
 );
@@ -101,13 +110,81 @@ watch(
   },
   { flush: 'post' },
 );
+function legacyCopyText(text: string): boolean {
+  if (typeof document === 'undefined') return false;
+  const previousFocus = document.activeElement as HTMLElement | null;
+  const field = Object.assign(document.createElement('textarea'), { value: text });
+  field.setAttribute('readonly', '');
+  field.style.cssText = 'position:fixed;inset-block-start:0;opacity:0';
+  document.body.append(field);
+  field.select();
+  try {
+    return document.execCommand('copy');
+  } finally {
+    field.remove();
+    previousFocus?.focus({ preventScroll: true });
+  }
+}
+
+function reportQqCopy(ok: boolean) {
+  if (qqCopyTimer) clearTimeout(qqCopyTimer);
+  qqCopyState.value = null;
+  qqCopyTip.value = '';
+  let message = ok ? `已复制 ${OFFICIAL_QQ_GROUP_NUMBER}` : '复制失败';
+  if (message === lastQqCopyAnnouncement) message += '\u00A0';
+  lastQqCopyAnnouncement = message;
+  qqCopyState.value = ok ? 'copied' : 'failed';
+  requestAnimationFrame(() => {
+    qqCopyTip.value = message;
+  });
+  qqCopyTimer = setTimeout(() => {
+    qqCopyState.value = null;
+    qqCopyTip.value = '';
+  }, 2000);
+}
+
+async function copyOfficialQqGroup() {
+  const text = qqGroupCodeEl.value?.innerText.trim() || OFFICIAL_QQ_GROUP_NUMBER;
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    reportQqCopy(true);
+  } catch {
+    if (legacyCopyText(text)) {
+      reportQqCopy(true);
+    } else {
+      reportQqCopy(false);
+    }
+  }
+}
+
+function onQqCopyClick(event: MouseEvent) {
+  if (event.defaultPrevented) return;
+  if (typeof window !== 'undefined' && 'CommandEvent' in window) return;
+  void copyOfficialQqGroup();
+}
+
+function onDocumentCommand(event: Event) {
+  const cmdEvent = event as Event & { command?: string; source?: Element | null };
+  if (cmdEvent.command === '--copy' && cmdEvent.source === qqCopyButton.value) {
+    void copyOfficialQqGroup();
+  }
+}
+
 onMounted(() => {
+  if ('CommandEvent' in window) {
+    document.addEventListener('command', onDocumentCommand, true);
+  }
   surface = mountKlein(canvas.value!, toggle.value!, reset.value!);
   surface?.setActive(atHome.value);
   if (atHome.value && !location.hash) intro();
   else if (atHome.value && location.hash === `#${MOBILE_APP_SECTION_ID}`) scrollToMobileApp(false);
 });
 onBeforeUnmount(() => {
+  if (typeof window !== 'undefined' && 'CommandEvent' in window) {
+    document.removeEventListener('command', onDocumentCommand, true);
+  }
+  if (qqCopyTimer) clearTimeout(qqCopyTimer);
   stopIntro?.();
   surface?.dispose();
 });
@@ -153,6 +230,65 @@ onBeforeUnmount(() => {
                 >
                   扫码安装
                 </button>
+              </div>
+              <div class="air-hero-qq" role="group" aria-label="SCSWiki 官方交流 QQ 群">
+                <span class="air-hero-qq__badge">
+                  <span class="air-hero-qq__label">官方交流 QQ 群</span>
+                  <code :id="qqGroupCodeId" ref="qqGroupCodeEl" class="air-hero-qq__number">{{
+                    OFFICIAL_QQ_GROUP_NUMBER
+                  }}</code>
+                </span>
+                <a
+                  class="air-hero-qq__action"
+                  :href="OFFICIAL_QQ_GROUP_URL"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <span>一键加群</span>
+                  <svg class="line air-hero-qq__icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <use href="#air-out" />
+                  </svg>
+                </a>
+                <span class="air-hero-qq__copy-wrap">
+                  <button
+                    ref="qqCopyButton"
+                    type="button"
+                    class="air-hero-qq__action air-hero-qq__copy"
+                    v-bind="
+                      {
+                        command: '--copy',
+                        commandfor: qqGroupCodeId,
+                      } as Record<string, string>
+                    "
+                    :data-copied="qqCopyState === 'copied' ? '' : undefined"
+                    :data-failed="qqCopyState === 'failed' ? '' : undefined"
+                    @click="onQqCopyClick"
+                  >
+                    <svg
+                      class="air-hero-qq__icon"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.85"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path v-if="qqCopyState === 'copied'" d="m5 12.5 4.5 4.5L19 7.5" />
+                      <template v-else>
+                        <rect x="9" y="9" width="10" height="10" rx="2" />
+                        <path d="M5 15V7a2 2 0 0 1 2-2h8" />
+                      </template>
+                    </svg>
+                    <span>复制群号</span>
+                  </button>
+                  <span
+                    class="air-hero-qq__tip"
+                    role="status"
+                    :data-visible="qqCopyState ? '' : undefined"
+                    >{{ qqCopyTip }}</span
+                  >
+                </span>
               </div>
             </div>
             <figure class="air-art" aria-label="克莱因瓶">

@@ -12,7 +12,7 @@ describe('ROUTES', () => {
   const paths = Object.values(ROUTES).map(patternOf);
 
   it('contains exactly the paths of section 4', () => {
-    expect(surface.endpoints).toHaveLength(108);
+    expect(surface.endpoints).toHaveLength(109);
     const documented = surface.endpoints.map(
       (endpoint) => API_PREFIX + endpoint.split(' ')[1]!.replace(/:\w+/g, ':id'),
     );
@@ -65,6 +65,7 @@ const responses = {
   review: asResponse<shared.AdminSubmissionDetail>(shared.adminSubmissionResponseSchema),
   aiPrereviewTrigger: asResponse(shared.adminAiPrereviewTriggerResponseSchema),
   approve: asResponse(shared.approveResponseSchema),
+  supersede: asResponse(shared.supersedeSubmissionResponseSchema),
   audit: asResponse(shared.auditResponseSchema),
   system: asResponse(shared.systemResponseSchema),
   botClients: asResponse(shared.botClientsResponseSchema),

@@ -190,7 +190,7 @@ export function readEnv(input: NodeJS.ProcessEnv = process.env) {
       .number()
       .int()
       .nonnegative()
-      .catch(600)
+      .catch(60)
       .parse(scs('GIT_SYNC_MIN_INTERVAL_SECONDS')),
     gitSyncMaxBatch: positive.max(10).catch(10).parse(scs('GIT_SYNC_MAX_BATCH')),
     githubRepository: scs('GITHUB_REPOSITORY'),

@@ -238,7 +238,63 @@ export async function syncStandaloneContentClone(
   }
 }
 
+async function recoverOrphanedSyncingJobs(ctx: Context): Promise<void> {
+  const hasOrphans = await ctx.db.query(
+    `SELECT 1 FROM git_sync_jobs
+     WHERE status = 'syncing'
+       AND batch_id IS NULL
+       AND (locked_until IS NULL OR locked_until < now())
+     LIMIT 1`,
+  );
+  if (hasOrphans.length === 0) return;
+
+  await ctx.db.tx(async (tx) => {
+    const orphans = await tx.query<{
+      id: string;
+      submission_id: string;
+      attempts: number;
+      max_attempts: number;
+      last_error_code: string | null;
+    }>(
+      `SELECT id, submission_id, attempts, max_attempts, last_error_code
+       FROM git_sync_jobs
+       WHERE status = 'syncing'
+         AND batch_id IS NULL
+         AND (locked_until IS NULL OR locked_until < now())
+       FOR UPDATE SKIP LOCKED`,
+    );
+    for (const j of orphans) {
+      if (j.last_error_code === 'taken_down') continue;
+      const terminal = j.attempts >= j.max_attempts;
+      const nextStatus = terminal ? 'failed_terminal' : 'failed_retryable';
+      const delay = computeBackoffSeconds(j.attempts);
+      await tx.query(
+        `UPDATE git_sync_jobs
+         SET status = $2::git_sync_status,
+             batch_id = null,
+             locked_by = null,
+             locked_until = null,
+             last_error_code = 'lease_expired',
+             last_error_message = 'Worker lease expired before batch registration',
+             next_attempt_at = CASE WHEN $2::git_sync_status = 'failed_retryable'::git_sync_status THEN now() + $3 * interval '1 second' ELSE next_attempt_at END,
+             updated_at = now()
+         WHERE id = $1`,
+        [j.id, nextStatus, delay],
+      );
+      await tx.query(
+        'UPDATE submissions SET git_sync_status = $2, updated_at = now() WHERE id = $1',
+        [j.submission_id, nextStatus],
+      );
+      await audit(tx, null, `git_sync.${nextStatus}`, 'git_sync_job', j.id, {
+        reason: 'orphan_lease_expired',
+      });
+    }
+  });
+}
+
 async function cleanupExpiredOpenBatchWithoutPr(ctx: Context): Promise<boolean> {
+  await recoverOrphanedSyncingJobs(ctx);
+
   const [openBatch] = await ctx.db.query<{ id: string; pr_number: number | null }>(
     "SELECT id, pr_number FROM git_sync_batches WHERE status = 'open' LIMIT 1",
   );
@@ -490,10 +546,11 @@ export async function planNextBatch(ctx: Context, deps: GitSyncDeps = {}): Promi
     return { status: 'idle' };
   }
 
-  const github = deps.github ?? getContextGitHubClient(ctx);
   let batchUuid: string | null = null;
 
   try {
+    const github = deps.github ?? getContextGitHubClient(ctx);
+
     // F5.7 Step 1: Check `main` commits since earliest decided_at for `SCS-Submission: <id>` trailer
     const mainRef = await github.getRef('heads/main');
     if (!mainRef) {

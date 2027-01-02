@@ -614,7 +614,7 @@ describe('QQ Bot submission status sync, maintainer review alerts & multi-status
         data: { qq: BOUND_STUDENT_QQ },
       });
       expect(call.payload.message[1]?.data.text).toContain(
-        'https://scswiki.com/account/contributions',
+        `https://scswiki.com/account/contribution?id=${draft.id}`,
       );
       expect(call.rawBody).not.toContain('SENSITIVE_9981');
       expect(call.rawBody).not.toContain('个人学号');
@@ -1277,9 +1277,22 @@ describe('QQ Bot submission status sync, maintainer review alerts & multi-status
     );
     expect(jobAfterInFlight?.status).toBe('failed_retryable');
 
-    // Once pending lease ages past 25s and outbox next_attempt_at arrives, retry reclaims and delivers!
+    // Still within 45s lease at 30s -> stays failed_retryable without racing slow SMTP
     await ctx.db.query(
       `UPDATE bot_submission_deliveries SET updated_at = now() - interval '30 seconds'
+       WHERE dedupe_key = $1 AND target_key = $2`,
+      [`review:${pendingLeaseSub.id}:1`, pendingTargetKey],
+    );
+    await ctx.db.query('UPDATE outbox_jobs SET next_attempt_at = now() WHERE dedupe_key = $1', [
+      pendingJobKey,
+    ]);
+    const [stillInFlightJob] = await claimJobs(ctx.db, 'worker-inflight-1b');
+    await runJob(ctx, stillInFlightJob!);
+    expect(onebotCalls).toHaveLength(0);
+
+    // Once pending lease ages past 45s and outbox next_attempt_at arrives, retry reclaims and delivers!
+    await ctx.db.query(
+      `UPDATE bot_submission_deliveries SET updated_at = now() - interval '50 seconds'
        WHERE dedupe_key = $1 AND target_key = $2`,
       [`review:${pendingLeaseSub.id}:1`, pendingTargetKey],
     );

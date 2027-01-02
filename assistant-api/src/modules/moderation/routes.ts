@@ -15,6 +15,7 @@ import {
   prepareTakedown,
   recordRemovalPublished,
   releaseSubmission,
+  supersedeSubmission,
   triggerAiPrereview,
 } from './service';
 
@@ -81,6 +82,16 @@ export function registerRoutes(app: FastifyInstance, ctx: Context) {
     const id = paramId(req);
     const result = await idempotent(ctx, req, 'user:' + userId, 200, (tx) =>
       decideNegative(tx, id, userId, 'request_changes', req.body, req.id),
+    );
+    void ctx.redis.publish('scs:worker', '{"type":"wake"}').catch(() => {});
+    return result;
+  });
+
+  app.post(ROUTES.adminSubmissionSupersede(':id'), async (req) => {
+    const { userId } = await guard(ctx, req, 'reviewer');
+    const id = paramId(req);
+    const result = await idempotent(ctx, req, 'user:' + userId, 200, (tx) =>
+      supersedeSubmission(tx, id, userId, req.body, req.id),
     );
     void ctx.redis.publish('scs:worker', '{"type":"wake"}').catch(() => {});
     return result;

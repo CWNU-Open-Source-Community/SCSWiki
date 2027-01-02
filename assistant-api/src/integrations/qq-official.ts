@@ -86,11 +86,12 @@ export const QQ_PROACTIVE_DISABLED_CODE = 40034105;
 export const QQ_QUIET_HOURS_CODE = 40034107;
 
 export const QQ_PROACTIVE_QUOTA_CODES = new Set([
-  22009, 304023, 304045, 304046, 304047, 304048, 304049, 304050, 40034130,
+  22009, 304023, 304045, 304046, 304047, 304048, 304049, 304050, 40034100, 40034130,
 ]);
 
 export const QQ_PROACTIVE_PERMISSION_CODES = new Set([
   11253, 11254, 11281, 11282, 304022, 304024, 40034101, 40034102, 40034104, 40034111, 40054005,
+  40054013,
 ]);
 
 const KEYBOARD_REJECT_CODES = new Set([
@@ -101,7 +102,7 @@ const MARKDOWN_REJECT_CODES = new Set([
   304036, 50037, 50041, 50055, 50056, 50057, 40034011, 40034012, 40034013, 40034124, 40034127,
   40034128,
 ]);
-// Global errors affecting all msg_types (proactive disabled, quiet hours, reply window expired, monthly quota, C2C permissions)
+// Global errors affecting all msg_types (proactive disabled, quiet hours, reply window expired, daily 1000/day proactive quota / rate limits, C2C user reject / permissions)
 const NON_FALLBACK_CODES = new Set([
   QQ_PROACTIVE_DISABLED_CODE,
   QQ_QUIET_HOURS_CODE,

@@ -17,7 +17,13 @@ import {
 } from '@scswiki/shared';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-type CapturedMail = { to: string; subject: string; text: string; html?: string };
+type CapturedMail = {
+  to: string;
+  subject: string;
+  text: string;
+  html?: string;
+  messageId?: string;
+};
 const { sentMails, failNextMailPredicate } = vi.hoisted(() => ({
   sentMails: [] as CapturedMail[],
   failNextMailPredicate: { current: null as ((mail: CapturedMail) => boolean) | null },
@@ -649,12 +655,17 @@ describe('QQ Official changes_requested group reminder, C2C user_openid binding 
     expect(pass1Job).toBeDefined();
     await runJob(ctx, pass1Job!);
 
-    // Pass 1: QQ Official group message WAS sent once with <@MEMBER_OPENID> + 林知行 and ZERO noteToAuthor!
+    // Pass 1: QQ Official group message WAS sent once with <qqbot-at-user id="MEMBER_OPENID" /> + 林知行, deep link to /account/contribution?id=..., and ZERO noteToAuthor!
     expect(qqApiCalls).toHaveLength(1);
     expect(qqApiCalls[0]?.url).toBe(
       `https://api.bot.qq.com/v2/groups/${QQ_PUBLIC_GROUP_OPENID}/messages`,
     );
-    expect(qqApiCalls[0]?.rawBody).toContain(`<@${STUDENT_MEMBER_OPENID}> 林知行`);
+    expect(qqApiCalls[0]?.rawBody).toContain(
+      `<qqbot-at-user id=\\"${STUDENT_MEMBER_OPENID}\\" /> 林知行`,
+    );
+    expect(qqApiCalls[0]?.rawBody).toContain(
+      `https://scswiki.com/account/contribution?id=${sub.id}`,
+    );
     expect(qqApiCalls[0]?.rawBody).toContain('实验室开放时间补充说明');
     expect(qqApiCalls[0]?.rawBody).not.toContain('NEVER_IN_GROUP_7788');
     expect(qqApiCalls[0]?.rawBody).not.toContain('教务处来源链接');
@@ -679,8 +690,11 @@ describe('QQ Official changes_requested group reminder, C2C user_openid binding 
     expect(qqApiCalls).toHaveLength(0);
     expect(sentMails).toHaveLength(1);
     expect(sentMails[0]?.to).toBe('linzhixing@stu.cwnu.edu.cn');
+    expect(sentMails[0]?.messageId).toMatch(/^<scswiki-[0-9a-f]{32}@scswiki\.com>$/);
     expect(sentMails[0]?.text).toContain('NEVER_IN_GROUP_7788');
-    expect(sentMails[0]?.text).toContain('https://scswiki.com/account/contributions');
+    expect(sentMails[0]?.text).toContain(`https://scswiki.com/contribute/faq?draft=${sub.id}`);
+    expect(sentMails[0]?.text).toContain(`https://scswiki.com/account/contribution?id=${sub.id}`);
+    expect(sentMails[0]?.text).toContain('请直接在原工单上修改重交');
     expect(sentMails[0]?.html).toContain('&lt;script&gt;请补充教务处来源链接&lt;/script&gt;');
     expect(sentMails[0]?.html).not.toContain('<script>请补充教务处来源链接</script>');
     expect(sentMails[0]?.text).not.toContain('NEVER_ANYWHERE_6655');
@@ -828,6 +842,9 @@ describe('QQ Official changes_requested group reminder, C2C user_openid binding 
     expect(qqApiCalls[0]?.url).toBe(
       `https://api.bot.qq.com/v2/groups/${QQ_PUBLIC_GROUP_OPENID}/messages`,
     );
+    expect(qqApiCalls[0]?.rawBody).toContain(
+      `<qqbot-at-user id=\\"${STUDENT_MEMBER_OPENID}\\" /> 林知行`,
+    );
     expect(sentMails).toHaveLength(0);
 
     // Now replay with configured mailer ctx -> QQ group is already_settled (0 extra QQ posts!), while author approved email sends (+15 贡献值)!
@@ -928,11 +945,19 @@ describe('QQ Official changes_requested group reminder, C2C user_openid binding 
     expect(qqApiCalls[0]?.url).toBe(
       `https://api.bot.qq.com/v2/groups/${QQ_PUBLIC_GROUP_OPENID}/messages`,
     );
-    expect(qqApiCalls[0]?.rawBody).toContain(`<@${STUDENT_MEMBER_OPENID}> 林知行`);
+    expect(qqApiCalls[0]?.rawBody).toContain(
+      `<qqbot-at-user id=\\"${STUDENT_MEMBER_OPENID}\\" /> 林知行`,
+    );
+    expect(qqApiCalls[0]?.rawBody).toContain(
+      `https://scswiki.com/account/contribution?id=${SUB_194DDD_ID}`,
+    );
     expect(qqApiCalls[0]?.rawBody).toContain('计算机网络期末复习思维导图');
     expect(qqApiCalls[0]?.rawBody).not.toContain('SUB194DDD_PRIVATE_NOTE');
     expect(sentMails).toHaveLength(1);
     expect(sentMails[0]?.to).toBe('linzhixing@stu.cwnu.edu.cn');
+    expect(sentMails[0]?.text).toContain(
+      `https://scswiki.com/contribute/material?draft=${SUB_194DDD_ID}`,
+    );
 
     // 3. Replaying #SUB-194DDD a second time sees already_sent in --dry-run and sends ZERO duplicate messages even if enqueued!
     qqApiCalls = [];
@@ -993,5 +1018,135 @@ describe('QQ Official changes_requested group reminder, C2C user_openid binding 
         log: () => {},
       }),
     ).rejects.toThrow(/expected approved, changes_requested, or rejected/);
+  });
+
+  it('excludes reviewOnlyHandles (scswiki-admin) from maintainer alerts, deduplicates normalized maintainer emails, and closes #SUB-194DDD cleanly via supersede endpoint', async () => {
+    // 1. Seed a dedicated review-only admin (`scswiki-admin`) sharing or owning an admin email,
+    //    plus a second active reviewer identity sharing `pppwolf@foxmail.com`:
+    const [reviewOnlyAdmin] = await ctx.db.query<{ id: string }>(
+      `INSERT INTO users(handle, display_name, role, status, is_profile_public, is_on_leaderboard)
+       VALUES ('scswiki-admin', '专职全局审核', 'admin', 'active', false, false)
+       RETURNING id`,
+    );
+    await ctx.db.query(
+      `INSERT INTO user_identities(user_id, provider, provider_subject, email_normalized, email_verified_at)
+       VALUES ($1, 'email', 'admin@scswiki.com', 'admin@scswiki.com', now())`,
+      [reviewOnlyAdmin!.id],
+    );
+
+    const [dupEmailReviewer] = await ctx.db.query<{ id: string }>(
+      `INSERT INTO users(handle, display_name, role, status)
+       VALUES ('pppwolf-alt', '维护者副号', 'reviewer', 'active')
+       RETURNING id`,
+    );
+    // Attach the same normalized email to dupEmailReviewer via an oauth identity row
+    await ctx.db.query(
+      `INSERT INTO user_identities(user_id, provider, provider_subject, email_normalized, email_verified_at)
+       VALUES ($1, 'google', 'google-sub-dup-pppwolf', 'pppwolf@foxmail.com', now())`,
+      [dupEmailReviewer!.id],
+    );
+
+    qqApiCalls = [];
+    onebotCalls = [];
+    sentMails.length = 0;
+    qqApiResponder = null;
+    onebotResponder = null;
+
+    const newTicket = await createFaqSubmission(studentDual, {
+      question: '数据库系统索引优化补充问答？',
+    });
+    await drainNotifyJobs();
+
+    // scswiki-admin (`admin@scswiki.com`) is excluded by reviewOnlyHandles,
+    // AND `pppwolf@foxmail.com` is sent ONCE despite two active reviewer accounts resolving to it!
+    expect(sentMails.map((m) => m.to).sort()).toEqual([
+      'chensiyuan@stu.cwnu.edu.cn',
+      'pppwolf@foxmail.com',
+    ]);
+    expect(
+      sentMails.every((m) => /^<scswiki-[0-9a-f]{32}@scswiki\.com>$/.test(m.messageId ?? '')),
+    ).toBe(true);
+
+    // Also verify graceful no-crash if ALL active maintainers are in reviewOnlyHandles
+    const activeHandles = await ctx.db.query<{ handle: string }>(
+      "SELECT lower(handle) AS handle FROM users WHERE role IN ('reviewer', 'admin')",
+    );
+    const allReviewOnlyCtx: Context = {
+      ...ctx,
+      env: {
+        ...ctx.env,
+        reviewOnlyHandles: new Set(activeHandles.map((r) => r.handle)),
+      },
+    };
+    sentMails.length = 0;
+    const onlyChairSub = await createFaqSubmission(studentDual, {
+      question: '全部维护者均为专职审核号时优雅跳过测试？',
+    });
+    await expect(drainNotifyJobs(allReviewOnlyCtx)).resolves.toBeUndefined();
+    expect(sentMails).toHaveLength(0);
+    expect(onlyChairSub.id).toBeTruthy();
+
+    // 2. Verify GET /admin/submissions/:newTicketId exposes studentDual's open changes_requested ticket(s)
+    //    and POST /admin/submissions/:oldId/supersede closes #SUB-194DDD cleanly to withdrawn!
+    const SUB_194DDD_ID = '1e755210-38d5-49d9-a5c5-e044b7194ddd';
+    const detailBefore = await app.inject({
+      method: 'GET',
+      url: ROUTES.adminSubmission(newTicket.id),
+      headers: reviewerC2c.headers,
+    });
+    expect(detailBefore.statusCode, detailBefore.body).toBe(200);
+    const openBefore =
+      (detailBefore.json() as { authorOpenChangesRequested?: Array<{ id: string }> })
+        .authorOpenChangesRequested ?? [];
+    expect(openBefore.some((item) => item.id === SUB_194DDD_ID)).toBe(true);
+
+    // Author cannot self-supersede even if promoted or attempting -> student gets 403 forbidden
+    const studentTry = await app.inject({
+      method: 'POST',
+      url: ROUTES.adminSubmissionSupersede(SUB_194DDD_ID),
+      headers: { ...studentDual.headers, 'idempotency-key': `idem-${randomUUID()}` },
+      payload: {},
+    });
+    expect(studentTry.statusCode).toBe(403);
+
+    // Reviewer closes #SUB-194DDD as superseded by newTicket.id
+    const supersedeRes = await app.inject({
+      method: 'POST',
+      url: ROUTES.adminSubmissionSupersede(SUB_194DDD_ID),
+      headers: { ...reviewerC2c.headers, 'idempotency-key': `idem-${randomUUID()}` },
+      payload: {
+        supersededBySubmissionId: newTicket.id,
+        internalNote: '投稿同学通过 CLI 重新创建了新工单，归并关闭原退回单。',
+        noteToAuthor: '你新提交的工单已进入审核，本旧单已代为归档关闭。',
+      },
+    });
+    expect(supersedeRes.statusCode, supersedeRes.body).toBe(200);
+    expect(reviewDecisionResponseSchema.parse(supersedeRes.json())).toEqual({
+      submission: {
+        id: SUB_194DDD_ID,
+        status: 'withdrawn',
+        awardedPoints: null,
+        gitSyncStatus: 'not_required',
+      },
+    });
+
+    // Audit log records submission.superseded and authorOpenChangesRequested no longer lists #SUB-194DDD
+    const [supAudit] = await ctx.db.query<{ action: string; after: Record<string, unknown> }>(
+      `SELECT action, after FROM audit_logs
+       WHERE entity_type = 'submission' AND entity_id = $1 AND action = 'submission.superseded'`,
+      [SUB_194DDD_ID],
+    );
+    expect(supAudit?.action).toBe('submission.superseded');
+    expect(supAudit?.after.supersededBySubmissionId).toBe(newTicket.id);
+
+    const detailAfter = await app.inject({
+      method: 'GET',
+      url: ROUTES.adminSubmission(newTicket.id),
+      headers: reviewerC2c.headers,
+    });
+    const openAfter =
+      (detailAfter.json() as { authorOpenChangesRequested?: Array<{ id: string }> })
+        .authorOpenChangesRequested ?? [];
+    expect(openAfter.some((item) => item.id === SUB_194DDD_ID)).toBe(false);
   });
 });

@@ -187,7 +187,12 @@ describe('SCSWiki branded OTP email template & mailer', () => {
     });
     await sendMail(env, otpMail);
 
-    expect(createTransportSpy).toHaveBeenCalledWith('smtp://mailer.example.invalid:587');
+    expect(createTransportSpy).toHaveBeenCalledWith({
+      url: 'smtp://mailer.example.invalid:587',
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 20_000,
+    });
     expect(sendMailSpy).toHaveBeenCalledTimes(1);
     expect(sendMailSpy).toHaveBeenCalledWith({
       from: 'SCSWiki <admin@scswiki.com>',
@@ -198,17 +203,19 @@ describe('SCSWiki branded OTP email template & mailer', () => {
     });
     expect(closeSpy).toHaveBeenCalledTimes(1);
 
-    // Plain-text-only notice omits html property
+    // Plain-text-only notice omits html property, and messageId is forwarded when set
     await sendMail(env, {
       to: 'student@stu.cwnu.edu.cn',
       subject: 'SCSWiki 账号绑定提醒',
       text: '绑定提醒正文',
+      messageId: '<scswiki-test-123@scswiki.com>',
     });
     expect(sendMailSpy).toHaveBeenLastCalledWith({
       from: 'SCSWiki <admin@scswiki.com>',
       to: 'student@stu.cwnu.edu.cn',
       subject: 'SCSWiki 账号绑定提醒',
       text: '绑定提醒正文',
+      messageId: '<scswiki-test-123@scswiki.com>',
     });
     expect('html' in sendMailSpy.mock.calls[1]![0]).toBe(false);
 

@@ -82,7 +82,7 @@ export function registerRoutes(app: FastifyInstance, ctx: Context) {
   app.get(ROUTES.adminGitSync, async (req) => {
     await guard(ctx, req, 'reviewer');
     const input = gitSyncQuerySchema.parse(req.query);
-    return page(
+    const list = await page(
       ctx.db,
       input,
       syncColumns,
@@ -91,6 +91,14 @@ export function registerRoutes(app: FastifyInstance, ctx: Context) {
       'j.updated_at',
       'j.id',
     );
+    return {
+      ...list,
+      gitSync: {
+        enabled: ctx.env.gitSyncEnabled,
+        autoMerge: ctx.env.gitSyncAutoMerge,
+        minIntervalSeconds: ctx.env.gitSyncMinIntervalSeconds,
+      },
+    };
   });
   app.get(ROUTES.adminGitSyncJob(':id'), async (req) => {
     await guard(ctx, req, 'reviewer');
@@ -109,6 +117,12 @@ export function registerRoutes(app: FastifyInstance, ctx: Context) {
   app.post(ROUTES.adminGitSyncRun, async (req, reply) => {
     const { userId } = await guard(ctx, req, 'admin');
     emptyRequestSchema.parse(req.body);
+    if (!ctx.env.gitSyncEnabled) {
+      fail(
+        'not_configured',
+        '当前未启用 Git 自动同步（请配置 SCS_GIT_SYNC_ENABLED=true 及 GitHub App 凭据）。',
+      );
+    }
     await ctx.db.tx(async (tx) => {
       if ((await tx.query("SELECT 1 FROM git_sync_batches WHERE status='open'")).length)
         fail('batch_open');

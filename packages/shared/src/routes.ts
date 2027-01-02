@@ -67,6 +67,7 @@ export const ROUTES = {
   adminSubmissionReject: (id: string) => at(`/admin/submissions/${part(id)}/reject`),
   adminSubmissionRequestChanges: (id: string) =>
     at(`/admin/submissions/${part(id)}/request-changes`),
+  adminSubmissionSupersede: (id: string) => at(`/admin/submissions/${part(id)}/supersede`),
   adminSubmissionComments: (id: string) => at(`/admin/submissions/${part(id)}/comments`),
   adminSubmissionRemovalPublished: (id: string) =>
     at(`/admin/submissions/${part(id)}/removal-published`),

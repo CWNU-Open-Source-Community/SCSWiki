@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import type { z } from 'zod';
-import { submissionStatuses, type submissionTypes } from '@scswiki/shared/enums';
+import { submissionStatuses, submissionTypes } from '@scswiki/shared/enums';
 import {
   contributionsResponseSchema,
   notificationsResponseSchema,
@@ -115,6 +115,24 @@ function editDraftHref(type: SubmissionType, id: string): string {
 
 function detailHref(id: string): string {
   return withSiteBase(`/account/contribution?id=${encodeURIComponent(id)}`);
+}
+
+function editHrefForNotification(item: NotificationItem): string | null {
+  if (item.kind !== 'submission.changes_requested') return null;
+  const subId = typeof item.payload.submissionId === 'string' ? item.payload.submissionId : null;
+  if (!subId) return null;
+
+  const matchedSub = submissions.value.find((sub) => sub.id === subId);
+  if (matchedSub) {
+    if (matchedSub.status !== 'changes_requested') return null;
+    return editDraftHref(matchedSub.type, subId);
+  }
+
+  const rawType = typeof item.payload.type === 'string' ? item.payload.type : '';
+  if ((submissionTypes as readonly string[]).includes(rawType)) {
+    return editDraftHref(rawType as SubmissionType, subId);
+  }
+  return null;
 }
 
 /**
@@ -574,13 +592,22 @@ onMounted(() => {
               <p class="scs-notif-item__body">{{ formatNotification(notif).body }}</p>
 
               <div class="scs-notif-item__actions">
-                <a
-                  v-if="formatNotification(notif).submissionId"
-                  :href="detailHref(formatNotification(notif).submissionId!)"
-                  class="scs-notif-link"
-                >
-                  查看投稿详情 →
-                </a>
+                <div class="scs-notif-item__links">
+                  <a
+                    v-if="editHrefForNotification(notif)"
+                    :href="editHrefForNotification(notif)!"
+                    class="scs-notif-edit-cta"
+                  >
+                    按意见修改重交 →
+                  </a>
+                  <a
+                    v-if="formatNotification(notif).submissionId"
+                    :href="detailHref(formatNotification(notif).submissionId!)"
+                    class="scs-notif-link"
+                  >
+                    查看投稿详情 →
+                  </a>
+                </div>
                 <button
                   v-if="notif.readAt === null"
                   type="button"
@@ -873,6 +900,13 @@ a.scs-ledger-item__title:hover {
   gap: 8px;
 }
 
+.scs-notif-item__links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+
 .scs-notif-link {
   color: var(--scs-brand);
   font-size: 12.5px;
@@ -880,7 +914,19 @@ a.scs-ledger-item__title:hover {
   text-decoration: none;
 }
 
-.scs-notif-link:hover {
+.scs-notif-edit-cta {
+  padding: 3px 9px;
+  border: 1px solid var(--scs-warning-border);
+  border-radius: var(--scs-radius-control);
+  background: var(--scs-warning-bg);
+  color: var(--scs-warning-text) !important;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.scs-notif-link:hover,
+.scs-notif-edit-cta:hover {
   text-decoration: underline;
 }
 

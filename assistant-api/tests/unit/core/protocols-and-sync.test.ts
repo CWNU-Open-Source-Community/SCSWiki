@@ -2229,4 +2229,78 @@ describe('planner.ts, reconcile.ts, worker.ts, and cli/reconcile.ts end-to-end f
       await rm(tempRoot, { recursive: true, force: true });
     }
   });
+
+  it('never strands git_sync_jobs in syncing when GitHub client config is missing and recovers orphaned syncing jobs after lease expiry', async () => {
+    const ctx = await testContext({
+      env: testEnv({
+        SCS_GIT_SYNC_ENABLED: 'true',
+        SCS_GIT_SYNC_MIN_INTERVAL_SECONDS: '0',
+        SCS_GITHUB_REPOSITORY: '',
+      }),
+    });
+    const { authorId, reviewerId } = await seedUsers(ctx);
+    const seeded = await seedApprovedSubmission(ctx, {
+      authorId,
+      reviewerId,
+      title: '缺少 GitHub 凭据时不卡死 syncing 测试',
+      pagePath: '/faq/community',
+      payload: {
+        type: 'faq_guide',
+        kind: 'faq',
+        target: '/faq/community',
+        question: '缺少凭据时同步任务如何回退',
+        answer: '自动进入 failed_retryable 并记录错误信息，绝不永久卡在 syncing。',
+        sourceType: 'experience',
+        sources: [],
+      },
+    });
+
+    // 1. No deps.github passed and SCS_GITHUB_REPOSITORY unset -> getContextGitHubClient throws inside try/catch!
+    const planRes = await planNextBatch(ctx);
+    expect(planRes).toEqual({
+      status: 'retry_scheduled',
+      errorCode: 'sync_error',
+    });
+    const [afterMissing] = await ctx.db.query<{
+      status: string;
+      last_error_code: string | null;
+      locked_by: string | null;
+    }>('SELECT status, last_error_code, locked_by FROM git_sync_jobs WHERE id = $1', [
+      seeded.jobId,
+    ]);
+    expect(afterMissing).toEqual({
+      status: 'failed_retryable',
+      last_error_code: 'sync_error',
+      locked_by: null,
+    });
+
+    // 2. Simulate a crashed worker leaving an orphaned syncing row (`batch_id IS NULL, locked_until < now()`)
+    await ctx.db.query(
+      `UPDATE git_sync_jobs
+       SET status = 'syncing',
+           batch_id = NULL,
+           locked_by = 'crashed-worker',
+           locked_until = now() - interval '1 minute',
+           last_error_code = NULL
+       WHERE id = $1`,
+      [seeded.jobId],
+    );
+    await ctx.db.query("UPDATE submissions SET git_sync_status = 'syncing' WHERE id = $1", [
+      seeded.subId,
+    ]);
+
+    const fakeGh = new FakeGitHub();
+    await planNextBatch(ctx, {
+      github: fakeGh,
+      repoReader: createMemoryRepo({ 'docs/faq/community.md': faqBase }),
+    });
+    const [recovered] = await ctx.db.query<{ status: string; last_error_code: string | null }>(
+      'SELECT status, last_error_code FROM git_sync_jobs WHERE id = $1',
+      [seeded.jobId],
+    );
+    expect(recovered).toEqual({
+      status: 'failed_retryable',
+      last_error_code: 'lease_expired',
+    });
+  });
 });

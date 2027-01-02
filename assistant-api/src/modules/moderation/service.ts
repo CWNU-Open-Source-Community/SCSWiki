@@ -15,6 +15,7 @@ import {
   reviewCommentRequestSchema,
   reviewNoteRequestSchema,
   semesterKey,
+  supersedeSubmissionRequestSchema,
   takedownRequestSchema,
   warningCodes,
   type AdminSubmissionDetail,
@@ -51,13 +52,14 @@ import { retirePatches } from '../../knowledge/retire';
 import { sha256 } from '../../lib/hmac';
 import { loadAiPrereviewState } from '../../jobs/ai-prereview';
 import { findPrivacyBoundaryReason } from '../../rag';
-import { attachment, duplicate, files, type FileRow } from '../attachments/repo';
+import { attachment, discard, duplicate, files, type FileRow } from '../attachments/repo';
 import { storage } from '../attachments/service';
 import { reverse } from '../ledger/service';
 import { detail as submissionDetail, submission, type Sub } from '../submissions/repo';
 import { parsePayload, ready } from '../submissions/service';
 import {
   buildCreditTrailer,
+  loadAuthorOpenChangesRequested,
   loadAuthorSummary,
   loadClaimInfo,
   loadMicroEditGroup,
@@ -277,20 +279,29 @@ export async function getAdminSubmission(
     scan: scanAttachmentMeta(row),
   }));
 
-  const [author, claim, previousRevision, history, resolution, group, aiPrereview] =
-    await Promise.all([
-      loadAuthorSummary(ctx.db, subRow.author_user_id),
-      loadClaimInfo(ctx.db, subRow, callerId),
-      loadPreviousRevision(ctx.db, id, subRow.current_revision_no),
-      loadReviewHistory(ctx.db, id),
-      loadStoredResolution(ctx.db, id),
-      loadMicroEditGroup(
-        ctx.db,
-        subRow.author_user_id,
-        parsedPayload.success ? pagePathOf(parsedPayload.data) : subRow.page_path,
-      ),
-      loadAiPrereviewState(ctx.db, id, subRow.current_revision_no, ctx.env.aiPrereviewEnabled),
-    ]);
+  const [
+    author,
+    claim,
+    previousRevision,
+    history,
+    resolution,
+    group,
+    aiPrereview,
+    authorOpenChangesRequested,
+  ] = await Promise.all([
+    loadAuthorSummary(ctx.db, subRow.author_user_id),
+    loadClaimInfo(ctx.db, subRow, callerId),
+    loadPreviousRevision(ctx.db, id, subRow.current_revision_no),
+    loadReviewHistory(ctx.db, id),
+    loadStoredResolution(ctx.db, id),
+    loadMicroEditGroup(
+      ctx.db,
+      subRow.author_user_id,
+      parsedPayload.success ? pagePathOf(parsedPayload.data) : subRow.page_path,
+    ),
+    loadAiPrereviewState(ctx.db, id, subRow.current_revision_no, ctx.env.aiPrereviewEnabled),
+    loadAuthorOpenChangesRequested(ctx.db, subRow.author_user_id, id),
+  ]);
 
   const reasons = parsedPayload.success ? allowedReasons(parsedPayload.data) : [subRow.type];
   const points = reasons.map((reason) => ({
@@ -334,6 +345,7 @@ export async function getAdminSubmission(
     publicNames,
     history,
     aiPrereview,
+    authorOpenChangesRequested,
   };
 }
 
@@ -591,6 +603,7 @@ export async function decideNegative(
       dedupeKey,
       JSON.stringify({
         submissionId: id,
+        type: sub.type,
         revisionNo: input.revisionNo,
         title: sub.title,
         noteToAuthor: input.noteToAuthor,
@@ -611,6 +624,105 @@ export async function decideNegative(
     'submission',
     id,
     { revisionNo: input.revisionNo },
+    requestId,
+  );
+  return { submission: updated };
+}
+
+export async function supersedeSubmission(
+  tx: Sql,
+  id: string,
+  reviewerId: string,
+  rawBody: unknown,
+  requestId: string,
+) {
+  const input = supersedeSubmissionRequestSchema.parse(rawBody ?? {});
+  const [sub] = await tx.query<Sub & { isSelf: boolean }>(
+    `SELECT s.*,
+            (scs_effective_user(s.author_user_id) = scs_effective_user($2)) AS "isSelf"
+     FROM submissions s
+     WHERE s.id = $1
+     FOR UPDATE`,
+    [id, reviewerId],
+  );
+  if (!sub) fail('not_found');
+  if (sub.isSelf) fail('self_review_forbidden');
+  if (sub.status !== 'changes_requested') {
+    fail('invalid_state', '仅退回待修改的工单可标记由新工单替代并关闭。');
+  }
+
+  let replacementTicketCode: string | null = null;
+  if (input.supersededBySubmissionId) {
+    if (input.supersededBySubmissionId === id) {
+      fail('validation_failed', '替代工单不能是当前工单本身。');
+    }
+    const [replacement] = await tx.query<{ id: string }>(
+      'SELECT id FROM submissions WHERE id = $1',
+      [input.supersededBySubmissionId],
+    );
+    if (!replacement) {
+      fail('not_found', '未找到指定的替代新工单。');
+    }
+    const suffix =
+      replacement.id
+        .replace(/[^a-zA-Z0-9]/g, '')
+        .toUpperCase()
+        .slice(-6) || '000000';
+    replacementTicketCode = `#SUB-${suffix}`;
+  }
+
+  const [updated] = await tx.query<{
+    id: string;
+    status: Sub['status'];
+    awardedPoints: number | null;
+    gitSyncStatus: Sub['git_sync_status'];
+  }>(
+    `UPDATE submissions
+     SET status = 'withdrawn',
+         claimed_by_user_id = NULL,
+         claim_expires_at = NULL,
+         decided_by_user_id = NULL,
+         decided_at = NULL,
+         awarded_points = NULL,
+         git_sync_status = 'not_required',
+         lock_version = lock_version + 1,
+         updated_at = now()
+     WHERE id = $1 AND status = 'changes_requested'
+     RETURNING id, status, awarded_points AS "awardedPoints", git_sync_status AS "gitSyncStatus"`,
+    [id],
+  );
+  if (!updated) fail('invalid_state');
+
+  for (const a of await files(tx, id, true)) {
+    await discard(tx, a, 'deleted', reviewerId);
+  }
+
+  const summaryPrefix = replacementTicketCode
+    ? `已标记由新工单 ${replacementTicketCode}（${input.supersededBySubmissionId}）替代并关闭。`
+    : '已标记由新提交工单替代并关闭。';
+  const combinedInternalNote = (
+    input.internalNote ? `${summaryPrefix} ${input.internalNote}` : summaryPrefix
+  ).slice(0, 2000);
+
+  await tx.query(
+    `INSERT INTO moderation_reviews(
+       submission_id, revision_no, reviewer_user_id, action, note_to_author, internal_note
+     ) VALUES ($1, $2, $3, 'comment', $4, $5)`,
+    [id, sub.current_revision_no, reviewerId, input.noteToAuthor ?? null, combinedInternalNote],
+  );
+
+  await audit(
+    tx,
+    reviewerId,
+    'submission.superseded',
+    'submission',
+    id,
+    {
+      previousStatus: 'changes_requested',
+      status: 'withdrawn',
+      revisionNo: sub.current_revision_no,
+      supersededBySubmissionId: input.supersededBySubmissionId ?? null,
+    },
     requestId,
   );
   return { submission: updated };
