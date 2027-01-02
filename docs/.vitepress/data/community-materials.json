@@ -1,1 +1,35 @@
-{ "version": 1, "entries": [] }
+{
+  "version": 1,
+  "entries": [
+    {
+      "submissionId": "8fa0472e-76d0-45fc-ba7f-53bd9c62fe13",
+      "courseKey": "web-frontend",
+      "category": "实验资料",
+      "resource": {
+        "title": "传奇川北大学 —— 高校官网仿真实训作品（纯属虚构）",
+        "description": "高校官网仿真实训完整源码包，全站12页，HTML+外部CSS+外部JS实现。川北大学为虚构设定中的985、211高校；作品着重呈现计算机学院、程序设计算法协会“算协”及虚构角色江月诗。图片均为团队自绘SVG占位插画或AI生成示意图，无外部链接，可离线打开。学校、城市、机构、人物均属虚构。（2026 秋）",
+        "status": "已授权公开",
+        "reviewedAt": "2027-01-02",
+        "permissionNote": "由项目组成员授权提交，经 SCSWiki 维护组核验后公开。",
+        "files": [
+          {
+            "title": "川北大学官网完整源码包（12页，修订版）",
+            "href": "https://files.scswiki.com/public/materials/web-frontend/d23dcec85c58-web-frontend-material-1.zip",
+            "format": "ZIP",
+            "role": "源码包",
+            "size": 1082508,
+            "sha256": "d23dcec85c587ca3be56f759a2bbe8f52d07bc2c8a58629593b055f94a081256"
+          },
+          {
+            "title": "作品介绍与虚构设定说明（PDF）",
+            "href": "https://files.scswiki.com/public/materials/web-frontend/b33f16a03c82-web-frontend-material-2.pdf",
+            "format": "PDF",
+            "role": "说明文档",
+            "size": 373284,
+            "sha256": "b33f16a03c82ae9068a88c67eb1d9f3228645ca630b9e8793f6afc87fa802daf"
+          }
+        ]
+      }
+    }
+  ]
+}
