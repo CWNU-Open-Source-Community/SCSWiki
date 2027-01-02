@@ -882,5 +882,107 @@ describe('review console slim action bar, non-blocking drawer & multiline feedba
     expect(inboxWrapper.text()).toContain('你新提交的工单已进入审核，本旧单已代为归档关闭。');
     expect(inboxWrapper.find('a.scs-notif-edit-cta').exists()).toBe(false);
     inboxWrapper.unmount();
+
+    // 4. End-to-end ReviewItemView supersede submit on /review/?state=changes_requested (#SUB-194DDD) sends valid Idempotency-Key header
+    setAuthenticatedSession(mockReviewerSession);
+    window.history.replaceState({}, '', '/review/?state=changes_requested');
+    let capturedSupersedeIdempotencyKey: string | undefined;
+    let capturedSupersedeBody: unknown;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input, init) => {
+        const url = new URL(String(input));
+        if (url.pathname === '/api/v1/admin/queue') {
+          const isChangesRequested = url.searchParams.get('state') === 'changes_requested';
+          return jsonResponse({
+            items:
+              isChangesRequested && !capturedSupersedeIdempotencyKey
+                ? [
+                    {
+                      id: oldId,
+                      type: 'course_material',
+                      title: '计算机网络期末复习思维导图',
+                      status: 'changes_requested',
+                      author: { handle: 'linzhixing', displayName: '林知行' },
+                      submittedAt: '2026-12-30T09:00:00.000Z',
+                      updatedAt: '2026-12-30T10:00:00.000Z',
+                      claim: null,
+                      canClaim: false,
+                      attachmentCount: 1,
+                    },
+                  ]
+                : [],
+            nextCursor: null,
+            counts: {
+              available: 0,
+              mine: 0,
+              pendingTotal: 0,
+              changesRequested: capturedSupersedeIdempotencyKey ? 0 : 1,
+              resolved: capturedSupersedeIdempotencyKey ? 1 : 0,
+            },
+          });
+        }
+        if (url.pathname === `/api/v1/admin/submissions/${oldId}`) {
+          return jsonResponse(returnedAdminDetail);
+        }
+        if (url.pathname === `/api/v1/admin/submissions/${oldId}/supersede`) {
+          const headers = (init?.headers ?? {}) as Record<string, string>;
+          const key = headers['idempotency-key'];
+          if (typeof key !== 'string' || key.length < 8 || key.length > 128) {
+            return jsonResponse(
+              {
+                error: {
+                  code: 'validation_failed',
+                  message: '请提供有效的幂等键。',
+                  requestId: '1626b1a3-8157-41a1-b818-7c96d8d46c5b',
+                },
+              },
+              400,
+            );
+          }
+          capturedSupersedeIdempotencyKey = key;
+          capturedSupersedeBody = JSON.parse(String(init?.body ?? '{}'));
+          return jsonResponse({
+            submission: {
+              id: oldId,
+              status: 'withdrawn',
+              awardedPoints: null,
+              gitSyncStatus: 'not_required',
+            },
+          });
+        }
+        return jsonResponse({ items: [], nextCursor: null });
+      }),
+    );
+
+    const supersedeFlowWrapper = mount(ReviewItemView, {
+      props: { mode: 'queue' },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    await nextTick();
+
+    await supersedeFlowWrapper.get('.scs-decision-form__trigger-supersede').trigger('click');
+    await nextTick();
+    await supersedeFlowWrapper
+      .get('dialog.scs-review-drawer input[name="supersededBySubmissionId"]')
+      .setValue(newId);
+    await supersedeFlowWrapper
+      .get('dialog.scs-review-drawer textarea[name="supersedeInternalNote"]')
+      .setValue('已由新工单替代过审，归档关闭旧退回单');
+    await supersedeFlowWrapper.get('.scs-review-drawer__form').trigger('submit');
+    await flushPromises();
+    await nextTick();
+
+    expect(capturedSupersedeIdempotencyKey).toBeDefined();
+    expect(capturedSupersedeIdempotencyKey!.length).toBeGreaterThanOrEqual(8);
+    expect(capturedSupersedeIdempotencyKey!.length).toBeLessThanOrEqual(128);
+    expect(capturedSupersedeBody).toEqual({
+      supersededBySubmissionId: newId,
+      internalNote: '已由新工单替代过审，归档关闭旧退回单',
+    });
+    expect(supersedeFlowWrapper.text()).not.toContain('请提供有效的幂等键');
+    supersedeFlowWrapper.unmount();
   });
 });

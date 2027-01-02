@@ -360,18 +360,30 @@ function buildUrl(
   return full.includes('?') ? `${full}&${qs}` : `${full}?${qs}`;
 }
 
-function requiresIdempotencyHeader(method: string, path: string): boolean {
-  if (method !== 'POST') return false;
+export const IDEMPOTENCY_KEY_MIN_LENGTH = 8;
+export const IDEMPOTENCY_KEY_MAX_LENGTH = 128;
+
+export function isValidIdempotencyKey(key: unknown): key is string {
   return (
-    path === `${API_PREFIX}/auth/merge` ||
-    path === `${API_PREFIX}/submissions` ||
-    path === `${API_PREFIX}/attachments` ||
-    path === `${API_PREFIX}/admin/ledger/adjustments` ||
-    /^\/api\/v1\/submissions\/[^/]+\/submit$/.test(path) ||
-    /^\/api\/v1\/admin\/submissions\/[^/]+\/(?:approve|reject|request-changes|takedown)$/.test(
-      path,
+    typeof key === 'string' &&
+    key.length >= IDEMPOTENCY_KEY_MIN_LENGTH &&
+    key.length <= IDEMPOTENCY_KEY_MAX_LENGTH
+  );
+}
+
+export function requiresIdempotencyHeader(method: string, path: string): boolean {
+  if (method !== 'POST') return false;
+  const cleanPath = path.split('?')[0] ?? path;
+  return (
+    cleanPath === `${API_PREFIX}/auth/merge` ||
+    cleanPath === `${API_PREFIX}/submissions` ||
+    cleanPath === `${API_PREFIX}/attachments` ||
+    cleanPath === `${API_PREFIX}/admin/ledger/adjustments` ||
+    /^\/api\/v1\/submissions\/[^/]+\/submit$/.test(cleanPath) ||
+    /^\/api\/v1\/admin\/submissions\/[^/]+\/(?:approve|reject|request-changes|supersede|takedown)$/.test(
+      cleanPath,
     ) ||
-    /^\/api\/v1\/admin\/ledger\/[^/]+\/reversal$/.test(path)
+    /^\/api\/v1\/admin\/ledger\/[^/]+\/reversal$/.test(cleanPath)
   );
 }
 
@@ -411,10 +423,22 @@ export function createApiClient(deps?: ApiClientDeps): ApiClient {
   const sleep = deps?.sleep ?? defaultSleep;
 
   async function request<T>(path: string, options: RequestOptions<T>): Promise<T> {
+    const method = options.method ?? 'GET';
+    const effectiveIdempotencyKey =
+      options.idempotencyKey !== undefined
+        ? options.idempotencyKey
+        : requiresIdempotencyHeader(method, path)
+          ? makeIdempotencyKey()
+          : undefined;
+
     if (isMockEnabled()) {
+      const mockOptions: RequestOptions<T> =
+        effectiveIdempotencyKey !== undefined
+          ? { ...options, idempotencyKey: effectiveIdempotencyKey }
+          : options;
       if (deps?.getMockClient) {
         const mock = await deps.getMockClient();
-        return mock.request(path, options);
+        return mock.request(path, mockOptions);
       }
       if (
         typeof import.meta.env !== 'undefined' &&
@@ -422,7 +446,7 @@ export function createApiClient(deps?: ApiClientDeps): ApiClient {
         import.meta.env.VITE_SCS_API_MOCK === '1'
       ) {
         const { mockClient } = await import('../mock/server');
-        return mockClient.request(path, options);
+        return mockClient.request(path, mockOptions);
       }
     }
 
@@ -445,7 +469,6 @@ export function createApiClient(deps?: ApiClientDeps): ApiClient {
       });
     }
 
-    const method = options.method ?? 'GET';
     const isMutation = method !== 'GET';
     const session = await resolveSessionAdapter(deps?.session);
 
@@ -456,10 +479,6 @@ export function createApiClient(deps?: ApiClientDeps): ApiClient {
         // Proceed so anonymous auth endpoints or proper request error handling can run.
       }
     }
-
-    const effectiveIdempotencyKey =
-      options.idempotencyKey ??
-      (requiresIdempotencyHeader(method, path) ? makeIdempotencyKey() : undefined);
 
     const url = buildUrl(base, path, options.query);
     const timeoutMs = options.timeoutMs ?? 10_000;
@@ -498,7 +517,7 @@ export function createApiClient(deps?: ApiClientDeps): ApiClient {
         }
       }
 
-      if (effectiveIdempotencyKey) {
+      if (effectiveIdempotencyKey !== undefined) {
         headers['idempotency-key'] = effectiveIdempotencyKey;
       }
 

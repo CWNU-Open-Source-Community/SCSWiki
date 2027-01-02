@@ -125,6 +125,32 @@ test.describe('Review queue multi-status recall & QQ group @reminder settings E2
     await expect(scopeGroup.getByRole('button', { name: /待修改/ })).toContainText('1');
     await expect(scopeGroup.getByRole('button', { name: /已处理/ })).toContainText('2');
 
+    // Verify real Idempotency-Key headers (8..128 chars) were generated & validated by mock/server.ts for request-changes & supersede
+    const recordedModerationWrites = await page.evaluate(() => {
+      const win = window as Window & {
+        __scsMockRequests?: Array<{
+          method: string;
+          path: string;
+          status: number;
+          idempotencyKey?: string;
+        }>;
+      };
+      return (win.__scsMockRequests ?? []).filter(
+        (r) => r.method === 'POST' && r.path.startsWith('/api/v1/admin/submissions/'),
+      );
+    });
+    const requestChangesReq = recordedModerationWrites.find((r) =>
+      r.path.endsWith('/request-changes'),
+    );
+    const supersedeReq = recordedModerationWrites.find((r) => r.path.endsWith('/supersede'));
+    const commentReq = recordedModerationWrites.find((r) => r.path.endsWith('/comments'));
+    expect(requestChangesReq?.idempotencyKey?.length).toBeGreaterThanOrEqual(8);
+    expect(requestChangesReq?.idempotencyKey?.length).toBeLessThanOrEqual(128);
+    expect(supersedeReq?.idempotencyKey?.length).toBeGreaterThanOrEqual(8);
+    expect(supersedeReq?.idempotencyKey?.length).toBeLessThanOrEqual(128);
+    expect(supersedeReq?.idempotencyKey).not.toBe(requestChangesReq?.idempotencyKey);
+    expect(commentReq?.idempotencyKey).toBeUndefined();
+
     // 3. Switch to 已处理 and verify VirusTotal + AI prereview + sub-filters + Axe in light & dark themes
     await scopeGroup.getByRole('button', { name: /已处理/ }).click();
     await expect(page).toHaveURL(/state=resolved/);

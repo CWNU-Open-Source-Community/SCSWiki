@@ -31,7 +31,12 @@ import {
 } from '@scswiki/shared/contracts/tokens';
 import { allowedReasons, legacyAwards, pointTiers } from '@scswiki/shared/points';
 import { ROUTES } from '@scswiki/shared/routes';
-import { ApiError, type ApiClient, type RequestOptions } from '../api/client';
+import {
+  ApiError,
+  isValidIdempotencyKey,
+  type ApiClient,
+  type RequestOptions,
+} from '../api/client';
 import {
   mockAdminIdentitiesList,
   mockAdminSession,
@@ -176,6 +181,7 @@ type MockStore = {
   queue: QueueItem[];
   gitSyncJobs: GitSyncJob[];
   adminGitClaims: AdminGitClaimItem[];
+  idempotencyRecords: Map<string, { requestFingerprint: string; response: unknown }>;
 };
 
 function createInitialStore(): MockStore {
@@ -234,6 +240,7 @@ function createInitialStore(): MockStore {
     queue: cloneDeep(mockQueueItems),
     gitSyncJobs: cloneDeep(mockGitSyncJobs),
     adminGitClaims,
+    idempotencyRecords: new Map(),
   };
 }
 
@@ -640,12 +647,121 @@ async function markClientSessionAnonymous(): Promise<void> {
   }
 }
 
+const MOCK_IDEMPOTENT_POST_PATTERNS: ReadonlyArray<{
+  routePattern: string;
+  matches: (cleanPath: string) => boolean;
+}> = [
+  {
+    routePattern: ROUTES.authMerge,
+    matches: (p) => p === ROUTES.authMerge,
+  },
+  {
+    routePattern: ROUTES.submissions,
+    matches: (p) => p === ROUTES.submissions,
+  },
+  {
+    routePattern: ROUTES.submissionSubmit(':id'),
+    matches: (p) => /^\/api\/v1\/submissions\/[^/]+\/submit$/.test(p),
+  },
+  {
+    routePattern: ROUTES.attachments,
+    matches: (p) => p === ROUTES.attachments,
+  },
+  {
+    routePattern: ROUTES.adminLedgerAdjustments,
+    matches: (p) => p === ROUTES.adminLedgerAdjustments,
+  },
+  {
+    routePattern: ROUTES.adminLedgerReversal(':id'),
+    matches: (p) => /^\/api\/v1\/admin\/ledger\/[^/]+\/reversal$/.test(p),
+  },
+  {
+    routePattern: ROUTES.adminSubmissionApprove(':id'),
+    matches: (p) => /^\/api\/v1\/admin\/submissions\/[^/]+\/approve$/.test(p),
+  },
+  {
+    routePattern: ROUTES.adminSubmissionReject(':id'),
+    matches: (p) => /^\/api\/v1\/admin\/submissions\/[^/]+\/reject$/.test(p),
+  },
+  {
+    routePattern: ROUTES.adminSubmissionRequestChanges(':id'),
+    matches: (p) => /^\/api\/v1\/admin\/submissions\/[^/]+\/request-changes$/.test(p),
+  },
+  {
+    routePattern: ROUTES.adminSubmissionSupersede(':id'),
+    matches: (p) => /^\/api\/v1\/admin\/submissions\/[^/]+\/supersede$/.test(p),
+  },
+  {
+    routePattern: ROUTES.adminSubmissionTakedown(':id'),
+    matches: (p) => /^\/api\/v1\/admin\/submissions\/[^/]+\/takedown$/.test(p),
+  },
+];
+
+function matchMockIdempotentRoute(method: string, path: string): string | null {
+  if (method !== 'POST') return null;
+  const cleanPath = path.split('?')[0] ?? path;
+  for (const entry of MOCK_IDEMPOTENT_POST_PATTERNS) {
+    if (entry.matches(cleanPath)) return entry.routePattern;
+  }
+  return null;
+}
+
+export function mockRequiresIdempotencyKey(method: string, path: string): boolean {
+  return matchMockIdempotentRoute(method, path) !== null;
+}
+
+function assertValidMockIdempotencyKey(key: string | undefined): string {
+  if (!isValidIdempotencyKey(key)) {
+    throw new ApiError({
+      kind: 'validation',
+      status: 400,
+      code: 'validation_failed',
+      serverMessage: '请提供有效的幂等键。',
+      requestId: makeUuid(),
+    });
+  }
+  return key;
+}
+
+function withMockIdempotency<T>(
+  actorUserId: string,
+  method: string,
+  path: string,
+  query: Record<string, string | number | undefined>,
+  body: Record<string, unknown>,
+  idempotencyKey: string | undefined,
+  fn: () => T,
+): T {
+  const validKey = assertValidMockIdempotencyKey(idempotencyKey);
+  const routePattern = matchMockIdempotentRoute(method, path) ?? path;
+  const cacheKey = `user:${actorUserId}:${method} ${routePattern}:${validKey}`;
+  const requestFingerprint = JSON.stringify({ path, query, body });
+  const existing = store.idempotencyRecords.get(cacheKey);
+  if (existing) {
+    if (existing.requestFingerprint !== requestFingerprint) {
+      throw new ApiError({
+        kind: 'conflict',
+        status: 409,
+        code: 'idempotency_key_reused',
+      });
+    }
+    return cloneDeep(existing.response as T);
+  }
+  const result = fn();
+  store.idempotencyRecords.set(cacheKey, {
+    requestFingerprint,
+    response: cloneDeep(result),
+  });
+  return result;
+}
+
 async function dispatchMockRequest(
   method: string,
   path: string,
   query: Record<string, string | number | undefined>,
   body: Record<string, unknown>,
   scenario: MockScenario,
+  idempotencyKey?: string,
 ): Promise<unknown> {
   const isEmpty = scenario === 'empty';
 
@@ -834,12 +950,14 @@ async function dispatchMockRequest(
   if (method === 'POST' && path === ROUTES.authMerge) {
     const user = requireAuthenticatedUser();
     assertMockCanContribute(user);
-    user.totalPoints += 40;
-    return {
-      ...cloneDeep(mockMergeResponse),
-      survivorUserId: user.id,
-      totalPoints: user.totalPoints,
-    };
+    return withMockIdempotency(user.id, method, path, query, body, idempotencyKey, () => {
+      user.totalPoints += 40;
+      return {
+        ...cloneDeep(mockMergeResponse),
+        survivorUserId: user.id,
+        totalPoints: user.totalPoints,
+      };
+    });
   }
 
   if (method === 'POST' && path === ROUTES.authLogout) {
@@ -1319,39 +1437,41 @@ async function dispatchMockRequest(
   if (method === 'POST' && path === ROUTES.submissions) {
     const user = requireAuthenticatedUser();
     assertMockCanContribute(user);
-    const rawPayload =
-      body.payload && typeof body.payload === 'object'
-        ? (body.payload as Record<string, unknown>)
-        : { type: 'quick_fix' };
-    const subType = (rawPayload.type as SubmissionType) ?? 'quick_fix';
-    const creditMode = body.creditMode === 'anonymous' ? 'anonymous' : 'public';
-    const stamp = nowIso();
-    const meta = deriveDraftMeta(rawPayload);
+    return withMockIdempotency(user.id, method, path, query, body, idempotencyKey, () => {
+      const rawPayload =
+        body.payload && typeof body.payload === 'object'
+          ? (body.payload as Record<string, unknown>)
+          : { type: 'quick_fix' };
+      const subType = (rawPayload.type as SubmissionType) ?? 'quick_fix';
+      const creditMode = body.creditMode === 'anonymous' ? 'anonymous' : 'public';
+      const stamp = nowIso();
+      const meta = deriveDraftMeta(rawPayload);
 
-    const created: SubmissionDetail = {
-      id: makeUuid(),
-      type: subType,
-      status: 'draft',
-      title: meta.title,
-      creditMode,
-      targetKey: meta.targetKey,
-      pagePath: meta.pagePath,
-      payload: cloneDeep(rawPayload) as SubmissionDetail['payload'],
-      currentRevisionNo: 0,
-      lockVersion: 1,
-      attachments: [],
-      awardedPoints: null,
-      gitSyncStatus: 'not_required',
-      baseState: null,
-      latestReview: null,
-      submittedAt: null,
-      decidedAt: null,
-      createdAt: stamp,
-      updatedAt: stamp,
-    };
-    store.submissions.set(created.id, created);
-    syncAdminDetailFromSubmission(created, user);
-    return cloneDeep(created);
+      const created: SubmissionDetail = {
+        id: makeUuid(),
+        type: subType,
+        status: 'draft',
+        title: meta.title,
+        creditMode,
+        targetKey: meta.targetKey,
+        pagePath: meta.pagePath,
+        payload: cloneDeep(rawPayload) as SubmissionDetail['payload'],
+        currentRevisionNo: 0,
+        lockVersion: 1,
+        attachments: [],
+        awardedPoints: null,
+        gitSyncStatus: 'not_required',
+        baseState: null,
+        latestReview: null,
+        submittedAt: null,
+        decidedAt: null,
+        createdAt: stamp,
+        updatedAt: stamp,
+      };
+      store.submissions.set(created.id, created);
+      syncAdminDetailFromSubmission(created, user);
+      return cloneDeep(created);
+    });
   }
 
   const subDetailMatch = /^\/api\/v1\/submissions\/([^/]+)$/.exec(path);
@@ -1401,67 +1521,69 @@ async function dispatchMockRequest(
     const user = requireAuthenticatedUser();
     assertMockCanContribute(user);
     const id = decodeURIComponent(subSubmitMatch[1]!);
-    const sub = store.submissions.get(id);
-    if (!sub) {
-      throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
-    }
-    if (typeof body.lockVersion === 'number' && body.lockVersion !== sub.lockVersion) {
-      throw new ApiError({ kind: 'conflict', status: 409, code: 'version_conflict' });
-    }
+    return withMockIdempotency(user.id, method, path, query, body, idempotencyKey, () => {
+      const sub = store.submissions.get(id);
+      if (!sub) {
+        throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
+      }
+      if (typeof body.lockVersion === 'number' && body.lockVersion !== sub.lockVersion) {
+        throw new ApiError({ kind: 'conflict', status: 409, code: 'version_conflict' });
+      }
 
-    const schema = payloadSchemaByType[sub.type];
-    const parsed = schema.safeParse(sub.payload);
-    if (!parsed.success) {
-      throw new ApiError({
-        kind: 'validation',
-        status: 400,
-        code: 'validation_failed',
-        serverMessage: parsed.error.issues[0]?.message ?? '表单字段未通过校验。',
-        details: {
-          issues: parsed.error.issues.map((issue) => ({
-            path: `payload.${issue.path.map(String).join('.')}`,
-            message: issue.message,
-          })),
-        },
-      });
-    }
+      const schema = payloadSchemaByType[sub.type];
+      const parsed = schema.safeParse(sub.payload);
+      if (!parsed.success) {
+        throw new ApiError({
+          kind: 'validation',
+          status: 400,
+          code: 'validation_failed',
+          serverMessage: parsed.error.issues[0]?.message ?? '表单字段未通过校验。',
+          details: {
+            issues: parsed.error.issues.map((issue) => ({
+              path: `payload.${issue.path.map(String).join('.')}`,
+              message: issue.message,
+            })),
+          },
+        });
+      }
 
-    const validPayload = parsed.data as SubmissionPayload;
-    const stamp = nowIso();
-    sub.title = titleOf(validPayload);
-    sub.targetKey = targetKeyOf(validPayload);
-    sub.pagePath = pagePathOf(validPayload);
-    sub.status = 'submitted';
-    sub.currentRevisionNo += 1;
-    sub.lockVersion += 1;
-    sub.submittedAt = stamp;
-    sub.updatedAt = stamp;
-    sub.baseState =
-      sub.type === 'page_revision' || sub.type === 'quick_fix'
-        ? (sub.baseState ?? 'current')
-        : null;
+      const validPayload = parsed.data as SubmissionPayload;
+      const stamp = nowIso();
+      sub.title = titleOf(validPayload);
+      sub.targetKey = targetKeyOf(validPayload);
+      sub.pagePath = pagePathOf(validPayload);
+      sub.status = 'submitted';
+      sub.currentRevisionNo += 1;
+      sub.lockVersion += 1;
+      sub.submittedAt = stamp;
+      sub.updatedAt = stamp;
+      sub.baseState =
+        sub.type === 'page_revision' || sub.type === 'quick_fix'
+          ? (sub.baseState ?? 'current')
+          : null;
 
-    syncAdminDetailFromSubmission(sub, user);
+      syncAdminDetailFromSubmission(sub, user);
 
-    const existingQueueIdx = store.queue.findIndex((q) => q.id === sub.id);
-    const queueEntry: QueueItem = {
-      id: sub.id,
-      type: sub.type,
-      title: sub.title,
-      status: 'submitted',
-      author: { handle: user.handle, displayName: user.displayName },
-      submittedAt: stamp,
-      claim: null,
-      canClaim: true,
-      attachmentCount: sub.attachments.length,
-    };
-    if (existingQueueIdx >= 0) {
-      store.queue[existingQueueIdx] = queueEntry;
-    } else {
-      store.queue.unshift(queueEntry);
-    }
+      const existingQueueIdx = store.queue.findIndex((q) => q.id === sub.id);
+      const queueEntry: QueueItem = {
+        id: sub.id,
+        type: sub.type,
+        title: sub.title,
+        status: 'submitted',
+        author: { handle: user.handle, displayName: user.displayName },
+        submittedAt: stamp,
+        claim: null,
+        canClaim: true,
+        attachmentCount: sub.attachments.length,
+      };
+      if (existingQueueIdx >= 0) {
+        store.queue[existingQueueIdx] = queueEntry;
+      } else {
+        store.queue.unshift(queueEntry);
+      }
 
-    return cloneDeep(sub);
+      return cloneDeep(sub);
+    });
   }
 
   const subWithdrawMatch = /^\/api\/v1\/submissions\/([^/]+)\/withdraw$/.exec(path);
@@ -1483,38 +1605,40 @@ async function dispatchMockRequest(
   if (method === 'POST' && path === ROUTES.attachments) {
     const user = requireAuthenticatedUser();
     assertMockCanContribute(user);
-    const submissionId = typeof body.submissionId === 'string' ? body.submissionId : '';
-    const sub = store.submissions.get(submissionId);
-    if (!sub) {
-      throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
-    }
+    return withMockIdempotency(user.id, method, path, query, body, idempotencyKey, () => {
+      const submissionId = typeof body.submissionId === 'string' ? body.submissionId : '';
+      const sub = store.submissions.get(submissionId);
+      if (!sub) {
+        throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
+      }
 
-    const fileName = typeof body.fileName === 'string' ? body.fileName : 'upload.pdf';
-    const sizeBytes = typeof body.sizeBytes === 'number' ? body.sizeBytes : 1024;
-    const mime = typeof body.mime === 'string' ? body.mime : 'application/pdf';
-    const id = makeUuid();
+      const fileName = typeof body.fileName === 'string' ? body.fileName : 'upload.pdf';
+      const sizeBytes = typeof body.sizeBytes === 'number' ? body.sizeBytes : 1024;
+      const mime = typeof body.mime === 'string' ? body.mime : 'application/pdf';
+      const id = makeUuid();
 
-    const attachment: Attachment = {
-      id,
-      status: 'pending_upload',
-      fileName,
-      sizeBytes,
-      rejectCode: null,
-      url: null,
-    };
-    store.attachments.set(id, attachment);
-    sub.attachments.push(attachment);
-    syncAdminDetailFromSubmission(sub, user);
+      const attachment: Attachment = {
+        id,
+        status: 'pending_upload',
+        fileName,
+        sizeBytes,
+        rejectCode: null,
+        url: null,
+      };
+      store.attachments.set(id, attachment);
+      sub.attachments.push(attachment);
+      syncAdminDetailFromSubmission(sub, user);
 
-    return {
-      attachment: cloneDeep(attachment),
-      upload: {
-        method: 'PUT',
-        url: `https://files.scswiki.com/quarantine/2026/10/${id}/${encodeURIComponent(fileName)}`,
-        headers: { 'content-type': mime },
-        expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
-      },
-    };
+      return {
+        attachment: cloneDeep(attachment),
+        upload: {
+          method: 'PUT',
+          url: `https://files.scswiki.com/quarantine/2026/10/${id}/${encodeURIComponent(fileName)}`,
+          headers: { 'content-type': mime },
+          expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+        },
+      };
+    });
   }
 
   const attCompleteMatch = /^\/api\/v1\/attachments\/([^/]+)\/complete$/.exec(path);
@@ -1780,77 +1904,79 @@ async function dispatchMockRequest(
   if (method === 'POST' && adminApproveMatch) {
     const reviewer = requireReviewerUser();
     const id = decodeURIComponent(adminApproveMatch[1]!);
-    const detail = store.adminDetails.get(id);
-    if (!detail) {
-      throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
-    }
-    const points = typeof body.points === 'number' ? body.points : 30;
-    const noteToAuthor = typeof body.noteToAuthor === 'string' ? body.noteToAuthor : null;
-    const gitSync = body.gitSync !== false;
-    const gitSyncStatus = gitSync ? ('pending' as const) : ('not_required' as const);
-    const stamp = nowIso();
+    return withMockIdempotency(reviewer.id, method, path, query, body, idempotencyKey, () => {
+      const detail = store.adminDetails.get(id);
+      if (!detail) {
+        throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
+      }
+      const points = typeof body.points === 'number' ? body.points : 30;
+      const noteToAuthor = typeof body.noteToAuthor === 'string' ? body.noteToAuthor : null;
+      const gitSync = body.gitSync !== false;
+      const gitSyncStatus = gitSync ? ('pending' as const) : ('not_required' as const);
+      const stamp = nowIso();
 
-    const approveInternalNote =
-      typeof body.internalNote === 'string' && body.internalNote.trim().length > 0
-        ? body.internalNote.trim()
-        : undefined;
-    detail.submission.status = 'approved';
-    detail.submission.awardedPoints = points;
-    detail.submission.gitSyncStatus = gitSyncStatus;
-    detail.submission.decidedAt = stamp;
-    detail.claim = null;
-    detail.history.push({
-      action: 'approve',
-      revisionNo: detail.submission.currentRevisionNo || 1,
-      reviewer: reviewer.displayName,
-      noteToAuthor,
-      ...(approveInternalNote ? { internalNote: approveInternalNote } : {}),
-      createdAt: stamp,
-    });
-
-    const sub = store.submissions.get(id);
-    if (sub) {
-      sub.status = 'approved';
-      sub.awardedPoints = points;
-      sub.gitSyncStatus = gitSyncStatus;
-      sub.decidedAt = stamp;
-      sub.latestReview = { action: 'approve', noteToAuthor, createdAt: stamp };
-    }
-    store.queue = store.queue.filter((q) => q.id !== id);
-
-    if (gitSync) {
-      store.gitSyncJobs.unshift({
-        id: makeUuid(),
-        submissionId: id,
-        title: detail.submission.title,
-        status: 'pending',
-        batchId: null,
-        branch: null,
-        prNumber: null,
-        prUrl: null,
-        attempts: 0,
-        nextAttemptAt: stamp,
-        lastErrorCode: null,
-        lastErrorMessage: null,
-        updatedAt: stamp,
+      const approveInternalNote =
+        typeof body.internalNote === 'string' && body.internalNote.trim().length > 0
+          ? body.internalNote.trim()
+          : undefined;
+      detail.submission.status = 'approved';
+      detail.submission.awardedPoints = points;
+      detail.submission.gitSyncStatus = gitSyncStatus;
+      detail.submission.decidedAt = stamp;
+      detail.claim = null;
+      detail.history.push({
+        action: 'approve',
+        revisionNo: detail.submission.currentRevisionNo || 1,
+        reviewer: reviewer.displayName,
+        noteToAuthor,
+        ...(approveInternalNote ? { internalNote: approveInternalNote } : {}),
+        createdAt: stamp,
       });
-    }
 
-    return {
-      submission: {
-        id,
-        status: 'approved',
-        awardedPoints: points,
-        gitSyncStatus,
-      },
-      ledgerEntryId: makeUuid(),
-      mergedIntoLedgerId: null,
-      semester: '2026-Fall',
-      knowledge: {
-        patchId: gitSync ? makeUuid() : null,
-        live: gitSync,
-      },
-    };
+      const sub = store.submissions.get(id);
+      if (sub) {
+        sub.status = 'approved';
+        sub.awardedPoints = points;
+        sub.gitSyncStatus = gitSyncStatus;
+        sub.decidedAt = stamp;
+        sub.latestReview = { action: 'approve', noteToAuthor, createdAt: stamp };
+      }
+      store.queue = store.queue.filter((q) => q.id !== id);
+
+      if (gitSync) {
+        store.gitSyncJobs.unshift({
+          id: makeUuid(),
+          submissionId: id,
+          title: detail.submission.title,
+          status: 'pending',
+          batchId: null,
+          branch: null,
+          prNumber: null,
+          prUrl: null,
+          attempts: 0,
+          nextAttemptAt: stamp,
+          lastErrorCode: null,
+          lastErrorMessage: null,
+          updatedAt: stamp,
+        });
+      }
+
+      return {
+        submission: {
+          id,
+          status: 'approved',
+          awardedPoints: points,
+          gitSyncStatus,
+        },
+        ledgerEntryId: makeUuid(),
+        mergedIntoLedgerId: null,
+        semester: '2026-Fall',
+        knowledge: {
+          patchId: gitSync ? makeUuid() : null,
+          live: gitSync,
+        },
+      };
+    });
   }
 
   const adminDecisionMatch =
@@ -1859,198 +1985,202 @@ async function dispatchMockRequest(
     const reviewer = requireReviewerUser();
     const id = decodeURIComponent(adminDecisionMatch[1]!);
     const decision = adminDecisionMatch[2]!;
-    const detail = store.adminDetails.get(id);
-    if (!detail) {
-      throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
-    }
-    const nextStatus =
-      decision === 'reject' ? ('rejected' as const) : ('changes_requested' as const);
-    const action = decision === 'reject' ? ('reject' as const) : ('request_changes' as const);
-    const noteToAuthor =
-      typeof body.noteToAuthor === 'string'
-        ? body.noteToAuthor
-        : '请根据审核意见补充修改后重新提交。';
-    const stamp = nowIso();
-
-    const decisionInternalNote =
-      typeof body.internalNote === 'string' && body.internalNote.trim().length > 0
-        ? body.internalNote.trim()
-        : undefined;
-    detail.submission.status = nextStatus;
-    detail.submission.awardedPoints = null;
-    detail.submission.gitSyncStatus = 'not_required';
-    detail.claim = null;
-    detail.history.push({
-      action,
-      revisionNo: detail.submission.currentRevisionNo || 1,
-      reviewer: reviewer.displayName,
-      noteToAuthor,
-      ...(decisionInternalNote ? { internalNote: decisionInternalNote } : {}),
-      createdAt: stamp,
-    });
-
-    const sub = store.submissions.get(id);
-    if (sub) {
-      sub.status = nextStatus;
-      sub.latestReview = { action, noteToAuthor, createdAt: stamp };
-      sub.updatedAt = stamp;
-      if (nextStatus === 'rejected') {
-        sub.decidedAt = stamp;
+    return withMockIdempotency(reviewer.id, method, path, query, body, idempotencyKey, () => {
+      const detail = store.adminDetails.get(id);
+      if (!detail) {
+        throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
       }
-    }
-    store.notifications.unshift({
-      id: makeUuid(),
-      kind: decision === 'reject' ? 'submission.rejected' : 'submission.changes_requested',
-      payload: {
-        submissionId: id,
-        type: detail.submission.type,
-        title: detail.submission.title,
-        noteToAuthor,
-      },
-      readAt: null,
-      createdAt: stamp,
-    });
-    store.queue = store.queue.filter((q) => q.id !== id);
+      const nextStatus =
+        decision === 'reject' ? ('rejected' as const) : ('changes_requested' as const);
+      const action = decision === 'reject' ? ('reject' as const) : ('request_changes' as const);
+      const noteToAuthor =
+        typeof body.noteToAuthor === 'string'
+          ? body.noteToAuthor
+          : '请根据审核意见补充修改后重新提交。';
+      const stamp = nowIso();
 
-    return {
-      submission: {
-        id,
-        status: nextStatus,
-        awardedPoints: null,
-        gitSyncStatus: 'not_required',
-      },
-    };
+      const decisionInternalNote =
+        typeof body.internalNote === 'string' && body.internalNote.trim().length > 0
+          ? body.internalNote.trim()
+          : undefined;
+      detail.submission.status = nextStatus;
+      detail.submission.awardedPoints = null;
+      detail.submission.gitSyncStatus = 'not_required';
+      detail.claim = null;
+      detail.history.push({
+        action,
+        revisionNo: detail.submission.currentRevisionNo || 1,
+        reviewer: reviewer.displayName,
+        noteToAuthor,
+        ...(decisionInternalNote ? { internalNote: decisionInternalNote } : {}),
+        createdAt: stamp,
+      });
+
+      const sub = store.submissions.get(id);
+      if (sub) {
+        sub.status = nextStatus;
+        sub.latestReview = { action, noteToAuthor, createdAt: stamp };
+        sub.updatedAt = stamp;
+        if (nextStatus === 'rejected') {
+          sub.decidedAt = stamp;
+        }
+      }
+      store.notifications.unshift({
+        id: makeUuid(),
+        kind: decision === 'reject' ? 'submission.rejected' : 'submission.changes_requested',
+        payload: {
+          submissionId: id,
+          type: detail.submission.type,
+          title: detail.submission.title,
+          noteToAuthor,
+        },
+        readAt: null,
+        createdAt: stamp,
+      });
+      store.queue = store.queue.filter((q) => q.id !== id);
+
+      return {
+        submission: {
+          id,
+          status: nextStatus,
+          awardedPoints: null,
+          gitSyncStatus: 'not_required',
+        },
+      };
+    });
   }
 
   const adminSupersedeMatch = /^\/api\/v1\/admin\/submissions\/([^/]+)\/supersede$/.exec(path);
   if (method === 'POST' && adminSupersedeMatch) {
     const reviewer = requireReviewerUser();
     const id = decodeURIComponent(adminSupersedeMatch[1]!);
-    const detail = store.adminDetails.get(id);
-    if (!detail) {
-      throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
-    }
-    if (detail.author.handle === reviewer.handle) {
-      throw new ApiError({
-        kind: 'forbidden',
-        status: 403,
-        code: 'self_review_forbidden',
-      });
-    }
-    if (detail.submission.status !== 'changes_requested') {
-      throw new ApiError({
-        kind: 'conflict',
-        status: 409,
-        code: 'invalid_state',
-      });
-    }
-    const parsedBody = supersedeSubmissionRequestSchema.safeParse(body);
-    if (!parsedBody.success) {
-      throw new ApiError({
-        kind: 'validation',
-        status: 400,
-        code: 'validation_failed',
-        serverMessage: parsedBody.error.issues[0]?.message ?? '审核参数未通过校验。',
-      });
-    }
-    const input = parsedBody.data;
-    if (input.supersededBySubmissionId) {
-      if (input.supersededBySubmissionId === id) {
+    return withMockIdempotency(reviewer.id, method, path, query, body, idempotencyKey, () => {
+      const detail = store.adminDetails.get(id);
+      if (!detail) {
+        throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
+      }
+      if (detail.author.handle === reviewer.handle) {
+        throw new ApiError({
+          kind: 'forbidden',
+          status: 403,
+          code: 'self_review_forbidden',
+        });
+      }
+      if (detail.submission.status !== 'changes_requested') {
+        throw new ApiError({
+          kind: 'conflict',
+          status: 409,
+          code: 'invalid_state',
+        });
+      }
+      const parsedBody = supersedeSubmissionRequestSchema.safeParse(body);
+      if (!parsedBody.success) {
         throw new ApiError({
           kind: 'validation',
           status: 400,
           code: 'validation_failed',
-          serverMessage: '替代工单不能是当前工单本身。',
+          serverMessage: parsedBody.error.issues[0]?.message ?? '审核参数未通过校验。',
         });
       }
-      const replacement =
-        store.adminDetails.get(input.supersededBySubmissionId) ??
-        store.submissions.get(input.supersededBySubmissionId);
-      if (!replacement) {
-        throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
+      const input = parsedBody.data;
+      if (input.supersededBySubmissionId) {
+        if (input.supersededBySubmissionId === id) {
+          throw new ApiError({
+            kind: 'validation',
+            status: 400,
+            code: 'validation_failed',
+            serverMessage: '替代工单不能是当前工单本身。',
+          });
+        }
+        const replacement =
+          store.adminDetails.get(input.supersededBySubmissionId) ??
+          store.submissions.get(input.supersededBySubmissionId);
+        if (!replacement) {
+          throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
+        }
       }
-    }
 
-    const stamp = nowIso();
-    const cleanReplacementSuffix = input.supersededBySubmissionId
-      ? `#SUB-${input.supersededBySubmissionId
-          .replace(/[^a-zA-Z0-9]/g, '')
-          .toUpperCase()
-          .slice(-6)}`
-      : null;
-    const prefixNote = cleanReplacementSuffix
-      ? `已标记由新工单 ${cleanReplacementSuffix}（${input.supersededBySubmissionId}）替代并关闭。`
-      : '已标记由新提交工单替代并关闭。';
-    const combinedInternalNote = input.internalNote
-      ? `${prefixNote} ${input.internalNote}`
-      : prefixNote;
-    const defaultAuthorNote = cleanReplacementSuffix
-      ? `该退回待修改工单已由你的新工单 ${cleanReplacementSuffix} 替代并归档关闭（无需再次在原单重交，不扣减贡献值）。`
-      : '该退回待修改工单已标记由新提交工单替代并归档关闭（无需再次在原单重交，不扣减贡献值）。';
-    const customAuthorNote = input.noteToAuthor?.trim() || '';
-    const authorVisibleNote = customAuthorNote
-      ? `${defaultAuthorNote}\n${customAuthorNote}`.slice(0, 1000)
-      : defaultAuthorNote;
+      const stamp = nowIso();
+      const cleanReplacementSuffix = input.supersededBySubmissionId
+        ? `#SUB-${input.supersededBySubmissionId
+            .replace(/[^a-zA-Z0-9]/g, '')
+            .toUpperCase()
+            .slice(-6)}`
+        : null;
+      const prefixNote = cleanReplacementSuffix
+        ? `已标记由新工单 ${cleanReplacementSuffix}（${input.supersededBySubmissionId}）替代并关闭。`
+        : '已标记由新提交工单替代并关闭。';
+      const combinedInternalNote = input.internalNote
+        ? `${prefixNote} ${input.internalNote}`
+        : prefixNote;
+      const defaultAuthorNote = cleanReplacementSuffix
+        ? `该退回待修改工单已由你的新工单 ${cleanReplacementSuffix} 替代并归档关闭（无需再次在原单重交，不扣减贡献值）。`
+        : '该退回待修改工单已标记由新提交工单替代并归档关闭（无需再次在原单重交，不扣减贡献值）。';
+      const customAuthorNote = input.noteToAuthor?.trim() || '';
+      const authorVisibleNote = customAuthorNote
+        ? `${defaultAuthorNote}\n${customAuthorNote}`.slice(0, 1000)
+        : defaultAuthorNote;
 
-    detail.submission.status = 'withdrawn';
-    detail.submission.awardedPoints = null;
-    detail.submission.gitSyncStatus = 'not_required';
-    detail.submission.lockVersion += 1;
-    detail.submission.updatedAt = stamp;
-    detail.submission.latestReview = {
-      action: 'comment',
-      noteToAuthor: authorVisibleNote,
-      createdAt: stamp,
-    };
-    detail.claim = null;
-    detail.history.push({
-      action: 'comment',
-      revisionNo: detail.submission.currentRevisionNo || 1,
-      reviewer: reviewer.displayName,
-      noteToAuthor: authorVisibleNote,
-      internalNote: combinedInternalNote,
-      createdAt: stamp,
-    });
-
-    const sub = store.submissions.get(id);
-    if (sub) {
-      sub.status = 'withdrawn';
-      sub.awardedPoints = null;
-      sub.gitSyncStatus = 'not_required';
-      sub.lockVersion += 1;
-      sub.updatedAt = stamp;
-      sub.latestReview = {
+      detail.submission.status = 'withdrawn';
+      detail.submission.awardedPoints = null;
+      detail.submission.gitSyncStatus = 'not_required';
+      detail.submission.lockVersion += 1;
+      detail.submission.updatedAt = stamp;
+      detail.submission.latestReview = {
         action: 'comment',
         noteToAuthor: authorVisibleNote,
         createdAt: stamp,
       };
-    }
-    store.notifications.unshift({
-      id: makeUuid(),
-      kind: 'submission.changes_requested',
-      payload: {
-        submissionId: id,
-        type: detail.submission.type,
+      detail.claim = null;
+      detail.history.push({
+        action: 'comment',
         revisionNo: detail.submission.currentRevisionNo || 1,
-        title: detail.submission.title,
-        resolution: 'superseded',
-        supersededBySubmissionId: input.supersededBySubmissionId ?? null,
-        replacementTicketCode: cleanReplacementSuffix,
+        reviewer: reviewer.displayName,
         noteToAuthor: authorVisibleNote,
-      },
-      readAt: null,
-      createdAt: stamp,
-    });
-    store.queue = store.queue.filter((q) => q.id !== id);
+        internalNote: combinedInternalNote,
+        createdAt: stamp,
+      });
 
-    return {
-      submission: {
-        id,
-        status: 'withdrawn',
-        awardedPoints: null,
-        gitSyncStatus: 'not_required',
-      },
-    };
+      const sub = store.submissions.get(id);
+      if (sub) {
+        sub.status = 'withdrawn';
+        sub.awardedPoints = null;
+        sub.gitSyncStatus = 'not_required';
+        sub.lockVersion += 1;
+        sub.updatedAt = stamp;
+        sub.latestReview = {
+          action: 'comment',
+          noteToAuthor: authorVisibleNote,
+          createdAt: stamp,
+        };
+      }
+      store.notifications.unshift({
+        id: makeUuid(),
+        kind: 'submission.changes_requested',
+        payload: {
+          submissionId: id,
+          type: detail.submission.type,
+          revisionNo: detail.submission.currentRevisionNo || 1,
+          title: detail.submission.title,
+          resolution: 'superseded',
+          supersededBySubmissionId: input.supersededBySubmissionId ?? null,
+          replacementTicketCode: cleanReplacementSuffix,
+          noteToAuthor: authorVisibleNote,
+        },
+        readAt: null,
+        createdAt: stamp,
+      });
+      store.queue = store.queue.filter((q) => q.id !== id);
+
+      return {
+        submission: {
+          id,
+          status: 'withdrawn',
+          awardedPoints: null,
+          gitSyncStatus: 'not_required',
+        },
+      };
+    });
   }
 
   const adminCommentMatch = /^\/api\/v1\/admin\/submissions\/([^/]+)\/comments$/.exec(path);
@@ -2358,6 +2488,12 @@ async function dispatchMockRequest(
     };
   }
 
+  if (mockRequiresIdempotencyKey(method, path)) {
+    requireStepUpSession();
+    requireAdminUser();
+    assertValidMockIdempotencyKey(idempotencyKey);
+  }
+
   throw new ApiError({
     kind: 'not_found',
     status: 404,
@@ -2427,13 +2563,30 @@ export const mockClient: ApiClient = {
         ? (options.body as Record<string, unknown>)
         : {};
 
-    const rawResult = await dispatchMockRequest(method, path, query, body, scenario);
+    const rawResult = await dispatchMockRequest(
+      method,
+      path,
+      query,
+      body,
+      scenario,
+      options.idempotencyKey,
+    );
     if (typeof window !== 'undefined') {
       const win = window as Window & {
-        __scsMockRequests?: Array<{ method: string; path: string; status: number }>;
+        __scsMockRequests?: Array<{
+          method: string;
+          path: string;
+          status: number;
+          idempotencyKey?: string;
+        }>;
       };
       win.__scsMockRequests ??= [];
-      win.__scsMockRequests.push({ method, path, status: 200 });
+      win.__scsMockRequests.push({
+        method,
+        path,
+        status: 200,
+        ...(options.idempotencyKey !== undefined ? { idempotencyKey: options.idempotencyKey } : {}),
+      });
     }
     // Strict self-check against @scswiki/shared contract schema on every mock response!
     return options.schema.parse(rawResult);
