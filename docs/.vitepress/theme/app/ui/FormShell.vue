@@ -131,6 +131,7 @@ async function refreshOpenChangesRequested(): Promise<void> {
       method: 'GET',
       query: { status: 'changes_requested', limit: 5 },
       schema: submissionsResponseSchema,
+      passiveAuth: true,
     });
     if (seq !== openChangesReqSeq) return;
     openChangesRequestedList.value = res.items.filter(

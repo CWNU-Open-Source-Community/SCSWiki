@@ -2363,8 +2363,10 @@ export const mockClient: ApiClient = {
       !isLoginBypassEndpoint(path) &&
       (isMutation || isProtectedReadEndpoint(path))
     ) {
-      persistAuthRole('anonymous');
-      await markClientSessionAnonymous();
+      if (!options.passiveAuth) {
+        persistAuthRole('anonymous');
+        await markClientSessionAnonymous();
+      }
       throw new ApiError({
         kind: 'unauthenticated',
         status: 401,

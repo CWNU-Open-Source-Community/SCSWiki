@@ -574,7 +574,7 @@ describe('review console slim action bar, non-blocking drawer & multiline feedba
     const contribWrapper = mount(ContributionsView);
     await flushPromises();
     await nextTick();
-    const primaryEditLink = contribWrapper.get('a.scs-notif-link--primary');
+    const primaryEditLink = contribWrapper.get('a.scs-notif-edit-cta');
     expect(primaryEditLink.text()).toContain('按意见修改重交');
     expect(primaryEditLink.attributes('href')).toBe(`/contribute/material?draft=${returnedSub.id}`);
     contribWrapper.unmount();
