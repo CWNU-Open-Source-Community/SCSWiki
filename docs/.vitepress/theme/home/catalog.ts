@@ -1,25 +1,9 @@
 import { resolveQuickCode } from '@scswiki/shared/quick-codes';
+import { courseAliases, normalizeSearchText as normalize } from '../../course-search';
 import { courseMaterials, type CourseMaterials } from '../../materials';
 import { aboutSection, sectionHref, siteSections, type SiteLink } from '../../site-map';
 
 export type Entry = SiteLink & { note?: string; format?: string; isQuickCode?: boolean };
-
-const aliases: Record<string, string[]> = {
-  'advanced-math': ['高数'],
-  'linear-algebra': ['线代'],
-  'computer-network': ['计网', '计算机网络'],
-  'computer-organization': ['计组'],
-  'computer-os': ['操作系统', 'OS'],
-  'discrete-mathematics': ['离散'],
-  'database-theory': ['数据库'],
-  physics: ['大物'],
-  'probability-and-statistics': ['概率论', '概率统计'],
-  c: ['C语言', 'C程序设计', 'C'],
-  'web-frontend': ['前端'],
-  'military-theory': ['军理'],
-  xjp: ['习思想'],
-  'postgraduate-408': ['408', '考研408', '统考408', '计算机统考', '计算机学科专业基础'],
-};
 
 const textbooks: Record<string, string> = {
   c: '/study/c#教材信息',
@@ -49,7 +33,7 @@ function courseEntry(id: CourseId) {
     id,
     title: course.title,
     href: sectionHref('courses', id),
-    aliases: [course.title, ...(aliases[id] ?? [])],
+    aliases: [course.title, ...(courseAliases[id] ?? [])],
     note: groups.map((group) => group.title).join(' · '),
     groups,
     textbook: textbooks[id],
@@ -85,13 +69,6 @@ const guides = allSections.flatMap((section) => [
   { title: section.title, href: sectionHref(section.id) },
   ...section.links,
 ]);
-
-function normalize(text: string) {
-  return text
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[\s·_-]/g, '');
-}
 
 function matches(entry: Entry, query: string) {
   return (

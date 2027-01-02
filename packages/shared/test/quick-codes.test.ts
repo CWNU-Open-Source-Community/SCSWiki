@@ -28,6 +28,7 @@ const courseCodes = {
   'linear-algebra': 'M-LA',
   'web-frontend': 'M-WEB',
   javaweb: 'M-JAVAWEB',
+  'programming-practicum-ii': 'M-PP2',
   microcontroller: 'M-MCU',
   xjp: 'M-XJP',
   'situation-and-policy': 'M-POLICY',

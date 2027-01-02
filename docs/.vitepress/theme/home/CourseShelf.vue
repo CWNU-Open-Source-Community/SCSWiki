@@ -63,15 +63,16 @@ const search = ref<HTMLInputElement>();
         <CoverArt :course="course.id" />
         <span class="book-name">{{ course.title }}</span>
         <span class="book-en" lang="en">{{ covers[course.id][0] }}</span>
-        <span class="book-count"
-          ><span
+        <span class="book-count">
+          <span v-if="!course.groups.length">暂无资料</span>
+          <span
             v-for="item in course.groups.filter((g) => !selected || g.title === selected)"
             :key="item.title"
             >{{ item.files.length }} 份{{
               item.title.replace('知识点', '').replace('资料', '')
             }}</span
-          ></span
-        >
+          >
+        </span>
       </span>
     </a>
   </div>

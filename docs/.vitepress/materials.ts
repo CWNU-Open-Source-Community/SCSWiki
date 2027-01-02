@@ -1002,6 +1002,17 @@ export const builtinCourseMaterials = {
       },
     ],
   },
+  'programming-practicum-ii': {
+    title: '程序设计技能实训Ⅱ',
+    directory: '/materials/programming-practicum-ii/',
+    categories: [
+      {
+        title: '实验资料',
+        description: 'Java Swing 等实训项目的报告、源码和运行说明。',
+        resources: [],
+      },
+    ],
+  },
   microcontroller: {
     title: '单片机原理及应用',
     directory: '/materials/microcontroller/',
