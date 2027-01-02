@@ -21,6 +21,7 @@ export const covers = {
   physics: ['Physics', ...lilac, 'atom'],
   'web-frontend': ['Web Development', ...iris, 'web'],
   javaweb: ['Java Web', ...glacier, 'wave'],
+  'programming-practicum-ii': ['Programming Practicum II', ...graphite, 'layers'],
   microcontroller: ['Microcontrollers', ...silver, 'circuit'],
   'situation-and-policy': ['Current Affairs', ...midnight, 'globe'],
   'military-theory': ['Military Theory', ...graphite, 'grid'],

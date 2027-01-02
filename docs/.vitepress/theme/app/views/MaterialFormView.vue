@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, reactive, ref, useId, watch } from 'vue'
 import type { PayloadOf } from '@scswiki/shared/contracts/submissions';
 import type { SubmissionDetail } from '@scswiki/shared/contracts/submission-endpoints';
 import { uploadPolicy } from '@scswiki/shared/upload-policy';
+import { courseAliases, normalizeSearchText } from '../../../course-search';
 import { courseMaterials } from '../../../materials';
 import { apiAvailable, withSiteBase } from '../../api/base';
 import { ApiError } from '../../api/client';
@@ -61,7 +62,7 @@ const query = useQueryParams(['course', 'draft'] as const);
 const courseEntries = Object.entries(courseMaterials).map(([key, course]) => ({
   key: key as CourseKey,
   title: course.title,
-  categories: course.categories,
+  searchTerms: [key, course.title, ...(courseAliases[key] ?? [])].map(normalizeSearchText),
 }));
 
 function isValidCourseKey(raw: string): raw is CourseKey {
@@ -129,13 +130,10 @@ const submittedResult = ref<SubmissionDetail | null>(null);
 const fileMetaByKey = reactive<Record<string, FileMetaState>>({});
 
 const filteredCourses = computed(() => {
-  const q = courseSearch.value.trim().toLowerCase();
+  const q = normalizeSearchText(courseSearch.value);
   if (!q) return courseEntries;
   return courseEntries.filter(
-    (c) =>
-      c.key === draft.value.value.courseKey ||
-      c.title.toLowerCase().includes(q) ||
-      c.key.toLowerCase().includes(q),
+    (c) => c.key === draft.value.value.courseKey || c.searchTerms.some((term) => term.includes(q)),
   );
 });
 
@@ -647,7 +645,12 @@ onMounted(() => {
           <span>资料类型</span>
           <span class="scs-field-row__req" aria-hidden="true">*</span>
         </legend>
-        <p class="scs-field-row__help">试卷与参考答案建议打包或放在同一份资料投稿中。</p>
+        <p
+          v-if="activeCategories.some((cat) => cat.title === '试题资料')"
+          class="scs-field-row__help"
+        >
+          试卷与参考答案建议打包或放在同一份资料投稿中。
+        </p>
         <div class="scs-radio-cards scs-radio-cards--3">
           <label
             v-for="cat in activeCategories"

@@ -185,6 +185,7 @@ const baseSidebar: Record<string, DefaultTheme.SidebarItem[]> = {
         { text: '线性代数', link: '/materials/linear-algebra' },
         { text: 'Web前端程序设计', link: '/materials/web-frontend' },
         { text: 'Java Web应用开发', link: '/materials/javaweb' },
+        { text: '程序设计技能实训Ⅱ', link: '/materials/programming-practicum-ii' },
         { text: '单片机原理及应用', link: '/materials/microcontroller' },
         { text: '习近平新时代中国特色社会主义思想', link: '/materials/xjp' },
         { text: '形势与政策', link: '/materials/situation-and-policy' },

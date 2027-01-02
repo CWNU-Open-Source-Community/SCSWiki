@@ -6,6 +6,7 @@ import fg from 'fast-glob';
 import matter from 'gray-matter';
 import MarkdownIt from 'markdown-it';
 import { createMarkdownRenderer, type UserConfig } from 'vitepress';
+import { courseAliases } from './course-search';
 import electives from './data/electives-2026-2027-1.json';
 import { eventSchema, type EventInfo } from './event-schema';
 import { courseMaterials, type CourseMaterials } from './materials';
@@ -212,6 +213,12 @@ export const courseRules: Record<string, CourseRule> = {
     goals: ['exam', 'career'],
   },
   javaweb: { names: [], kind: 'extension', aliases: ['JavaWeb'], goals: ['exam', 'career'] },
+  'programming-practicum-ii': {
+    names: ['程序设计技能实训Ⅱ'],
+    kind: 'major',
+    aliases: courseAliases['programming-practicum-ii'],
+    goals: ['exam', 'career'],
+  },
   microcontroller: { names: [], kind: 'extension', aliases: ['单片机'], goals: ['exam'] },
   'situation-and-policy': {
     names: ['形式与政策Ⅰ', '形式与政策Ⅱ'],

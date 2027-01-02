@@ -89,6 +89,7 @@ describe('course shelf', () => {
     for (const [alias, id, title] of [
       ['高数', 'advanced-math', '实验资料'],
       ['线代', 'linear-algebra', '知识点笔记'],
+      ['Java 实训', 'programming-practicum-ii', '实验资料'],
     ]) {
       const hasGroup = (course: Course) => course.groups.some((group) => group.title === title);
       const all = filterCourses(alias, '');
@@ -116,6 +117,11 @@ describe('home search', () => {
     ['高数', '/guide/courses/advanced-math'],
     ['形势与政策第二学期', '/materials/situation-and-policy/exam-2026-spring-cohort-2025-a.pdf'],
     ['Ｃ 语言实训', '/materials/c/programming-practicum-1-task-book-2026.pdf'],
+    ['程序设计技能实训II', '/guide/courses/programming-practicum-ii'],
+    ['程序设计技能实训2', '/guide/courses/programming-practicum-ii'],
+    ['Java Swing', '/guide/courses/programming-practicum-ii'],
+    ['Java Web', '/guide/courses/javaweb'],
+    ['#M-PP2', '/materials/programming-practicum-ii'],
     ['行署地图', '/start/xingshu-campus-map'],
     ['保研', '/services/postgraduate'],
     ['通识选课', '/course/xk#elective-course-title'],
