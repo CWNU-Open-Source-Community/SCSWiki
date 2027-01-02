@@ -1139,6 +1139,50 @@ describe('QQ Official changes_requested group reminder, C2C user_openid binding 
     expect(supAudit?.action).toBe('submission.superseded');
     expect(supAudit?.after.supersededBySubmissionId).toBe(newTicket.id);
 
+    // Author-facing GET /submissions/:id exposes supersede closure note in latestReview (not stale request_changes!)
+    const authorDetailRes = await app.inject({
+      method: 'GET',
+      url: ROUTES.submission(SUB_194DDD_ID),
+      headers: studentDual.headers,
+    });
+    expect(authorDetailRes.statusCode, authorDetailRes.body).toBe(200);
+    const authorDetail = authorDetailRes.json() as {
+      status: string;
+      latestReview: { action: string; noteToAuthor: string | null } | null;
+    };
+    expect(authorDetail.status).toBe('withdrawn');
+    expect(authorDetail.latestReview?.action).toBe('comment');
+    expect(authorDetail.latestReview?.noteToAuthor).toContain('你新提交的工单已进入审核');
+    expect(authorDetail.latestReview?.noteToAuthor).toContain(
+      `#SUB-${newTicket.id
+        .replace(/[^a-zA-Z0-9]/g, '')
+        .toUpperCase()
+        .slice(-6)}`,
+    );
+
+    // Author-facing GET /me/notifications exposes unread in-site supersede closure notification
+    const authorNotifsRes = await app.inject({
+      method: 'GET',
+      url: ROUTES.meNotifications,
+      headers: studentDual.headers,
+    });
+    expect(authorNotifsRes.statusCode, authorNotifsRes.body).toBe(200);
+    const authorNotifs = (
+      authorNotifsRes.json() as {
+        items: Array<{
+          kind: string;
+          readAt: string | null;
+          payload: Record<string, unknown>;
+        }>;
+      }
+    ).items;
+    const supersedeNotif = authorNotifs.find(
+      (n) => n.payload.submissionId === SUB_194DDD_ID && n.payload.resolution === 'superseded',
+    );
+    expect(supersedeNotif).toBeTruthy();
+    expect(supersedeNotif?.readAt).toBeNull();
+    expect(String(supersedeNotif?.payload.noteToAuthor)).toContain('你新提交的工单已进入审核');
+
     const detailAfter = await app.inject({
       method: 'GET',
       url: ROUTES.adminSubmission(newTicket.id),

@@ -1984,18 +1984,30 @@ async function dispatchMockRequest(
     const combinedInternalNote = input.internalNote
       ? `${prefixNote} ${input.internalNote}`
       : prefixNote;
+    const defaultAuthorNote = cleanReplacementSuffix
+      ? `该退回待修改工单已由你的新工单 ${cleanReplacementSuffix} 替代并归档关闭（无需再次在原单重交，不扣减贡献值）。`
+      : '该退回待修改工单已标记由新提交工单替代并归档关闭（无需再次在原单重交，不扣减贡献值）。';
+    const customAuthorNote = input.noteToAuthor?.trim() || '';
+    const authorVisibleNote = customAuthorNote
+      ? `${defaultAuthorNote}\n${customAuthorNote}`.slice(0, 1000)
+      : defaultAuthorNote;
 
     detail.submission.status = 'withdrawn';
     detail.submission.awardedPoints = null;
     detail.submission.gitSyncStatus = 'not_required';
     detail.submission.lockVersion += 1;
     detail.submission.updatedAt = stamp;
+    detail.submission.latestReview = {
+      action: 'comment',
+      noteToAuthor: authorVisibleNote,
+      createdAt: stamp,
+    };
     detail.claim = null;
     detail.history.push({
       action: 'comment',
       revisionNo: detail.submission.currentRevisionNo || 1,
       reviewer: reviewer.displayName,
-      noteToAuthor: input.noteToAuthor ?? null,
+      noteToAuthor: authorVisibleNote,
       internalNote: combinedInternalNote,
       createdAt: stamp,
     });
@@ -2007,7 +2019,28 @@ async function dispatchMockRequest(
       sub.gitSyncStatus = 'not_required';
       sub.lockVersion += 1;
       sub.updatedAt = stamp;
+      sub.latestReview = {
+        action: 'comment',
+        noteToAuthor: authorVisibleNote,
+        createdAt: stamp,
+      };
     }
+    store.notifications.unshift({
+      id: makeUuid(),
+      kind: 'submission.changes_requested',
+      payload: {
+        submissionId: id,
+        type: detail.submission.type,
+        revisionNo: detail.submission.currentRevisionNo || 1,
+        title: detail.submission.title,
+        resolution: 'superseded',
+        supersededBySubmissionId: input.supersededBySubmissionId ?? null,
+        replacementTicketCode: cleanReplacementSuffix,
+        noteToAuthor: authorVisibleNote,
+      },
+      readAt: null,
+      createdAt: stamp,
+    });
     store.queue = store.queue.filter((q) => q.id !== id);
 
     return {

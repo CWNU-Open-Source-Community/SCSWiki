@@ -757,5 +757,130 @@ describe('review console slim action bar, non-blocking drawer & multiline feedba
     expect(badges.text()).toContain('约 1 分钟（60s）');
     expect(badges.text()).toContain('PR 检查通过自动合入');
     syncWrapper.unmount();
+
+    // 3. Author-facing ContributionView & ContributionsView display supersede closure note cleanly without stale resubmit banner
+    setAuthenticatedSession({
+      csrfToken: 'csrf-student-superseded',
+      user: {
+        id: 'u-stu-1',
+        handle: 'linzhixing',
+        displayName: '林知行',
+        role: 'student',
+        avatarUrl: null,
+        totalPoints: 185,
+        badges: [],
+        gitAttribution: 'alias',
+        hasPassword: false,
+        qqGroupNotifyEnabled: true,
+      },
+    });
+
+    const supersededAuthorNote =
+      '该退回待修改工单已由你的新工单 #SUB-8FA047 替代并归档关闭（无需再次在原单重交，不扣减贡献值）。\n你新提交的工单已进入审核，本旧单已代为归档关闭。';
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input) => {
+        const url = new URL(String(input));
+        if (url.pathname === `/api/v1/submissions/${oldId}`) {
+          return jsonResponse({
+            ...structuredClone(newSubmissionWithDupAlert.submission),
+            id: oldId,
+            status: 'withdrawn',
+            title: '计算机网络期末复习思维导图',
+            latestReview: {
+              action: 'comment',
+              noteToAuthor: supersededAuthorNote,
+              createdAt: '2027-01-02T07:00:00.000Z',
+            },
+          });
+        }
+        if (url.pathname === '/api/v1/submissions') {
+          return jsonResponse({
+            items: [
+              {
+                id: oldId,
+                type: 'course_material',
+                status: 'withdrawn',
+                title: '计算机网络期末复习思维导图',
+                creditMode: 'public',
+                targetKey: 'computer-network',
+                pagePath: '/materials/computer-network',
+                currentRevisionNo: 1,
+                lockVersion: 4,
+                attachments: [],
+                awardedPoints: null,
+                gitSyncStatus: 'not_required',
+                baseState: null,
+                latestReview: {
+                  action: 'comment',
+                  noteToAuthor: supersededAuthorNote,
+                  createdAt: '2027-01-02T07:00:00.000Z',
+                },
+                submittedAt: '2026-10-15T14:00:00.000Z',
+                decidedAt: null,
+                createdAt: '2026-10-15T13:30:00.000Z',
+                updatedAt: '2027-01-02T07:00:00.000Z',
+              },
+            ],
+            nextCursor: null,
+          });
+        }
+        if (url.pathname === '/api/v1/me/contributions') {
+          return jsonResponse({
+            totalPoints: 185,
+            bySemester: [{ semester: '2026-Fall', points: 185 }],
+            items: [],
+            nextCursor: null,
+          });
+        }
+        if (url.pathname === '/api/v1/me/notifications') {
+          return jsonResponse({
+            unreadCount: 1,
+            items: [
+              {
+                id: '99112233-4455-4666-8777-8899aabbccdd',
+                kind: 'submission.changes_requested',
+                payload: {
+                  submissionId: oldId,
+                  type: 'course_material',
+                  revisionNo: 1,
+                  title: '计算机网络期末复习思维导图',
+                  resolution: 'superseded',
+                  supersededBySubmissionId: newId,
+                  replacementTicketCode: '#SUB-8FA047',
+                  noteToAuthor: supersededAuthorNote,
+                },
+                readAt: null,
+                createdAt: '2027-01-02T07:00:00.000Z',
+              },
+            ],
+            nextCursor: null,
+          });
+        }
+        return jsonResponse({ items: [], nextCursor: null });
+      }),
+    );
+
+    window.history.replaceState({}, '', `/account/contribution?id=${oldId}`);
+    const detailWrapper = mount(ContributionView);
+    await flushPromises();
+    await nextTick();
+    expect(detailWrapper.text()).toContain('已由新工单替代并关闭');
+    expect(detailWrapper.text()).toContain('工单关闭说明（已由新单替代）');
+    expect(detailWrapper.text()).toContain('你新提交的工单已进入审核，本旧单已代为归档关闭。');
+    expect(detailWrapper.text()).not.toContain('请按意见补充后重新提交');
+    detailWrapper.unmount();
+
+    window.history.replaceState({}, '', '/account/contributions');
+    const inboxWrapper = mount(ContributionsView);
+    await flushPromises();
+    await nextTick();
+    expect(inboxWrapper.text()).toContain(
+      '退回工单已由新单替代并关闭：《计算机网络期末复习思维导图》',
+    );
+    expect(inboxWrapper.text()).toContain('你新提交的工单已进入审核，本旧单已代为归档关闭。');
+    expect(inboxWrapper.find('a.scs-notif-edit-cta').exists()).toBe(false);
+    inboxWrapper.unmount();
   });
 });

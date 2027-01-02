@@ -118,7 +118,9 @@ function detailHref(id: string): string {
 }
 
 function editHrefForNotification(item: NotificationItem): string | null {
-  if (item.kind !== 'submission.changes_requested') return null;
+  if (item.kind !== 'submission.changes_requested' || item.payload.resolution === 'superseded') {
+    return null;
+  }
   const subId = typeof item.payload.submissionId === 'string' ? item.payload.submissionId : null;
   if (!subId) return null;
 
@@ -216,6 +218,14 @@ function formatNotification(item: NotificationItem): {
     }
     case 'submission.changes_requested': {
       const note = typeof p.noteToAuthor === 'string' && p.noteToAuthor ? p.noteToAuthor : '';
+      if (p.resolution === 'superseded') {
+        return {
+          title: `退回工单已由新单替代并关闭：${subTitle}`,
+          body:
+            note || '维护者已将该退回工单标记由新提交工单替代并归档关闭（无需再次在原单重交）。',
+          submissionId: subId,
+        };
+      }
       return {
         title: `投稿待补充修改：${subTitle}`,
         body: note || '维护者提出了补充修订建议，请查看详情后继续编辑提交。',

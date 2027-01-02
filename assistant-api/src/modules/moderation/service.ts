@@ -704,11 +704,42 @@ export async function supersedeSubmission(
     input.internalNote ? `${summaryPrefix} ${input.internalNote}` : summaryPrefix
   ).slice(0, 2000);
 
+  const defaultAuthorNote = replacementTicketCode
+    ? `该退回待修改工单已由你的新工单 ${replacementTicketCode} 替代并归档关闭（无需再次在原单重交，不扣减贡献值）。`
+    : '该退回待修改工单已标记由新提交工单替代并归档关闭（无需再次在原单重交，不扣减贡献值）。';
+  const customAuthorNote = input.noteToAuthor?.trim() || '';
+  const authorVisibleNote = customAuthorNote
+    ? `${defaultAuthorNote}\n${customAuthorNote}`.slice(0, 1000)
+    : defaultAuthorNote;
+
   await tx.query(
     `INSERT INTO moderation_reviews(
        submission_id, revision_no, reviewer_user_id, action, note_to_author, internal_note
      ) VALUES ($1, $2, $3, 'comment', $4, $5)`,
-    [id, sub.current_revision_no, reviewerId, input.noteToAuthor ?? null, combinedInternalNote],
+    [id, sub.current_revision_no, reviewerId, authorVisibleNote, combinedInternalNote],
+  );
+
+  await tx.query(
+    `INSERT INTO notifications(user_id, kind, dedupe_key, payload)
+     VALUES ($1, 'submission.changes_requested', $2, $3::jsonb)
+     ON CONFLICT (dedupe_key) DO UPDATE
+       SET payload = EXCLUDED.payload,
+           read_at = NULL,
+           created_at = now()`,
+    [
+      sub.author_user_id,
+      `submission.superseded:${id}`,
+      JSON.stringify({
+        submissionId: id,
+        type: sub.type,
+        revisionNo: sub.current_revision_no,
+        title: sub.title,
+        resolution: 'superseded',
+        supersededBySubmissionId: input.supersededBySubmissionId ?? null,
+        replacementTicketCode,
+        noteToAuthor: authorVisibleNote,
+      }),
+    ],
   );
 
   await audit(
