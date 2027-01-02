@@ -150,5 +150,10 @@ export async function system(ctx: Context) {
       chunks: ctx.assistant.baseCount(),
     },
     outbox: { due: state.due, dead: state.dead },
+    gitSync: {
+      enabled: ctx.env.gitSyncEnabled,
+      autoMerge: ctx.env.gitSyncAutoMerge,
+      minIntervalSeconds: ctx.env.gitSyncMinIntervalSeconds,
+    },
   };
 }

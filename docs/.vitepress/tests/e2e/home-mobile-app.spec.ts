@@ -51,6 +51,22 @@ test.describe('Homepage v02 Seamless Mobile App Showcase & Cloud Direct-Download
     expect(Math.abs(primaryBox.height - secondaryBox.height)).toBeLessThanOrEqual(0.5);
     expect(Math.round(primaryBox.height)).toBeGreaterThanOrEqual(40);
 
+    // 2b. Official SCSWiki QQ Group entry restored on homepage: 1036399266 + direct join link + 1-click copy
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    const heroQq = page.locator('.air-hero-qq');
+    await expect(heroQq).toBeVisible();
+    await expect(heroQq).toContainText('官方交流 QQ 群');
+    await expect(heroQq.locator('.air-hero-qq__number')).toHaveText('1036399266');
+    const heroQqJoin = heroQq.locator('a.air-hero-qq__action');
+    await expect(heroQqJoin).toHaveAttribute('href', 'https://qm.qq.com/q/GKen4KYYaC');
+    await expect(heroQqJoin).toContainText('一键加群');
+    const heroQqCopy = heroQq.locator('button.air-hero-qq__copy');
+    await heroQqCopy.click();
+    await expect(heroQqCopy).toHaveAttribute('data-copied', '');
+    await expect(heroQq.locator('.air-hero-qq__tip')).toContainText('已复制 1036399266');
+    const copiedText = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copiedText).toBe('1036399266');
+
     // 3. Lower seamless #F3F6FA band: zero card cutout, matching background & left/right container rails
     const band = page.locator('#mobile-app');
     await expect(band).toBeVisible();

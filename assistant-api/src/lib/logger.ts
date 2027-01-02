@@ -7,6 +7,10 @@ export function logEvent(
     | 'worker.stopped'
     | 'worker.failed'
     | 'worker.digest_failed'
+    | 'worker.heartbeat_lane_failed'
+    | 'worker.digest_lane_failed'
+    | 'worker.queue_lane_failed'
+    | 'worker.git_sync_lane_failed'
     | 'attachment.av_degraded'
     | 'worker.ai_prereview_failed',
 ) {

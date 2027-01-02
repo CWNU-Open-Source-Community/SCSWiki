@@ -1,12 +1,31 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, useId, watch } from 'vue';
+import {
+  submissionsResponseSchema,
+  type SubmissionDetail,
+  type SubmissionListItem,
+} from '@scswiki/shared/contracts/submission-endpoints';
 import type { SubmissionType } from '@scswiki/shared/contracts/submissions';
 import { pointTiers } from '@scswiki/shared/points';
+import { ROUTES } from '@scswiki/shared/routes';
 import type { DraftSaveState } from '../composables/useSubmissionDraft';
-import { withSiteBase } from '../../api/base';
+import { apiAvailable, withSiteBase } from '../../api/base';
+import { useApi } from '../../api/client';
 import { useSession } from '../composables/useSession';
 import AsyncButton from './AsyncButton.vue';
 import FormErrors from './FormErrors.vue';
+
+export type FormShellRemoteDetail = {
+  readonly id: string;
+  readonly status: SubmissionDetail['status'];
+  readonly title: string;
+  readonly currentRevisionNo: number;
+  readonly latestReview?: {
+    readonly action: string;
+    readonly noteToAuthor: string | null;
+    readonly createdAt: string;
+  } | null;
+};
 
 const props = withDefaults(
   defineProps<{
@@ -23,6 +42,7 @@ const props = withDefaults(
     fieldLabels?: Record<string, string>;
     submitLabel?: string;
     saveLabel?: string;
+    remoteDetail?: FormShellRemoteDetail | null;
   }>(),
   {
     subtitle: '无需使用 Git，提交后由学院维护者审核入库',
@@ -31,6 +51,7 @@ const props = withDefaults(
     cooldown: 0,
     submitLabel: '提交后台审核',
     saveLabel: '保存草稿',
+    remoteDetail: null,
   },
 );
 
@@ -46,7 +67,94 @@ const session = useSession();
 const isReviewOnly = computed(() => session.isReviewOnly.value);
 const uid = useId();
 const headingId = `scs-form-heading-${uid}`;
+const revisionHeadingId = `scs-form-revision-${uid}`;
 const errorsSummaryRef = ref<{ focus: () => void } | null>(null);
+
+const formRouteByType: Record<SubmissionType, string> = {
+  course_material: '/contribute/material',
+  event_entry: '/contribute/event',
+  page_revision: '/contribute/revise',
+  faq_guide: '/contribute/faq',
+  quick_fix: '/contribute/fix',
+};
+
+function formatShortTicketCode(id: string): string {
+  const suffix =
+    id
+      .replace(/[^a-zA-Z0-9]/g, '')
+      .toUpperCase()
+      .slice(-6) || '000000';
+  return `#SUB-${suffix}`;
+}
+
+function editHrefForItem(item: Pick<SubmissionListItem, 'id' | 'type'>): string {
+  return withSiteBase(`${formRouteByType[item.type]}?draft=${encodeURIComponent(item.id)}`);
+}
+
+const isEditingChangesRequested = computed(
+  () => props.remoteDetail?.status === 'changes_requested',
+);
+
+const activeRevisionCode = computed(() =>
+  props.remoteDetail ? formatShortTicketCode(props.remoteDetail.id) : '',
+);
+
+const effectiveSubmitLabel = computed(() => {
+  if (isEditingChangesRequested.value && props.submitLabel === '提交后台审核') {
+    return '提交修改（更新原工单）';
+  }
+  return props.submitLabel;
+});
+
+const openChangesRequestedList = ref<SubmissionListItem[]>([]);
+let openChangesReqSeq = 0;
+
+async function refreshOpenChangesRequested(): Promise<void> {
+  if (
+    !apiAvailable ||
+    typeof window === 'undefined' ||
+    session.status.value !== 'authenticated' ||
+    isReviewOnly.value ||
+    isEditingChangesRequested.value
+  ) {
+    openChangesRequestedList.value = [];
+    return;
+  }
+  const hasDraftParam = new URLSearchParams(window.location.search).has('draft');
+  if (hasDraftParam) {
+    openChangesRequestedList.value = [];
+    return;
+  }
+  const seq = ++openChangesReqSeq;
+  try {
+    const res = await useApi().request(ROUTES.submissions, {
+      method: 'GET',
+      query: { status: 'changes_requested', limit: 5 },
+      schema: submissionsResponseSchema,
+      passiveAuth: true,
+    });
+    if (seq !== openChangesReqSeq) return;
+    openChangesRequestedList.value = res.items.filter(
+      (item) => item.status === 'changes_requested' && item.id !== props.remoteDetail?.id,
+    );
+  } catch {
+    if (seq === openChangesReqSeq) {
+      openChangesRequestedList.value = [];
+    }
+  }
+}
+
+onMounted(() => {
+  void refreshOpenChangesRequested();
+});
+
+watch(
+  () =>
+    [session.status.value, props.remoteDetail?.id ?? '', props.remoteDetail?.status ?? ''] as const,
+  () => {
+    void refreshOpenChangesRequested();
+  },
+);
 
 const rewardDisplay = computed(() => {
   const tier = pointTiers[props.type];
@@ -131,6 +239,73 @@ function handleFormSubmit(): void {
     </section>
 
     <template v-else>
+      <!-- Mode A: Active in-place revision banner with reviewer noteToAuthor checklist -->
+      <section
+        v-if="isEditingChangesRequested && remoteDetail"
+        class="scs-card scs-form-shell__revision-banner"
+        :aria-labelledby="revisionHeadingId"
+      >
+        <div class="scs-form-shell__revision-top">
+          <div class="scs-form-shell__revision-tags">
+            <span class="scs-tag scs-tag--warning">退回修改 · 原单重交</span>
+            <span class="scs-mono scs-form-shell__revision-code">{{ activeRevisionCode }}</span>
+            <span class="scs-tag scs-tabular">
+              第 v{{ remoteDetail.currentRevisionNo }} 版 → 提交后升为第 v{{
+                remoteDetail.currentRevisionNo + 1
+              }}
+              版
+            </span>
+          </div>
+          <a
+            :href="withSiteBase(`/account/contribution?id=${encodeURIComponent(remoteDetail.id)}`)"
+            class="scs-form-shell__revision-detail-link"
+          >
+            查看工单详情与时间线 →
+          </a>
+        </div>
+
+        <h2 :id="revisionHeadingId" class="scs-form-shell__revision-title">
+          请对照下方审核意见直接在当前原工单修改并重交（无需新建投稿）
+        </h2>
+
+        <div v-if="remoteDetail.latestReview?.noteToAuthor" class="scs-form-shell__revision-note">
+          <span class="scs-form-shell__revision-note-label">维护者审核修改意见：</span>
+          <p class="scs-form-shell__revision-note-text">
+            {{ remoteDetail.latestReview.noteToAuthor }}
+          </p>
+        </div>
+      </section>
+
+      <!-- Mode B: Anti-duplicate warning when user opens blank new-submission page with open changes_requested tickets -->
+      <div
+        v-else-if="openChangesRequestedList.length > 0 && !authExpired"
+        class="scs-card scs-form-shell__open-changes"
+        role="status"
+      >
+        <div class="scs-form-shell__open-changes-copy">
+          <strong>
+            你当前有 {{ openChangesRequestedList.length }} 份退回待修改的工单 —
+            若要按审核意见补充修改，请直接在原工单上继续编辑，无需新建重复投稿：
+          </strong>
+          <ul class="scs-form-shell__open-changes-list" role="list">
+            <li
+              v-for="item in openChangesRequestedList"
+              :key="item.id"
+              class="scs-form-shell__open-changes-item"
+            >
+              <span class="scs-mono">{{ formatShortTicketCode(item.id) }}</span>
+              <span>《{{ item.title }}》</span>
+              <a
+                :href="editHrefForItem(item)"
+                class="scs-btn scs-btn--primary scs-form-shell__open-changes-cta"
+              >
+                继续修改原退回工单 →
+              </a>
+            </li>
+          </ul>
+        </div>
+      </div>
+
       <div
         v-if="restored"
         class="scs-form-shell__banner scs-form-shell__banner--restored"
@@ -227,7 +402,7 @@ function handleFormSubmit(): void {
                 :disabled="busy"
                 :cooldown="cooldown"
               >
-                {{ submitLabel }}
+                {{ effectiveSubmitLabel }}
               </AsyncButton>
               <AsyncButton
                 type="button"
@@ -265,5 +440,123 @@ function handleFormSubmit(): void {
   flex-direction: column;
   align-items: flex-start;
   gap: 8px;
+}
+
+.scs-form-shell__revision-banner {
+  padding: 18px 20px;
+  margin-bottom: 14px;
+  border-color: var(--scs-warning-border);
+  background: var(--scs-warning-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.scs-form-shell__revision-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+
+.scs-form-shell__revision-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.scs-form-shell__revision-code {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--scs-warning-text);
+}
+
+.scs-form-shell__revision-detail-link {
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--scs-brand) !important;
+  text-decoration: none !important;
+}
+
+.scs-form-shell__revision-detail-link:hover {
+  text-decoration: underline !important;
+}
+
+.scs-form-shell__revision-title {
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  font-size: 15.5px !important;
+  font-weight: 650 !important;
+  line-height: 1.45 !important;
+  color: var(--scs-text-primary) !important;
+}
+
+.scs-form-shell__revision-note {
+  padding: 12px 14px;
+  border: 1px solid var(--scs-warning-border);
+  border-radius: var(--scs-radius-control);
+  background: var(--scs-bg-page);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.scs-form-shell__revision-note-label {
+  font-size: 12.5px;
+  font-weight: 640;
+  color: var(--scs-warning-text);
+}
+
+.scs-form-shell__revision-note-text {
+  margin: 0 !important;
+  font-size: 13.5px !important;
+  line-height: 1.65 !important;
+  color: var(--scs-text-primary) !important;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.scs-form-shell__open-changes {
+  padding: 16px 20px;
+  margin-bottom: 14px;
+  border-color: var(--scs-warning-border);
+  background: var(--scs-warning-bg);
+  color: var(--scs-text-primary);
+  font-size: 13.5px;
+  line-height: 1.6;
+  display: flex;
+  align-items: flex-start;
+}
+
+.scs-form-shell__open-changes-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.scs-form-shell__open-changes-list {
+  list-style: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.scs-form-shell__open-changes-item {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.scs-form-shell__open-changes-cta {
+  min-height: 32px !important;
+  padding: 4px 12px !important;
+  font-size: 12.5px !important;
 }
 </style>

@@ -233,6 +233,8 @@ export type RequestOptions<T> = {
   signal?: AbortSignal;
   timeoutMs?: number;
   idempotencyKey?: string;
+  /** When true, a 401 response does not silently demote client session state before user submit/save. */
+  passiveAuth?: boolean;
 };
 
 export interface ApiClient {
@@ -606,7 +608,7 @@ export function createApiClient(deps?: ApiClientDeps): ApiClient {
           continue;
         }
 
-        if (response.status === 401) {
+        if (response.status === 401 && !options.passiveAuth) {
           session.markAnonymous();
         }
 

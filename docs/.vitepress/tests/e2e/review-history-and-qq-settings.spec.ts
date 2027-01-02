@@ -114,6 +114,17 @@ test.describe('Review queue multi-status recall & QQ group @reminder settings E2
       '已通知作者参照最新学院通知修订',
     );
 
+    // Open "标记已由新单替代并关闭" drawer on the returned ticket, pass Axe scan, then close it as superseded
+    await page.locator('.scs-decision-form__trigger-supersede').click();
+    await expect(page.locator('dialog.scs-review-drawer')).toBeVisible();
+    await assertNoSeriousAxeViolations(page, '/review/item [supersede drawer] (light)');
+    await page
+      .locator('.scs-review-drawer textarea[name="supersedeInternalNote"]')
+      .fill('投稿同学已另建新单重新提交，关闭原退回单。');
+    await page.locator('.scs-decision-form__submit-supersede').click();
+    await expect(scopeGroup.getByRole('button', { name: /待修改/ })).toContainText('1');
+    await expect(scopeGroup.getByRole('button', { name: /已处理/ })).toContainText('2');
+
     // 3. Switch to 已处理 and verify VirusTotal + AI prereview + sub-filters + Axe in light & dark themes
     await scopeGroup.getByRole('button', { name: /已处理/ }).click();
     await expect(page).toHaveURL(/state=resolved/);
@@ -131,7 +142,7 @@ test.describe('Review queue multi-status recall & QQ group @reminder settings E2
 
     await assertNoSeriousAxeViolations(page, '/review/?state=resolved (light)');
 
-    // Sub-filter switch: 已通过 (1) vs 未通过 (0)
+    // Sub-filter switch: 已通过 (1) vs 未通过 (0) vs 已撤回 (1, closed via supersede!)
     const subFilterGroup = page.getByRole('group', { name: '已处理工单结果细分' });
     await subFilterGroup.getByRole('button', { name: '已通过' }).click();
     await expect(page).toHaveURL(/status=approved/);
@@ -171,6 +182,7 @@ test.describe('Review queue multi-status recall & QQ group @reminder settings E2
     await expect(
       page.getByRole('heading', { name: 'QQ 双通道状态与单聊私信开通指引' }),
     ).toBeVisible();
+    await expect(page.locator('body')).toContainText('1000 条/天');
     await expect(page.locator('[data-channel="group"]')).toContainText('群聊身份');
     await expect(page.locator('[data-channel="group"]')).toContainText('已绑定');
     await expect(page.locator('[data-channel="c2c"]')).toContainText('单聊私信通道');
@@ -208,6 +220,7 @@ test.describe('Review queue multi-status recall & QQ group @reminder settings E2
     await expect(
       page.getByRole('heading', { name: 'QQ 双通道状态与单聊私信开通指引' }),
     ).toBeVisible();
+    await expect(page.locator('body')).toContainText('1000 条/天');
     await expect(page.locator('[data-channel="group"]')).toContainText('群聊身份');
     await expect(page.locator('[data-channel="group"]')).toContainText('已绑定');
     await expect(page.locator('[data-channel="c2c"]')).toContainText('单聊私信通道');
@@ -221,5 +234,63 @@ test.describe('Review queue multi-status recall & QQ group @reminder settings E2
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
     );
     expect(hasQqPageOverflow).toBe(false);
+  });
+
+  test('guides contributors with open changes_requested tickets across /contribute hub, blank forms, ?draft=<id> in-place revision banner, and FormTypeTabs switch confirmation', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 1280, height: 880 });
+    await seedSession(page, { role: 'student', hint: true, theme: 'light' });
+
+    // 1. /contribute/ hoists .scs-hub-changes-callout ABOVE .scs-hub__cards
+    await page.goto('/contribute/');
+    const hubCallout = page.locator('.scs-hub-changes-callout');
+    await expect(hubCallout).toBeVisible();
+    await expect(hubCallout).toContainText('#SUB-0D1E07');
+    await expect(hubCallout).toContainText(
+      '按意见修改《C 语言程序设计上机环境遇到中文路径编译报错如何解决》',
+    );
+    const calloutBox = (await hubCallout.boundingBox())!;
+    const cardsBox = (await page.locator('.scs-hub__cards').boundingBox())!;
+    expect(calloutBox.y).toBeLessThan(cardsBox.y);
+    await assertNoSeriousAxeViolations(page, '/contribute/ [changes callout] (light)');
+
+    // 2. Blank /contribute/material (without ?draft=) shows anti-duplicate warning banner with 1-click jump
+    await page.goto('/contribute/material');
+    const openChangesBanner = page.locator('.scs-form-shell__open-changes');
+    await expect(openChangesBanner).toBeVisible();
+    await expect(openChangesBanner).toContainText('#SUB-0D1E07');
+    const continueCta = openChangesBanner.locator('a.scs-form-shell__open-changes-cta');
+    await expect(continueCta).toContainText('继续修改原退回工单');
+    await continueCta.click();
+
+    // 3. ?draft=3f1c2b7a-5d0e-4f86-9a51-2f7f6f0d1e07 renders in-place revision banner + reviewer note + updated submit button
+    await expect(page).toHaveURL(/\/contribute\/faq\?draft=3f1c2b7a-5d0e-4f86-9a51-2f7f6f0d1e07/);
+    const revisionBanner = page.locator('.scs-form-shell__revision-banner');
+    await expect(revisionBanner).toBeVisible();
+    await expect(revisionBanner).toContainText('#SUB-0D1E07');
+    await expect(revisionBanner).toContainText('第 v1 版 → 提交后升为第 v2 版');
+    await expect(revisionBanner).toContainText(
+      '请补充 VS Code launch.json 中 externalConsole 的对应排查提示。',
+    );
+    const submitBtn = page.locator('.scs-form-shell button[type="submit"]');
+    await expect(submitBtn).toContainText('提交修改（更新原工单）');
+    await expect(submitBtn).toBeEnabled();
+    await assertNoSeriousAxeViolations(page, '/contribute/faq?draft=... (light)');
+
+    // 4. Clicking another tab in FormTypeTabs warns via native <dialog> instead of silently losing ?draft= context
+    await page.locator('.scs-form-tabs__item', { hasText: '快速纠错' }).click();
+    const switchDialog = page.locator('dialog.scs-form-tabs__dialog');
+    await expect(switchDialog).toBeVisible();
+    await expect(switchDialog).toContainText('确定离开原退回工单并新建其他类型投稿？');
+    await page.keyboard.press('Escape');
+    await expect(switchDialog).toBeHidden();
+    await expect(page).toHaveURL(/\/contribute\/faq\?draft=3f1c2b7a-5d0e-4f86-9a51-2f7f6f0d1e07/);
+
+    await page.locator('.scs-form-tabs__item', { hasText: '快速纠错' }).click();
+    await expect(switchDialog).toBeVisible();
+    await switchDialog.getByRole('button', { name: '仍切换并新建其他投稿' }).click();
+    await expect(page).toHaveURL(/\/contribute\/fix$/);
   });
 });

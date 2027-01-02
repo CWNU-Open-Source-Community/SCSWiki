@@ -125,7 +125,7 @@ describe('OneBot v11 security & structured segment builders', () => {
       {
         type: 'text',
         data: {
-          text: ' 你提交的《编译原理实验讲义》收到了审核修改意见，请前往 https://scswiki.com/account/contributions 查看并修改重交。',
+          text: ' 你提交的《编译原理实验讲义》收到了审核修改意见，请前往 https://scswiki.com/account/contributions 查看并在原工单修改重交。',
         },
       },
     ]);

@@ -11,6 +11,8 @@ import { isReviewOnlyHandle } from '../http/guards';
 import {
   buildApprovedOneBotSegments,
   buildChangesRequestedOneBotSegments,
+  buildContributionDetailUrl,
+  buildContributionEditUrl,
   buildContributionsUrl,
   buildQqOfficialApprovedPayload,
   buildQqOfficialChangesRequestedPayload,
@@ -139,8 +141,15 @@ function maskOpenIdMentions(
   maskedId: string | null,
 ): string {
   if (!rawOpenId) return text;
-  const replacement = maskedId ? `<@${maskedId}>` : '<@***>';
-  return text.split(`<@${rawOpenId}>`).join(replacement);
+  const officialReplacement = maskedId
+    ? `<qqbot-at-user id="${maskedId}" />`
+    : '<qqbot-at-user id="***" />';
+  const legacyReplacement = maskedId ? `<@${maskedId}>` : '<@***>';
+  return text
+    .split(`<qqbot-at-user id="${rawOpenId}" />`)
+    .join(officialReplacement)
+    .split(`<@${rawOpenId}>`)
+    .join(legacyReplacement);
 }
 
 export async function replaySubmissionNotify(
@@ -261,6 +270,8 @@ export async function replaySubmissionNotify(
     };
 
     const contributionsUrl = buildContributionsUrl(env.siteOrigin);
+    const detailUrl = buildContributionDetailUrl(env.siteOrigin, row.id);
+    const editUrl = buildContributionEditUrl(env.siteOrigin, row.type, row.id);
     const pageUrl = buildSubmissionPageUrl(env.siteOrigin, row.page_path);
     const points = row.awarded_points ?? 0;
     const allowPublicCredit =
@@ -284,19 +295,26 @@ export async function replaySubmissionNotify(
       if (action === 'approve') {
         for (const grp of qqGroups) {
           const targetKey = `qq_official:group:${grp.groupId}`;
+          const binding = allowPublicCredit ? authorQqByClient.get(grp.clientId) : undefined;
+          const memberOpenId = allowPublicCredit ? (binding?.memberOpenId ?? null) : null;
           const payload = buildQqOfficialApprovedPayload({
             title: row.title,
             type: row.type,
             points,
             pageUrl,
             authorName: allowPublicCredit ? row.author_display_name : null,
+            memberOpenId,
           });
           targets.push({
             targetKey,
             channel: 'qq_official_group',
             recipientMasked: grp.groupId,
             ...resolveTargetState(targetKey),
-            previewText: payload.plainSafe,
+            previewText: maskOpenIdMentions(
+              payload.markdownSafe ?? payload.plainSafe,
+              memberOpenId,
+              binding?.maskedId ?? null,
+            ),
           });
         }
         if (onebotGroups.length > 0) {
@@ -349,7 +367,7 @@ export async function replaySubmissionNotify(
             title: row.title,
             authorName: row.author_display_name,
             memberOpenId: binding.memberOpenId,
-            contributionsUrl,
+            contributionsUrl: detailUrl,
           });
           targets.push({
             targetKey,
@@ -357,7 +375,7 @@ export async function replaySubmissionNotify(
             recipientMasked: grp.groupId,
             ...resolveTargetState(targetKey),
             previewText: maskOpenIdMentions(
-              payload.plainSafe,
+              payload.markdownSafe ?? payload.plainSafe,
               binding.memberOpenId,
               binding.maskedId,
             ),
@@ -367,7 +385,7 @@ export async function replaySubmissionNotify(
         if (onebotGroups.length > 0 && boundQq && allowPublicCredit) {
           const segs = buildChangesRequestedOneBotSegments({
             title: row.title,
-            contributionsUrl,
+            contributionsUrl: detailUrl,
             mentionQq: boundQq,
           });
           const preview = segs
@@ -455,6 +473,8 @@ export async function replaySubmissionNotify(
           points,
           pageUrl,
           contributionsUrl,
+          detailUrl,
+          editUrl,
           noteToAuthor: null, // Never print private review notes to CLI stdout
           siteOrigin: env.siteOrigin,
         });

@@ -75,6 +75,7 @@
     "POST /admin/submissions/:id/release",
     "POST /admin/submissions/:id/removal-published",
     "POST /admin/submissions/:id/request-changes",
+    "POST /admin/submissions/:id/supersede",
     "POST /admin/submissions/:id/takedown",
     "POST /attachments",
     "POST /attachments/:id/complete",

@@ -2,10 +2,21 @@ import { createTransport } from 'nodemailer';
 import type { FastifyReply } from 'fastify';
 import type { Env } from '../env';
 
-export type Mail = { to: string; subject: string; text: string; html?: string };
+export type Mail = {
+  to: string;
+  subject: string;
+  text: string;
+  html?: string;
+  messageId?: string;
+};
 
 export async function sendMail(env: Env, mail: Mail) {
-  const transport = createTransport(env.smtpUrl!);
+  const transport = createTransport({
+    url: env.smtpUrl!,
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 20_000,
+  });
   try {
     await transport.sendMail({
       from: env.mailFrom,
@@ -13,6 +24,7 @@ export async function sendMail(env: Env, mail: Mail) {
       subject: mail.subject,
       text: mail.text,
       ...(mail.html !== undefined ? { html: mail.html } : {}),
+      ...(mail.messageId !== undefined ? { messageId: mail.messageId } : {}),
     });
   } finally {
     transport.close();

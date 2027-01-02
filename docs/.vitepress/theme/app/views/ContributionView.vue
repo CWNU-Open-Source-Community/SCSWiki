@@ -134,9 +134,17 @@ const timelineSteps = computed<TimelineStep[]>(() => {
     state: sub.status === 'draft' ? 'current' : 'done',
   };
 
+  const isSupersededWithdrawn =
+    sub.status === 'withdrawn' &&
+    sub.latestReview?.action === 'comment' &&
+    Boolean(sub.latestReview.noteToAuthor);
+
   let step2State: TimelineStepState = 'todo';
   let step2Detail = '提交表单后将进入学院维护者审核队列。';
-  if (sub.status === 'withdrawn') {
+  if (isSupersededWithdrawn) {
+    step2State = 'done';
+    step2Detail = '曾提交进入维护者审核队列。';
+  } else if (sub.status === 'withdrawn') {
     step2State = 'warn';
     step2Detail = '你已主动撤回该投稿，当前不再参与审核。';
   } else if (sub.status !== 'draft') {
@@ -146,7 +154,7 @@ const timelineSteps = computed<TimelineStep[]>(() => {
 
   const step2: TimelineStep = {
     key: 'submit',
-    title: sub.status === 'withdrawn' ? '投稿已撤回' : '提交待审',
+    title: sub.status === 'withdrawn' && !isSupersededWithdrawn ? '投稿已撤回' : '提交待审',
     detail: step2Detail,
     timestamp: sub.submittedAt,
     state: step2State,
@@ -156,7 +164,11 @@ const timelineSteps = computed<TimelineStep[]>(() => {
   let step3Title = '维护者审核';
   let step3Detail = '维护者将核对内容准确性、来源授权与附件安全扫描结果。';
 
-  if (sub.status === 'in_review') {
+  if (isSupersededWithdrawn) {
+    step3State = 'done';
+    step3Title = '已由新工单替代并关闭';
+    step3Detail = '维护者已确认由新提交工单替代并归档关闭本单（不扣减贡献值，无需在原单重交）。';
+  } else if (sub.status === 'in_review') {
     step3State = 'current';
     step3Detail = '维护者已认领该投稿，正在审阅内容与差异。';
   } else if (sub.status === 'changes_requested') {
@@ -181,7 +193,10 @@ const timelineSteps = computed<TimelineStep[]>(() => {
     title: step3Title,
     detail: step3Detail,
     timestamp:
-      sub.decidedAt ?? (sub.status === 'in_review' ? (sub.latestReview?.createdAt ?? null) : null),
+      sub.decidedAt ??
+      (sub.status === 'in_review' || isSupersededWithdrawn
+        ? (sub.latestReview?.createdAt ?? null)
+        : null),
     state: step3State,
   };
 
@@ -226,6 +241,26 @@ const reviewCardMeta = computed(() => {
   const sub = detail.value;
   const rev = sub?.latestReview;
   if (!sub || !rev) return null;
+
+  if (sub.status === 'withdrawn') {
+    if (rev.action === 'comment' && rev.noteToAuthor) {
+      return {
+        heading: '工单关闭说明（已由新单替代）',
+        boxClass: 'scs-review-note--info',
+        note: rev.noteToAuthor,
+        createdAt: rev.createdAt,
+      };
+    }
+    if (rev.action === 'request_changes') {
+      return {
+        heading: '历史审核修改意见（该工单已撤回关闭，无需继续重交）',
+        boxClass: 'scs-review-note--info',
+        note: rev.noteToAuthor || '该工单已撤回关闭。',
+        createdAt: rev.createdAt,
+      };
+    }
+    return null;
+  }
 
   if (rev.action === 'request_changes' || sub.status === 'changes_requested') {
     return {

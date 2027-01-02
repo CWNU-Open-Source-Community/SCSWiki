@@ -294,6 +294,15 @@ export const reviewHistoryEntrySchema = z.object({
   createdAt: timestampSchema,
 });
 
+export const authorOpenChangesItemSchema = z.object({
+  id: idSchema,
+  type: z.enum(submissionTypes),
+  title: z.string(),
+  currentRevisionNo: countSchema,
+  updatedAt: timestampSchema,
+});
+export type AuthorOpenChangesItem = z.infer<typeof authorOpenChangesItemSchema>;
+
 /** GET /admin/submissions/:id */
 export const adminSubmissionResponseSchema = z.object({
   submission: submissionSchema.extend({ attachments: z.array(adminAttachmentSchema) }),
@@ -311,6 +320,7 @@ export const adminSubmissionResponseSchema = z.object({
   publicNames: z.record(z.string()),
   history: z.array(reviewHistoryEntrySchema),
   aiPrereview: aiPrereviewStateSchema.optional(),
+  authorOpenChangesRequested: z.array(authorOpenChangesItemSchema).optional(),
 });
 export type AdminSubmissionDetail = z.infer<typeof adminSubmissionResponseSchema>;
 
@@ -374,6 +384,17 @@ export const reviewNoteRequestSchema = z
 export type ReviewNoteInput = z.infer<typeof reviewNoteRequestSchema>;
 export const reviewDecisionResponseSchema = z.object({ submission: decidedSubmissionSchema });
 
+/** POST /admin/submissions/:id/supersede */
+export const supersedeSubmissionRequestSchema = z
+  .object({
+    supersededBySubmissionId: uuidSchema.optional(),
+    noteToAuthor: noteText(2, 1000).optional(),
+    internalNote: noteText(1, 2000).optional(),
+  })
+  .strict();
+export type SupersedeSubmissionInput = z.infer<typeof supersedeSubmissionRequestSchema>;
+export const supersedeSubmissionResponseSchema = reviewDecisionResponseSchema;
+
 /** POST /admin/submissions/:id/comments */
 export const reviewCommentRequestSchema = z
   .object({ revisionNo: z.number().int().min(1), internalNote: noteText(1, 2000) })
@@ -417,7 +438,16 @@ export const gitSyncJobSchema = z.object({
   updatedAt: timestampSchema,
 });
 export type GitSyncJob = z.infer<typeof gitSyncJobSchema>;
-export const gitSyncListResponseSchema = listOf(gitSyncJobSchema);
+export const gitSyncConfigSummarySchema = z.object({
+  enabled: z.boolean(),
+  autoMerge: z.boolean(),
+  minIntervalSeconds: countSchema,
+});
+export type GitSyncConfigSummary = z.infer<typeof gitSyncConfigSummarySchema>;
+
+export const gitSyncListResponseSchema = listOf(gitSyncJobSchema).extend({
+  gitSync: gitSyncConfigSummarySchema.optional(),
+});
 /** GET /admin/git-sync/:id */
 export const gitSyncDetailResponseSchema = z.object({
   job: gitSyncJobSchema,
@@ -577,6 +607,7 @@ export const systemResponseSchema = z.object({
   overlay: z.object({ activePatches: countSchema, pendingEmbeddings: countSchema }),
   index: z.object({ gitCommit: z.string().nullable(), chunks: countSchema }),
   outbox: z.object({ due: countSchema, dead: countSchema }),
+  gitSync: gitSyncConfigSummarySchema.optional(),
 });
 
 // ----- Bot clients -----

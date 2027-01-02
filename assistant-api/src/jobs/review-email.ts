@@ -126,6 +126,7 @@ function renderEmailShell(input: {
   noteText?: string;
   ctaLabel: string;
   ctaUrl: string;
+  secondaryLink?: { prefix: string; label: string; url: string };
   secondaryNote?: string;
 }): string {
   const escapedSubject = escapeHtml(input.subject);
@@ -159,6 +160,10 @@ function renderEmailShell(input: {
           .join('<br />')}</div>
       </div>`
       : '';
+
+  const secondaryLinkHtml = input.secondaryLink
+    ? `<p style="margin:8px 0 0 0;font-family:${SANS_FONT_STACK};font-size:12.5px;line-height:1.55;color:#525259;word-break:break-all;">${escapeHtml(input.secondaryLink.prefix)}<a href="${escapeHtml(input.secondaryLink.url)}" style="color:#0066C6;text-decoration:underline;">${escapeHtml(input.secondaryLink.label)}</a></p>`
+    : '';
 
   const secondaryHtml = input.secondaryNote
     ? `<p style="margin:16px 0 0 0;font-family:${SANS_FONT_STACK};font-size:12.5px;line-height:1.6;color:#686870;">${escapeHtml(input.secondaryNote)}</p>`
@@ -227,6 +232,7 @@ function renderEmailShell(input: {
                         </tr>
                       </table>
                       <p style="margin:12px 0 0 0;font-family:${MONO_FONT_STACK};font-size:12px;line-height:1.5;color:#686870;word-break:break-all;">直达链接：<a href="${escapedCtaUrl}" style="color:#0066C6;text-decoration:underline;">${escapedCtaUrl}</a></p>
+                      ${secondaryLinkHtml}
                       ${secondaryHtml}
                     </td>
                   </tr>
@@ -259,6 +265,7 @@ export function buildMaintainerReviewAlertEmail(input: {
   attachmentCount: number;
   reviewUrl: string;
   siteOrigin?: string;
+  messageId?: string;
 }): Mail & { html: string } {
   const origin = normalizeSiteOrigin(input.siteOrigin);
   const rev = Math.max(1, Math.trunc(input.revisionNo));
@@ -323,6 +330,7 @@ export function buildMaintainerReviewAlertEmail(input: {
     subject,
     text,
     html,
+    ...(input.messageId !== undefined ? { messageId: input.messageId } : {}),
   };
 }
 
@@ -337,8 +345,11 @@ export function buildAuthorSubmissionStatusEmail(input: {
   points?: number | null;
   pageUrl?: string;
   contributionsUrl: string;
+  detailUrl?: string;
+  editUrl?: string;
   noteToAuthor?: string | null;
   siteOrigin?: string;
+  messageId?: string;
 }): Mail & { html: string } {
   const origin = normalizeSiteOrigin(input.siteOrigin);
   const safeTitle = sanitizeEmailInlineText(input.title, 80) || '未命名投稿';
@@ -396,10 +407,19 @@ export function buildAuthorSubmissionStatusEmail(input: {
       ctaLabel: '查看已上线页面',
       ctaUrl: pageUrl,
     });
-    return { to: input.to, subject, text: textLines.join('\n'), html };
+    return {
+      to: input.to,
+      subject,
+      text: textLines.join('\n'),
+      html,
+      ...(input.messageId !== undefined ? { messageId: input.messageId } : {}),
+    };
   }
 
   if (input.action === 'request_changes') {
+    const editTargetUrl = input.editUrl || input.detailUrl || input.contributionsUrl;
+    const detailTargetUrl = input.detailUrl || input.contributionsUrl;
+    const inPlaceReminder = `请直接在原工单上修改重交（如使用 CLI / MCP，请直接修订原工单编号 ${input.ticketCode}），无需新建投稿。`;
     const subject = `[SCSWiki 待修改] 你的投稿《${safeTitle}》有审核修改意见`;
     const textLines = [
       `【SCSWiki · 投稿退回修改通知】`,
@@ -410,14 +430,16 @@ export function buildAuthorSubmissionStatusEmail(input: {
       `• 投稿类型：${typeLabel}`,
       ...(cleanNote ? ['', '审核修改意见：', cleanNote] : []),
       '',
-      `前往「我的贡献」查看详情并修改重交：${input.contributionsUrl}`,
+      `直接打开原工单修改并重新提交：${editTargetUrl}`,
+      ...(detailTargetUrl !== editTargetUrl ? [`查看工单详情与审核记录：${detailTargetUrl}`] : []),
+      `重要提示：${inPlaceReminder}`,
       '',
       '西华师范大学计算机学院学生知识库（非官方） · https://scswiki.com · 系统自动发送',
     ];
     const html = renderEmailShell({
       siteOrigin: origin,
       subject,
-      preheader: `《${safeTitle}》收到审核修改意见，修改后即可重新提交审核`,
+      preheader: `《${safeTitle}》收到审核修改意见，请在原工单修改后重新提交`,
       accentColor: '#D97706',
       badgeText: '退回修改',
       badgeBg: '#FFFBEB',
@@ -436,10 +458,26 @@ export function buildAuthorSubmissionStatusEmail(input: {
         { label: '当前状态', valueHtml: '待修改重交' },
       ],
       ...(cleanNote ? { noteTitle: '审核修改意见', noteText: cleanNote } : {}),
-      ctaLabel: '前往「我的贡献」修改重交',
-      ctaUrl: input.contributionsUrl,
+      ctaLabel: '直接修改原工单并重交',
+      ctaUrl: editTargetUrl,
+      ...(detailTargetUrl !== editTargetUrl
+        ? {
+            secondaryLink: {
+              prefix: '或先查看工单详情与历史记录：',
+              label: detailTargetUrl,
+              url: detailTargetUrl,
+            },
+          }
+        : {}),
+      secondaryNote: `重要提示：${inPlaceReminder}`,
     });
-    return { to: input.to, subject, text: textLines.join('\n'), html };
+    return {
+      to: input.to,
+      subject,
+      text: textLines.join('\n'),
+      html,
+      ...(input.messageId !== undefined ? { messageId: input.messageId } : {}),
+    };
   }
 
   const subject = `[SCSWiki 审核结果] 关于你的投稿《${safeTitle}》的审核状态通知`;
@@ -482,5 +520,11 @@ export function buildAuthorSubmissionStatusEmail(input: {
     ctaLabel: '前往站内「我的贡献」查看详情',
     ctaUrl: input.contributionsUrl,
   });
-  return { to: input.to, subject, text: textLines.join('\n'), html };
+  return {
+    to: input.to,
+    subject,
+    text: textLines.join('\n'),
+    html,
+    ...(input.messageId !== undefined ? { messageId: input.messageId } : {}),
+  };
 }

@@ -1,5 +1,10 @@
 <script lang="ts">
-export type ReviewDrawerAction = 'internalNote' | 'requestChanges' | 'reject' | 'approve';
+export type ReviewDrawerAction =
+  | 'internalNote'
+  | 'requestChanges'
+  | 'reject'
+  | 'approve'
+  | 'supersede';
 
 export type QuickReasonPreset = {
   id: string;
@@ -71,10 +76,13 @@ import {
   publicNameSchema,
   reviewCommentRequestSchema,
   reviewNoteRequestSchema,
+  supersedeSubmissionRequestSchema,
   type AdminSubmissionDetail,
   type ApproveInput,
   type ReviewNoteInput,
+  type SupersedeSubmissionInput,
 } from '@scswiki/shared/contracts/admin';
+import { uuidSchema } from '@scswiki/shared/contracts/common';
 import { pointTiers, type PointReason } from '@scswiki/shared/points';
 import {
   validateCommunityMarkdownAsync,
@@ -106,6 +114,7 @@ const emit = defineEmits<{
   approve: [input: ApproveInput];
   reject: [input: ReviewNoteInput];
   requestChanges: [input: ReviewNoteInput];
+  supersede: [input: SupersedeSubmissionInput];
   addComment: [internalNote: string];
   clearError: [];
 }>();
@@ -136,6 +145,10 @@ const resolvedBodyId = `scs-decision-resolved-body-${uid}`;
 const resolvedQuoteId = `scs-decision-resolved-quote-${uid}`;
 const resolvedReplaceId = `scs-decision-resolved-replace-${uid}`;
 const skipGitSyncId = `scs-decision-skip-sync-${uid}`;
+const supersedeTargetId = `scs-decision-supersede-target-${uid}`;
+const supersedeTargetHelpId = `scs-decision-supersede-target-help-${uid}`;
+const supersedeInternalId = `scs-decision-supersede-internal-${uid}`;
+const supersedeAuthorNoteId = `scs-decision-supersede-author-${uid}`;
 
 const drawerEl = ref<HTMLDialogElement | null>(null);
 const pointsSelectEl = ref<HTMLSelectElement | null>(null);
@@ -144,6 +157,7 @@ const negativeNoteEl = ref<HTMLTextAreaElement | null>(null);
 const internalNoteEl = ref<HTMLTextAreaElement | null>(null);
 const resolvedBodyEl = ref<HTMLTextAreaElement | null>(null);
 const resolvedQuoteEl = ref<HTMLTextAreaElement | null>(null);
+const supersedeTargetEl = ref<HTMLInputElement | null>(null);
 const publicNameInputEls = ref<Record<string, HTMLInputElement | null>>({});
 
 let lastTriggerEl: HTMLElement | null = null;
@@ -154,6 +168,10 @@ const selectedPoints = ref<number>(30);
 const approveNote = ref('');
 const requestChangesNote = ref('');
 const rejectNote = ref('');
+const supersededByIdText = ref('');
+const supersedeInternalNote = ref('');
+const supersedeAuthorNote = ref('');
+const supersedeIdInvalid = ref(false);
 
 const publicNamesMap = ref<Record<string, string>>({});
 const publicNameErrors = ref<Record<string, string>>({});
@@ -238,6 +256,9 @@ const isSelfSubmission = computed(() => {
 });
 
 const canDecide = computed(() => isDecidableStatus.value && !isSelfSubmission.value);
+const canSupersede = computed(
+  () => props.submission.submission.status === 'changes_requested' && !isSelfSubmission.value,
+);
 const isCourseMaterial = computed(() => props.submission.submission.type === 'course_material');
 const isPageRevisionConflict = computed(
   () =>
@@ -310,6 +331,14 @@ const drawerMeta = computed(() => {
         title: '维护组内部备注',
         footerHint: '仅记录在本工单内部审核历史中，不会展示或发送给投稿人。',
       };
+    case 'supersede':
+      return {
+        eyebrow: '工单归并治理 · 零扣分关闭',
+        eyebrowClass: 'scs-tag--warning',
+        title: '标记已由新单替代并关闭',
+        footerHint:
+          '确认后该退回工单将转为「已撤回」状态结束挂起，不扣减贡献值，并记入审核审计日志。',
+      };
     default:
       return {
         eyebrow: '',
@@ -359,6 +388,7 @@ function clearFeedbackErrors(): void {
   validationError.value = '';
   noteInvalid.value = false;
   internalNoteInvalid.value = false;
+  supersedeIdInvalid.value = false;
   if (props.submitError) {
     emit('clearError');
   }
@@ -423,6 +453,10 @@ async function focusPrimaryField(action: ReviewDrawerAction): Promise<void> {
     internalNoteEl.value?.focus();
     return;
   }
+  if (action === 'supersede') {
+    supersedeTargetEl.value?.focus();
+    return;
+  }
   if (action === 'approve') {
     if (isCourseMaterial.value && props.submission.submission.attachments.length > 0) {
       const firstAtt = props.submission.submission.attachments[0]!;
@@ -442,7 +476,8 @@ async function focusPrimaryField(action: ReviewDrawerAction): Promise<void> {
 
 function toggleAction(action: ReviewDrawerAction, event?: MouseEvent): void {
   if (isBusy.value) return;
-  if (action !== 'internalNote' && !canDecide.value) return;
+  if (action === 'supersede' && !canSupersede.value) return;
+  if (action !== 'internalNote' && action !== 'supersede' && !canDecide.value) return;
 
   const trigger =
     event?.currentTarget instanceof HTMLElement
@@ -528,9 +563,13 @@ function initFormFromSubmission(): void {
   approveNote.value = '';
   requestChangesNote.value = '';
   rejectNote.value = '';
+  supersededByIdText.value = '';
+  supersedeInternalNote.value = '';
+  supersedeAuthorNote.value = '';
   validationError.value = '';
   noteInvalid.value = false;
   internalNoteInvalid.value = false;
+  supersedeIdInvalid.value = false;
   markdownIssues.value = [];
   activeAction.value = null;
 
@@ -868,6 +907,54 @@ async function handleInternalNoteSubmit(): Promise<void> {
   emit('addComment', parsed.data.internalNote);
 }
 
+async function handleSupersedeSubmit(): Promise<void> {
+  if (props.pending || !canSupersede.value) return;
+  validationError.value = '';
+  supersedeIdInvalid.value = false;
+  noteInvalid.value = false;
+
+  const trimmedTargetId = supersededByIdText.value.trim();
+  if (trimmedTargetId) {
+    if (!uuidSchema.safeParse(trimmedTargetId).success) {
+      supersedeIdInvalid.value = true;
+      validationError.value =
+        '替代新工单 ID 请填写完整 UUID（如 8fa0472e-...），若仅知短编号可留空并在下方备注中说明。';
+      await nextTick();
+      supersedeTargetEl.value?.focus();
+      return;
+    }
+    if (trimmedTargetId.toLowerCase() === props.submission.submission.id.toLowerCase()) {
+      supersedeIdInvalid.value = true;
+      validationError.value = '替代新工单不能是当前退回工单本身。';
+      await nextTick();
+      supersedeTargetEl.value?.focus();
+      return;
+    }
+  }
+
+  const trimmedAuthorNote = supersedeAuthorNote.value.trim();
+  if (trimmedAuthorNote.length === 1) {
+    noteInvalid.value = true;
+    validationError.value = '致投稿人说明若填写需至少 2 个字，或留空不填。';
+    return;
+  }
+
+  const trimmedInternal = supersedeInternalNote.value.trim();
+  const candidate: SupersedeSubmissionInput = {
+    ...(trimmedTargetId ? { supersededBySubmissionId: trimmedTargetId } : {}),
+    ...(trimmedAuthorNote ? { noteToAuthor: trimmedAuthorNote } : {}),
+    ...(trimmedInternal ? { internalNote: trimmedInternal } : {}),
+  };
+
+  const parsed = supersedeSubmissionRequestSchema.safeParse(candidate);
+  if (!parsed.success) {
+    validationError.value = parsed.error.issues[0]?.message ?? '请检查填写的归并说明。';
+    return;
+  }
+
+  emit('supersede', parsed.data);
+}
+
 async function handleDrawerSubmit(): Promise<void> {
   if (activeAction.value === 'approve') {
     await handleApprove();
@@ -875,6 +962,8 @@ async function handleDrawerSubmit(): Promise<void> {
     await handleNoteDecision('requestChanges');
   } else if (activeAction.value === 'reject') {
     await handleNoteDecision('reject');
+  } else if (activeAction.value === 'supersede') {
+    await handleSupersedeSubmit();
   } else if (activeAction.value === 'internalNote') {
     await handleInternalNoteSubmit();
   }
@@ -944,6 +1033,19 @@ function handleDrawerTextareaKeydown(event: KeyboardEvent): void {
           @click="toggleAction('internalNote', $event)"
         >
           内部备注
+        </button>
+
+        <button
+          v-if="canSupersede"
+          type="button"
+          class="scs-btn scs-btn--secondary scs-decision-form__control-36 scs-decision-form__trigger-supersede"
+          :class="{ 'is-active': activeAction === 'supersede' }"
+          :aria-expanded="activeAction === 'supersede' ? 'true' : 'false'"
+          :aria-controls="drawerId"
+          :disabled="isBusy"
+          @click="toggleAction('supersede', $event)"
+        >
+          标记已由新单替代并关闭
         </button>
       </div>
     </div>
@@ -1474,6 +1576,89 @@ function handleDrawerTextareaKeydown(event: KeyboardEvent): void {
               />
             </div>
           </template>
+
+          <!-- ===============================================================
+               Drawer Mode 5: Supersede & Close (changes_requested replaced by new ticket)
+               =============================================================== -->
+          <template v-else-if="activeAction === 'supersede'">
+            <div class="scs-review-drawer__callout scs-review-drawer__callout--warning">
+              <p class="scs-review-drawer__callout-text">
+                当投稿同学未在当前退回工单上重交、而是另行提交了新工单时，可将其标记替代并关闭。关闭后转为「已撤回」，<strong>不产生任何驳回记录或积分扣减</strong>。
+              </p>
+            </div>
+
+            <div class="scs-review-drawer__field">
+              <label :for="supersedeTargetId" class="scs-review-drawer__label">
+                替代的新工单 UUID（选填）
+              </label>
+              <p :id="supersedeTargetHelpId" class="scs-review-drawer__help">
+                可粘贴新工单完整 UUID 进行双向审计关联；若仅知短编号（如
+                #SUB-XXXXXX），可留空并在下方备注说明。
+              </p>
+              <input
+                :id="supersedeTargetId"
+                ref="supersedeTargetEl"
+                v-model="supersededByIdText"
+                type="text"
+                name="supersededBySubmissionId"
+                class="scs-input scs-mono scs-decision-form__control-36"
+                placeholder="选填：如 8fa0472e-..."
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+                :disabled="pending"
+                :aria-invalid="supersedeIdInvalid ? 'true' : undefined"
+                :aria-describedby="supersedeTargetHelpId"
+                @input="clearFeedbackErrors"
+              />
+            </div>
+
+            <div class="scs-review-drawer__field">
+              <div class="scs-review-drawer__field-head">
+                <label :for="supersedeInternalId" class="scs-review-drawer__label">
+                  归并备注（仅维护组可见，选填）
+                </label>
+                <span class="scs-review-drawer__counter scs-tabular">
+                  {{ supersedeInternalNote.length }} / 2000
+                </span>
+              </div>
+              <textarea
+                :id="supersedeInternalId"
+                v-model="supersedeInternalNote"
+                name="supersedeInternalNote"
+                rows="3"
+                maxlength="2000"
+                class="scs-textarea scs-review-drawer__textarea scs-review-drawer__textarea--compact"
+                :disabled="pending"
+                placeholder="例如：投稿同学已通过 CLI 重新提交新工单并审核通过，关闭原退回旧单。"
+                @input="clearFeedbackErrors"
+                @keydown="handleDrawerTextareaKeydown"
+              />
+            </div>
+
+            <div class="scs-review-drawer__field">
+              <div class="scs-review-drawer__field-head">
+                <label :for="supersedeAuthorNoteId" class="scs-review-drawer__label">
+                  致投稿人说明（选填）
+                </label>
+                <span class="scs-review-drawer__counter scs-tabular">
+                  {{ supersedeAuthorNote.length }} / 1000
+                </span>
+              </div>
+              <textarea
+                :id="supersedeAuthorNoteId"
+                v-model="supersedeAuthorNote"
+                name="supersedeNoteToAuthor"
+                rows="3"
+                maxlength="1000"
+                class="scs-textarea scs-review-drawer__textarea scs-review-drawer__textarea--compact"
+                :disabled="pending"
+                placeholder="选填：如“你新提交的工单已收录，本旧单代为关闭归档”"
+                @input="clearFeedbackErrors"
+                @keydown="handleDrawerTextareaKeydown"
+              />
+            </div>
+          </template>
         </div>
 
         <!-- Inline Validation / Submission Alert -->
@@ -1530,6 +1715,16 @@ function handleDrawerTextareaKeydown(event: KeyboardEvent): void {
               :pending="pending"
             >
               确认直接驳回
+            </AsyncButton>
+
+            <AsyncButton
+              v-else-if="activeAction === 'supersede'"
+              type="submit"
+              kind="primary"
+              class="scs-decision-form__control-36 scs-decision-form__submit-supersede"
+              :pending="pending"
+            >
+              确认标记替代并关闭
             </AsyncButton>
 
             <AsyncButton

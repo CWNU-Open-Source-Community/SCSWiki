@@ -135,7 +135,7 @@ export const tools = [
     name: 'scswiki_submit_contribution',
     title: '新建投稿',
     description:
-      '新建投稿，默认只保存草稿。只有用户看过内容并明确同意时，才能把 submit、confirmPrivacy 和 confirmLicense 设为 true。payload 格式用 scswiki_validate_submission 获取。course_material 先建草稿，再上传文件，最后用 scswiki_revise_submission 提交。',
+      '新建投稿，默认只保存草稿。若是在按审核意见修改已退回的工单，请改用 scswiki_list_my_submissions 与 scswiki_revise_submission 在原工单修改重交，不要新建。只有用户看过内容并明确同意时，才能把 submit、confirmPrivacy 和 confirmLicense 设为 true。payload 格式用 scswiki_validate_submission 获取。course_material 先建草稿，再上传文件，最后用 scswiki_revise_submission 提交。',
     inputSchema: {
       type: 'object',
       properties: {

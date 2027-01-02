@@ -107,7 +107,9 @@ async function processEvent(
     const isC2C = !group;
     const user = group ? d.author.member_openid : (d.author.user_openid ?? d.author.id);
     if (!user || (group && !d.group_openid)) throw new Error('Missing sender');
-    const text = d.content.replace(/^\s*<@!?\w+>\s*/, '').trim() || '/help';
+    const text =
+      d.content.replace(/^\s*(?:<@!?\w+>|<qqbot-at-user\s+id="[^"]*"\s*\/>)\s*/i, '').trim() ||
+      '/help';
     const messageRefId = extractQqMessageRefId(event.d);
     const caller = botCommandRequestSchema.parse({
       text,

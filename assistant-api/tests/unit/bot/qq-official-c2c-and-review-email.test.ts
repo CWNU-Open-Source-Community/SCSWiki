@@ -10,13 +10,19 @@ import {
   sendQqProactiveUser,
 } from '../../../src/integrations/qq-official';
 import {
+  buildContributionDetailUrl,
+  buildContributionEditUrl,
   buildContributionsUrl,
+  buildDeterministicEmailMessageId,
+  buildQqOfficialApprovedPayload,
   buildQqOfficialChangesRequestedPayload,
   buildQqOfficialRejectedPrivatePayload,
   buildQqOfficialReviewAlertPayload,
   buildReviewItemUrl,
+  formatQqOfficialGroupAtTag,
   isValidQqOpenId,
 } from '../../../src/jobs/qq-notify';
+import { readEnv } from '../../../src/env';
 import {
   buildAuthorSubmissionStatusEmail,
   buildMaintainerReviewAlertEmail,
@@ -53,19 +59,45 @@ describe('QQ Official C2C proactive user delivery, changes_requested payload, qu
     }
 
     const contributionsUrl = buildContributionsUrl('https://scswiki.com');
+    const detailUrl = buildContributionDetailUrl(
+      'https://scswiki.com',
+      '1e755210-38d5-49d9-a5c5-e044b7194ddd',
+    );
+    const editUrl = buildContributionEditUrl(
+      'https://scswiki.com',
+      'course_material',
+      '1e755210-38d5-49d9-a5c5-e044b7194ddd',
+    );
+    expect(detailUrl).toBe(
+      'https://scswiki.com/account/contribution?id=1e755210-38d5-49d9-a5c5-e044b7194ddd',
+    );
+    expect(editUrl).toBe(
+      'https://scswiki.com/contribute/material?draft=1e755210-38d5-49d9-a5c5-e044b7194ddd',
+    );
+    expect(formatQqOfficialGroupAtTag('MEMBER_OPENID_9988AABBCCDD')).toBe(
+      '<qqbot-at-user id="MEMBER_OPENID_9988AABBCCDD" />',
+    );
+    expect(formatQqOfficialGroupAtTag(null)).toBe('');
+    expect(formatQqOfficialGroupAtTag('<@everyone>')).toBe('');
 
-    // 1. With member_openid: includes both <@member_openid> and sanitized display name, neutralizes URLs/injections
+    // 1. With member_openid: uses official <qqbot-at-user id="..." /> in Markdown (msg_type = 2) and clean plain text (no legacy <@...>)
     const withMember = buildQqOfficialChangesRequestedPayload({
       title: '操作系统实验报告 https://evil.example <@everyone> Node.js',
       authorName: '林知行 <@!all> admin@test.cn',
       memberOpenId: 'MEMBER_OPENID_9988AABBCCDD',
-      contributionsUrl,
+      contributionsUrl: detailUrl,
     });
-    expect(withMember.markdownWithLinks).toContain('<@MEMBER_OPENID_9988AABBCCDD> 林知行');
-    expect(withMember.markdownSafe).toContain('<@MEMBER_OPENID_9988AABBCCDD> 林知行');
-    expect(withMember.plainSafe).toContain(
-      '<@MEMBER_OPENID_9988AABBCCDD> 林知行 !all 〔邮箱略〕 同学',
+    expect(withMember.markdownWithLinks).toContain(
+      '<qqbot-at-user id="MEMBER_OPENID_9988AABBCCDD" /> 林知行',
     );
+    expect(withMember.markdownWithLinks).toContain(detailUrl);
+    expect(withMember.markdownSafe).toContain(
+      '<qqbot-at-user id="MEMBER_OPENID_9988AABBCCDD" /> 林知行',
+    );
+    expect(withMember.markdownWithLinks).not.toContain('<@MEMBER_OPENID_9988AABBCCDD>');
+    expect(withMember.plainSafe).toContain('林知行 !all 〔邮箱略〕 同学');
+    expect(withMember.plainSafe).not.toContain('qqbot-at-user');
+    expect(withMember.plainSafe).not.toContain('<@');
     expect(withMember.plainSafe).not.toContain('admin@test.cn');
     expect(withMember.markdownSafe).not.toContain('evil.example');
     expect(withMember.markdownSafe).not.toContain('@everyone');
@@ -78,15 +110,57 @@ describe('QQ Official C2C proactive user delivery, changes_requested payload, qu
       }),
     ).not.toThrow();
 
-    // 2. Bound via C2C user_openid only (no member_openid): cleanly displays sanitized author name without broken <@>
+    // 1b. Approved "新贡献已上线" card: bound (@ present), unbound (plain name), opted-out (no @ and no name)
+    const approvedBound = buildQqOfficialApprovedPayload({
+      title: '计算机网络复习导图',
+      type: 'course_material',
+      points: 40,
+      pageUrl: 'https://scswiki.com/materials/computer-network',
+      authorName: '林知行',
+      memberOpenId: 'MEMBER_OPENID_9988AABBCCDD',
+    });
+    expect(approvedBound.markdownWithLinks).toContain(
+      '• **贡献者**：<qqbot-at-user id="MEMBER_OPENID_9988AABBCCDD" /> 林知行',
+    );
+    expect(approvedBound.markdownSafe).toContain(
+      '• **贡献者**：<qqbot-at-user id="MEMBER_OPENID_9988AABBCCDD" /> 林知行',
+    );
+    expect(approvedBound.plainSafe).toContain('🎉 恭喜 林知行！');
+    expect(approvedBound.plainSafe).not.toContain('qqbot-at-user');
+
+    const approvedUnbound = buildQqOfficialApprovedPayload({
+      title: '计算机网络复习导图',
+      type: 'course_material',
+      points: 40,
+      pageUrl: 'https://scswiki.com/materials/computer-network',
+      authorName: '林知行',
+      memberOpenId: null,
+    });
+    expect(approvedUnbound.markdownWithLinks).toContain('• **贡献者**：林知行');
+    expect(approvedUnbound.markdownWithLinks).not.toContain('qqbot-at-user');
+    expect(approvedUnbound.markdownWithLinks).not.toContain('<@');
+
+    const approvedOptedOut = buildQqOfficialApprovedPayload({
+      title: '计算机网络复习导图',
+      type: 'course_material',
+      points: 40,
+      pageUrl: 'https://scswiki.com/materials/computer-network',
+      authorName: null,
+      memberOpenId: 'MEMBER_OPENID_9988AABBCCDD',
+    });
+    expect(approvedOptedOut.markdownWithLinks).not.toContain('贡献者');
+    expect(approvedOptedOut.markdownWithLinks).not.toContain('qqbot-at-user');
+
+    // 2. Bound via C2C user_openid only (no member_openid): cleanly displays sanitized author name without broken <@> or <qqbot-at-user>
     const withoutMember = buildQqOfficialChangesRequestedPayload({
       title: '编译原理词法分析笔记',
       authorName: '周同学',
       memberOpenId: null,
-      contributionsUrl,
+      contributionsUrl: detailUrl,
     });
     expect(withoutMember.markdownSafe).toContain('• **提醒同学**：周同学');
     expect(withoutMember.markdownSafe).not.toContain('<@');
+    expect(withoutMember.markdownSafe).not.toContain('qqbot-at-user');
     expect(withoutMember.plainSafe).toContain('周同学 同学');
     expect(() =>
       assertQqSafe({
@@ -114,15 +188,15 @@ describe('QQ Official C2C proactive user delivery, changes_requested payload, qu
     ).not.toThrow();
   });
 
-  it('classifies Tencent monthly quota & permission codes as non-retryable and stops tier fallback without poisoning block cache', async () => {
-    for (const quotaCode of [304045, 304046, 304023, 22009, 40034130]) {
+  it('classifies Tencent proactive quota/rate-limit (40034100) & user-reject/permission (40054013) codes as non-retryable and stops tier fallback without poisoning block cache', async () => {
+    for (const quotaCode of [304045, 304046, 304023, 22009, 40034100, 40034130]) {
       expect(classifyQqProactiveCode(quotaCode)).toEqual({
         kind: 'quota_exhausted',
         retryable: false,
         reason: `qq_quota_exhausted_${quotaCode}`,
       });
     }
-    for (const permCode of [11253, 11254, 40034101, 40034111, 40054005]) {
+    for (const permCode of [11253, 11254, 40034101, 40034111, 40054005, 40054013]) {
       expect(classifyQqProactiveCode(permCode)).toEqual({
         kind: 'permission_denied',
         retryable: false,
@@ -352,7 +426,22 @@ describe('QQ Official C2C proactive user delivery, changes_requested payload, qu
     expect(approvedMail.text).toContain('https://scswiki.com/materials/computer-os');
     expect(approvedMail.html).toContain('+40 贡献值');
 
-    // Author changes_requested email with XSS payload in noteToAuthor -> strictly escaped
+    // Author changes_requested email with XSS payload in noteToAuthor -> strictly escaped + deep-links to in-place editUrl & detailUrl
+    const msgId = buildDeterministicEmailMessageId(
+      `status:${subId}:1:request_changes`,
+      'email:author:u-1',
+      'https://scswiki.com',
+    );
+    expect(msgId).toMatch(/^<scswiki-[0-9a-f]{32}@scswiki\.com>$/);
+    expect(
+      buildDeterministicEmailMessageId(
+        `status:${subId}:1:request_changes`,
+        'email:author:u-1',
+        'http://127.0.0.1:5173',
+      ),
+    ).toBe(msgId);
+    expect(readEnv({}).gitSyncMinIntervalSeconds).toBe(60);
+
     const changesMail = buildAuthorSubmissionStatusEmail({
       to: 'student@stu.cwnu.edu.cn',
       action: 'request_changes',
@@ -362,10 +451,20 @@ describe('QQ Official C2C proactive user delivery, changes_requested payload, qu
       type: 'faq_guide',
       authorDisplayName: '林知行',
       contributionsUrl: 'https://scswiki.com/account/contributions',
+      detailUrl: `https://scswiki.com/account/contribution?id=${subId}`,
+      editUrl: `https://scswiki.com/contribute/faq?draft=${subId}`,
       noteToAuthor: '请修改第 2 段：\n<script>alert("xss")</script> & 补充来源链接',
+      messageId: msgId,
     });
     expect(changesMail.subject).toContain('待修改');
-    expect(changesMail.text).toContain('https://scswiki.com/account/contributions');
+    expect(changesMail.messageId).toBe(msgId);
+    expect(changesMail.text).toContain(`https://scswiki.com/contribute/faq?draft=${subId}`);
+    expect(changesMail.text).toContain(`https://scswiki.com/account/contribution?id=${subId}`);
+    expect(changesMail.text).toContain(
+      '请直接在原工单上修改重交（如使用 CLI / MCP，请直接修订原工单编号 #SUB-194DDD），无需新建投稿。',
+    );
+    expect(changesMail.html).toContain(`https://scswiki.com/contribute/faq?draft=${subId}`);
+    expect(changesMail.html).toContain(`https://scswiki.com/account/contribution?id=${subId}`);
     expect(changesMail.html).toContain('&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;');
     expect(changesMail.html).not.toContain('<script>alert("xss")</script>');
   });

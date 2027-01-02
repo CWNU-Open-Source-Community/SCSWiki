@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { assertQqSafe, toQqSafeText, type SubmissionType } from '@scswiki/shared';
 import { cardText } from '../bot/proactive-card';
 import { buildKeyboardPair, mdLink } from '../bot/qq-markdown';
@@ -41,10 +42,30 @@ const SUBMISSION_TYPE_LABELS: Record<SubmissionType, string> = {
   faq_guide: '补充问答/指南',
 };
 
+const SUBMISSION_EDIT_SLUGS: Record<SubmissionType, string> = {
+  course_material: 'material',
+  event_entry: 'event',
+  page_revision: 'revise',
+  faq_guide: 'faq',
+  quick_fix: 'fix',
+};
+
 const QQ_SAFE_OPENID_RE = /^[A-Za-z0-9_-]{4,128}$/;
 
 export function isValidQqOpenId(candidate: unknown): candidate is string {
   return typeof candidate === 'string' && QQ_SAFE_OPENID_RE.test(candidate);
+}
+
+/**
+ * Formats an official QQ Bot v2 group Markdown `@user` tag (`msg_type = 2` only).
+ * Per official QQ Bot docs (`text-chain.html` / `markdown.html`), group `@` MUST use
+ * `<qqbot-at-user id="<member_openid>" />` (legacy `<@openid>` is deprecated and triggers
+ * "升级版本后可用" in QQ group clients, and `msg_type = 0` plain text does not support group `@`).
+ */
+export function formatQqOfficialGroupAtTag(memberOpenId?: string | null): string {
+  return memberOpenId && isValidQqOpenId(memberOpenId)
+    ? `<qqbot-at-user id="${memberOpenId}" />`
+    : '';
 }
 
 export function formatSubmissionTicketCode(id: string): string {
@@ -69,6 +90,43 @@ export function buildSubmissionPageUrl(
 
 export function buildContributionsUrl(siteOrigin: string | undefined): string {
   return new URL('/account/contributions', normalizeSiteOrigin(siteOrigin)).href;
+}
+
+export function buildContributionDetailUrl(
+  siteOrigin: string | undefined,
+  submissionId: string,
+): string {
+  return `${normalizeSiteOrigin(siteOrigin)}/account/contribution?id=${encodeURIComponent(submissionId)}`;
+}
+
+export function buildContributionEditUrl(
+  siteOrigin: string | undefined,
+  type: SubmissionType,
+  submissionId: string,
+): string {
+  const slug = SUBMISSION_EDIT_SLUGS[type] ?? 'faq';
+  return `${normalizeSiteOrigin(siteOrigin)}/contribute/${slug}?draft=${encodeURIComponent(submissionId)}`;
+}
+
+export function buildDeterministicEmailMessageId(
+  dedupeKey: string,
+  targetKey: string,
+  siteOrigin?: string,
+): string {
+  const digest = createHash('sha256')
+    .update(`${dedupeKey}:${targetKey}`)
+    .digest('hex')
+    .slice(0, 32);
+  let domain = 'scswiki.com';
+  try {
+    const candidate = new URL(normalizeSiteOrigin(siteOrigin)).hostname.toLowerCase();
+    if (/^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(candidate)) {
+      domain = candidate;
+    }
+  } catch {
+    domain = 'scswiki.com';
+  }
+  return `<scswiki-${digest}@${domain}>`;
 }
 
 export function buildReviewItemUrl(siteOrigin: string | undefined, submissionId: string): string {
@@ -123,7 +181,7 @@ export function buildChangesRequestedOneBotSegments(input: {
   return [
     onebotAt(input.mentionQq),
     onebotText(
-      ` 你提交的《${safeTitle}》收到了审核修改意见，请前往 ${input.contributionsUrl} 查看并修改重交。`,
+      ` 你提交的《${safeTitle}》收到了审核修改意见，请前往 ${input.contributionsUrl} 查看并在原工单修改重交。`,
     ),
   ];
 }
@@ -200,7 +258,7 @@ async function claimDeliveryTarget(
      WHERE bot_submission_deliveries.status = 'failed'
         OR (
           bot_submission_deliveries.status = 'pending'
-          AND bot_submission_deliveries.updated_at < now() - interval '25 seconds'
+          AND bot_submission_deliveries.updated_at < now() - interval '45 seconds'
         )
      RETURNING attempts`,
     [dedupeKey, targetKey],
@@ -514,9 +572,12 @@ export async function resolveUserDeliverableEmail(db: Sql, userId: string): Prom
   return null;
 }
 
-async function resolveActiveMaintainerIds(db: Sql, excludeAuthorId: string): Promise<string[]> {
-  const rows = await db.query<{ id: string }>(
-    `SELECT id
+async function resolveActiveMaintainerIds(
+  ctx: Context,
+  excludeAuthorId: string,
+): Promise<string[]> {
+  const rows = await ctx.db.query<{ id: string; handle: string }>(
+    `SELECT id, handle
      FROM users
      WHERE status = 'active'
        AND role IN ('reviewer', 'admin')
@@ -524,7 +585,7 @@ async function resolveActiveMaintainerIds(db: Sql, excludeAuthorId: string): Pro
      ORDER BY id ASC`,
     [excludeAuthorId],
   );
-  return rows.map((r) => r.id);
+  return rows.filter((r) => !isReviewOnlyHandle(ctx, r.handle)).map((r) => r.id);
 }
 
 export function buildQqOfficialApprovedPayload(input: {
@@ -533,15 +594,18 @@ export function buildQqOfficialApprovedPayload(input: {
   points: number;
   pageUrl: string;
   authorName: string | null;
+  memberOpenId?: string | null;
 }): QqSmartPayload {
   const safeTitle = cardText(input.title, 60);
   const typeLabel = SUBMISSION_TYPE_LABELS[input.type] ?? input.type;
   const points = Math.max(0, Math.trunc(input.points));
   const safeAuthor = input.authorName ? cardText(input.authorName, 24) : '';
+  const atTag = safeAuthor ? formatQqOfficialGroupAtTag(input.memberOpenId) : '';
+  const contributorDisplay = atTag ? `${atTag} ${safeAuthor}` : safeAuthor;
   const hardBreak = '  \n';
 
   const lines = [
-    ...(safeAuthor ? [`• **贡献者**：${safeAuthor}`] : []),
+    ...(contributorDisplay ? [`• **贡献者**：${contributorDisplay}`] : []),
     `• **标题**：《${safeTitle}》`,
     `• **类型**：${typeLabel}`,
     `• **奖励**：+${points} 贡献值`,
@@ -586,27 +650,27 @@ export function buildQqOfficialChangesRequestedPayload(input: {
 }): QqSmartPayload {
   const safeTitle = cardText(input.title, 60) || '未命名投稿';
   const safeAuthor = cardText(input.authorName, 24) || '同学';
-  const mention =
-    input.memberOpenId && isValidQqOpenId(input.memberOpenId) ? `<@${input.memberOpenId}> ` : '';
+  const atTag = formatQqOfficialGroupAtTag(input.memberOpenId);
+  const markdownMention = atTag ? `${atTag} ` : '';
   const hardBreak = '  \n';
 
   const lines = [
-    `• **提醒同学**：${mention}${safeAuthor}`,
+    `• **提醒同学**：${markdownMention}${safeAuthor}`,
     `• **标题**：《${safeTitle}》`,
-    '• **进度**：收到审核修改意见，请修改后重新提交',
+    '• **进度**：收到审核修改意见，请在原工单修改后重新提交',
   ];
   const body = `### 📝 投稿待修改提醒\n\n${lines.join(hardBreak)}`;
-  const markdownWithLinks = `${body}\n\n> 📍 操作指引：${mdLink('前往站内「我的贡献」查看并修改重交', input.contributionsUrl)}`;
-  const markdownSafe = `${body}\n\n> 💡 请登录 scswiki 点 com 前往站内「我的贡献」查看并修改重交`;
+  const markdownWithLinks = `${body}\n\n> 📍 操作指引：${mdLink('查看该工单详情并在原单修改重交', input.contributionsUrl)}`;
+  const markdownSafe = `${body}\n\n> 💡 请登录 scswiki 点 com 前往站内「我的贡献」打开原工单查看意见并修改重交`;
   const plainSafe = toQqSafeText(
     [
-      `📝 投稿修改提醒：${mention}${safeAuthor} 同学，你提交的《${safeTitle}》有审核修改意见。`,
-      '• 请前往 scswiki 点 com 站内「我的贡献」查看详情并修改重交。',
+      `📝 投稿修改提醒：${safeAuthor} 同学，你提交的《${safeTitle}》有审核修改意见。`,
+      '• 请前往 scswiki 点 com 站内「我的贡献」在原工单查看详情并修改重交。',
     ].join('\n'),
   );
   const keyboards = buildKeyboardPair(
     [
-      { kind: 'url', label: '我的贡献', url: input.contributionsUrl, style: 4 },
+      { kind: 'url', label: '查看工单', url: input.contributionsUrl, style: 4 },
       { kind: 'cmd', label: '我的名片', data: '/me', style: 1 },
       { kind: 'cmd', label: '查看指令', data: '/help', style: 0 },
     ],
@@ -823,7 +887,7 @@ async function deliverToQqOfficialC2cTarget(
 
   try {
     await limit(ctx, 'qq.proactive.user', target.userId, 20, 60);
-    await limit(ctx, 'qq.proactive.user.daily', target.userId, 500, 86400);
+    await limit(ctx, 'qq.proactive.user.daily', target.userId, 1000, 86400);
   } catch {
     await markTargetFailed(ctx.db, dedupeKey, targetKey, 'qq_presend_rate_or_redis');
     return { sent: false, retryableFailure: true };
@@ -882,6 +946,8 @@ async function deliverAuthorSubmissionStatusEmail(
     points: number;
     pageUrl: string;
     contributionsUrl: string;
+    detailUrl?: string;
+    editUrl?: string;
     authorId: string;
     authorDisplayName: string;
     authorStatus: string;
@@ -924,8 +990,11 @@ async function deliverAuthorSubmissionStatusEmail(
     points: input.points,
     pageUrl: input.pageUrl,
     contributionsUrl: input.contributionsUrl,
+    ...(input.detailUrl ? { detailUrl: input.detailUrl } : {}),
+    ...(input.editUrl ? { editUrl: input.editUrl } : {}),
     noteToAuthor: reviewRow?.note_to_author ?? null,
     siteOrigin: ctx.env.siteOrigin,
+    messageId: buildDeterministicEmailMessageId(dedupeKey, targetKey, ctx.env.siteOrigin),
   });
 
   try {
@@ -1001,6 +1070,8 @@ export async function runSubmissionStatusNotify(
   const onebotConfig = qqEnabled ? getOneBotConfig(ctx) : null;
   const boundQq = qqEnabled ? await resolveUserBoundOneBotQq(ctx, row.author_id) : null;
   const contributionsUrl = buildContributionsUrl(ctx.env.siteOrigin);
+  const detailUrl = buildContributionDetailUrl(ctx.env.siteOrigin, row.id);
+  const editUrl = buildContributionEditUrl(ctx.env.siteOrigin, row.type, row.id);
   const pageUrl = buildSubmissionPageUrl(ctx.env.siteOrigin, row.page_path);
   const points = row.awarded_points ?? 0;
 
@@ -1102,7 +1173,7 @@ export async function runSubmissionStatusNotify(
         if (onebotGroups.length > 0) {
           const segments = buildChangesRequestedOneBotSegments({
             title: row.title,
-            contributionsUrl,
+            contributionsUrl: detailUrl,
             mentionQq: boundQq,
           });
 
@@ -1153,7 +1224,7 @@ export async function runSubmissionStatusNotify(
                 title: row.title,
                 authorName: row.author_display_name,
                 memberOpenId: binding.memberOpenId,
-                contributionsUrl,
+                contributionsUrl: detailUrl,
               });
             },
             'submission_notify_enabled',
@@ -1172,6 +1243,8 @@ export async function runSubmissionStatusNotify(
       points,
       pageUrl,
       contributionsUrl,
+      detailUrl,
+      editUrl,
       authorId: row.author_id,
       authorDisplayName: row.author_display_name,
       authorStatus: row.author_status,
@@ -1236,21 +1309,34 @@ export async function runSubmissionStatusNotify(
 
       const qqOfficialGroups = await resolveQqOfficialGroups(ctx, 'submission');
       if (qqOfficialGroups.length > 0) {
-        const qqPayload = buildQqOfficialApprovedPayload({
-          title: row.title,
-          type: row.type,
-          points,
-          pageUrl,
-          authorName: allowPublicCredit ? row.author_display_name : null,
-        });
+        const authorQqBindingsByClient = allowPublicCredit
+          ? await resolveUserQqOfficialBindingsByClient(ctx, row.author_id)
+          : new Map<string, QqOfficialAuthorGroupBinding>();
+        let mentionedOfficialAuthor = false;
         const qqOutcome = await deliverToQqOfficialGroups(
           ctx,
           dedupeKey,
           qqOfficialGroups,
-          qqPayload,
+          (target) => {
+            const memberOpenId = allowPublicCredit
+              ? (authorQqBindingsByClient.get(target.clientId)?.memberOpenId ?? null)
+              : null;
+            if (memberOpenId) mentionedOfficialAuthor = true;
+            return buildQqOfficialApprovedPayload({
+              title: row.title,
+              type: row.type,
+              points,
+              pageUrl,
+              authorName: allowPublicCredit ? row.author_display_name : null,
+              memberOpenId,
+            });
+          },
           'submission_notify_enabled',
         );
         retryableFailures += qqOutcome.retryableFailures;
+        if (qqOutcome.sent > 0 && mentionedOfficialAuthor) {
+          sentMentionToGroup = true;
+        }
       }
 
       if (sentMentionToGroup) {
@@ -1332,7 +1418,7 @@ export async function runMaintainerReviewAlert(
   const [onebotGroups, qqOfficialGroups, maintainerIds] = await Promise.all([
     resolveOneBotGroups(ctx, 'review'),
     resolveQqOfficialGroups(ctx, 'review'),
-    resolveActiveMaintainerIds(ctx.db, row.author_id),
+    resolveActiveMaintainerIds(ctx, row.author_id),
   ]);
 
   const dedupeKey = `review:${submissionId}:${revisionNo}`;
@@ -1412,6 +1498,7 @@ export async function runMaintainerReviewAlert(
       isC2C: true,
     });
     const emailReady = canSendReviewEmails(ctx.env);
+    const seenMaintainerEmails = new Set<string>();
 
     for (const maintainerId of maintainerIds) {
       // 3a. QQ Official C2C DM (`user_openid`)
@@ -1449,34 +1536,52 @@ export async function runMaintainerReviewAlert(
         }
       }
 
-      // 3c. Maintainer pending-review email fallback (`email:reviewer:<userId>`)
+      // 3c. Maintainer pending-review email fallback (deduplicated by normalized email address)
       if (emailReady) {
         const maintainerEmail = await resolveUserDeliverableEmail(ctx.db, maintainerId);
-        if (maintainerEmail) {
-          const targetKey = `email:reviewer:${maintainerId}`;
-          const claimState = await claimDeliveryTarget(ctx.db, dedupeKey, targetKey);
-          if (claimState === 'in_flight') {
-            retryableFailures += 1;
-          } else if (claimState === 'claimed') {
-            const mail = buildMaintainerReviewAlertEmail({
-              to: maintainerEmail,
-              ticketCode: formatSubmissionTicketCode(row.id),
-              submissionId: row.id,
-              revisionNo: row.revision_no,
-              title: row.title,
-              type: row.type,
-              authorDisplayName: row.author_display_name,
-              isAnonymous,
-              attachmentCount: row.attachment_count,
-              reviewUrl,
-              siteOrigin: ctx.env.siteOrigin,
-            });
-            try {
-              await sendMail(ctx.env, mail);
-              await markTargetSent(ctx.db, dedupeKey, targetKey);
-            } catch {
-              await markTargetFailed(ctx.db, dedupeKey, targetKey, 'smtp_send_failed');
+        if (maintainerEmail && !seenMaintainerEmails.has(maintainerEmail)) {
+          seenMaintainerEmails.add(maintainerEmail);
+          const legacyTargetKey = `email:reviewer:${maintainerId}`;
+          const [legacySettled] = await ctx.db.query<{ status: string }>(
+            `SELECT status FROM bot_submission_deliveries
+             WHERE dedupe_key = $1 AND target_key = $2 AND status IN ('sent', 'skipped')`,
+            [dedupeKey, legacyTargetKey],
+          );
+          if (!legacySettled) {
+            const addrHash = createHash('sha256')
+              .update(maintainerEmail)
+              .digest('hex')
+              .slice(0, 32);
+            const targetKey = `email:reviewer_addr:${addrHash}`;
+            const claimState = await claimDeliveryTarget(ctx.db, dedupeKey, targetKey);
+            if (claimState === 'in_flight') {
               retryableFailures += 1;
+            } else if (claimState === 'claimed') {
+              const mail = buildMaintainerReviewAlertEmail({
+                to: maintainerEmail,
+                ticketCode: formatSubmissionTicketCode(row.id),
+                submissionId: row.id,
+                revisionNo: row.revision_no,
+                title: row.title,
+                type: row.type,
+                authorDisplayName: row.author_display_name,
+                isAnonymous,
+                attachmentCount: row.attachment_count,
+                reviewUrl,
+                siteOrigin: ctx.env.siteOrigin,
+                messageId: buildDeterministicEmailMessageId(
+                  dedupeKey,
+                  targetKey,
+                  ctx.env.siteOrigin,
+                ),
+              });
+              try {
+                await sendMail(ctx.env, mail);
+                await markTargetSent(ctx.db, dedupeKey, targetKey);
+              } catch {
+                await markTargetFailed(ctx.db, dedupeKey, targetKey, 'smtp_send_failed');
+                retryableFailures += 1;
+              }
             }
           }
         }

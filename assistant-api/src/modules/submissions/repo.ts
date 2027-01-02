@@ -51,7 +51,11 @@ export async function detail(
     note_to_author: string | null;
     created_at: Date;
   }>(
-    `SELECT action,note_to_author,created_at FROM moderation_reviews WHERE submission_id=$1 AND action IN ('approve','reject','request_changes') ORDER BY created_at DESC,id DESC LIMIT 1`,
+    `SELECT action,note_to_author,created_at
+     FROM moderation_reviews
+     WHERE submission_id=$1
+       AND (action IN ('approve','reject','request_changes') OR (action='comment' AND note_to_author IS NOT NULL))
+     ORDER BY created_at DESC,id DESC LIMIT 1`,
     [s.id],
   );
   if (

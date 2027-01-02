@@ -546,6 +546,7 @@ onMounted(() => {
       :conflict="Boolean(draft.conflictError.value)"
       :cooldown="cooldownSeconds"
       :field-labels="FIELD_LABELS"
+      :remote-detail="draft.remoteDetail.value"
       @save="handleSaveDraft"
       @submit="handleSubmit"
       @discard="handleDiscard"
@@ -553,7 +554,7 @@ onMounted(() => {
       @keep-local="draft.keepLocal"
     >
       <template #header>
-        <FormTypeTabs current="course_material" />
+        <FormTypeTabs current="course_material" :active-draft="draft.remoteDetail.value" />
       </template>
 
       <div

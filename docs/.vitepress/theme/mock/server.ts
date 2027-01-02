@@ -10,6 +10,7 @@ import type { Attachment } from '@scswiki/shared/contracts/attachments';
 import {
   adminGitClaimDecisionRequestSchema,
   adminGitClaimsQuerySchema,
+  supersedeSubmissionRequestSchema,
   type AdminGitClaimItem,
   type AdminSubmissionDetail,
   type GitSyncJob,
@@ -1708,7 +1709,24 @@ async function dispatchMockRequest(
     if (!detail) {
       throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
     }
-    return cloneDeep(detail);
+    const authorOpenChangesRequested = [...store.adminDetails.values()]
+      .filter(
+        (other) =>
+          other.submission.id !== id &&
+          other.author.handle === detail.author.handle &&
+          other.submission.status === 'changes_requested',
+      )
+      .map((other) => ({
+        id: other.submission.id,
+        type: other.submission.type,
+        title: other.submission.title,
+        currentRevisionNo: other.submission.currentRevisionNo,
+        updatedAt: other.submission.updatedAt,
+      }));
+    return {
+      ...cloneDeep(detail),
+      authorOpenChangesRequested,
+    };
   }
 
   const adminClaimMatch = /^\/api\/v1\/admin\/submissions\/([^/]+)\/claim$/.exec(path);
@@ -1885,6 +1903,7 @@ async function dispatchMockRequest(
       kind: decision === 'reject' ? 'submission.rejected' : 'submission.changes_requested',
       payload: {
         submissionId: id,
+        type: detail.submission.type,
         title: detail.submission.title,
         noteToAuthor,
       },
@@ -1897,6 +1916,137 @@ async function dispatchMockRequest(
       submission: {
         id,
         status: nextStatus,
+        awardedPoints: null,
+        gitSyncStatus: 'not_required',
+      },
+    };
+  }
+
+  const adminSupersedeMatch = /^\/api\/v1\/admin\/submissions\/([^/]+)\/supersede$/.exec(path);
+  if (method === 'POST' && adminSupersedeMatch) {
+    const reviewer = requireReviewerUser();
+    const id = decodeURIComponent(adminSupersedeMatch[1]!);
+    const detail = store.adminDetails.get(id);
+    if (!detail) {
+      throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
+    }
+    if (detail.author.handle === reviewer.handle) {
+      throw new ApiError({
+        kind: 'forbidden',
+        status: 403,
+        code: 'self_review_forbidden',
+      });
+    }
+    if (detail.submission.status !== 'changes_requested') {
+      throw new ApiError({
+        kind: 'conflict',
+        status: 409,
+        code: 'invalid_state',
+      });
+    }
+    const parsedBody = supersedeSubmissionRequestSchema.safeParse(body);
+    if (!parsedBody.success) {
+      throw new ApiError({
+        kind: 'validation',
+        status: 400,
+        code: 'validation_failed',
+        serverMessage: parsedBody.error.issues[0]?.message ?? '审核参数未通过校验。',
+      });
+    }
+    const input = parsedBody.data;
+    if (input.supersededBySubmissionId) {
+      if (input.supersededBySubmissionId === id) {
+        throw new ApiError({
+          kind: 'validation',
+          status: 400,
+          code: 'validation_failed',
+          serverMessage: '替代工单不能是当前工单本身。',
+        });
+      }
+      const replacement =
+        store.adminDetails.get(input.supersededBySubmissionId) ??
+        store.submissions.get(input.supersededBySubmissionId);
+      if (!replacement) {
+        throw new ApiError({ kind: 'not_found', status: 404, code: 'not_found' });
+      }
+    }
+
+    const stamp = nowIso();
+    const cleanReplacementSuffix = input.supersededBySubmissionId
+      ? `#SUB-${input.supersededBySubmissionId
+          .replace(/[^a-zA-Z0-9]/g, '')
+          .toUpperCase()
+          .slice(-6)}`
+      : null;
+    const prefixNote = cleanReplacementSuffix
+      ? `已标记由新工单 ${cleanReplacementSuffix}（${input.supersededBySubmissionId}）替代并关闭。`
+      : '已标记由新提交工单替代并关闭。';
+    const combinedInternalNote = input.internalNote
+      ? `${prefixNote} ${input.internalNote}`
+      : prefixNote;
+    const defaultAuthorNote = cleanReplacementSuffix
+      ? `该退回待修改工单已由你的新工单 ${cleanReplacementSuffix} 替代并归档关闭（无需再次在原单重交，不扣减贡献值）。`
+      : '该退回待修改工单已标记由新提交工单替代并归档关闭（无需再次在原单重交，不扣减贡献值）。';
+    const customAuthorNote = input.noteToAuthor?.trim() || '';
+    const authorVisibleNote = customAuthorNote
+      ? `${defaultAuthorNote}\n${customAuthorNote}`.slice(0, 1000)
+      : defaultAuthorNote;
+
+    detail.submission.status = 'withdrawn';
+    detail.submission.awardedPoints = null;
+    detail.submission.gitSyncStatus = 'not_required';
+    detail.submission.lockVersion += 1;
+    detail.submission.updatedAt = stamp;
+    detail.submission.latestReview = {
+      action: 'comment',
+      noteToAuthor: authorVisibleNote,
+      createdAt: stamp,
+    };
+    detail.claim = null;
+    detail.history.push({
+      action: 'comment',
+      revisionNo: detail.submission.currentRevisionNo || 1,
+      reviewer: reviewer.displayName,
+      noteToAuthor: authorVisibleNote,
+      internalNote: combinedInternalNote,
+      createdAt: stamp,
+    });
+
+    const sub = store.submissions.get(id);
+    if (sub) {
+      sub.status = 'withdrawn';
+      sub.awardedPoints = null;
+      sub.gitSyncStatus = 'not_required';
+      sub.lockVersion += 1;
+      sub.updatedAt = stamp;
+      sub.latestReview = {
+        action: 'comment',
+        noteToAuthor: authorVisibleNote,
+        createdAt: stamp,
+      };
+    }
+    store.notifications.unshift({
+      id: makeUuid(),
+      kind: 'submission.changes_requested',
+      payload: {
+        submissionId: id,
+        type: detail.submission.type,
+        revisionNo: detail.submission.currentRevisionNo || 1,
+        title: detail.submission.title,
+        resolution: 'superseded',
+        supersededBySubmissionId: input.supersededBySubmissionId ?? null,
+        replacementTicketCode: cleanReplacementSuffix,
+        noteToAuthor: authorVisibleNote,
+      },
+      readAt: null,
+      createdAt: stamp,
+    });
+    store.queue = store.queue.filter((q) => q.id !== id);
+
+    return {
+      submission: {
+        id,
+        status: 'withdrawn',
         awardedPoints: null,
         gitSyncStatus: 'not_required',
       },
@@ -1998,8 +2148,13 @@ async function dispatchMockRequest(
 
   if (method === 'GET' && path === ROUTES.adminGitSync) {
     requireReviewerUser();
+    const mockGitSyncConfig = {
+      enabled: true,
+      autoMerge: true,
+      minIntervalSeconds: 60,
+    };
     if (isEmpty) {
-      return { items: [], nextCursor: null };
+      return { items: [], nextCursor: null, gitSync: mockGitSyncConfig };
     }
     let list = [...store.gitSyncJobs];
     if (typeof query.status === 'string' && query.status) {
@@ -2008,6 +2163,24 @@ async function dispatchMockRequest(
     return {
       items: cloneDeep(list),
       nextCursor: null,
+      gitSync: mockGitSyncConfig,
+    };
+  }
+
+  if (method === 'GET' && path === ROUTES.adminSystem) {
+    requireAdminUser();
+    return {
+      redis: 'ok' as const,
+      storage: 'ok' as const,
+      worker: { lastHeartbeatAt: nowIso() },
+      overlay: { activePatches: 1, pendingEmbeddings: 0 },
+      index: { gitCommit: '06f6664', chunks: 240 },
+      outbox: { due: 0, dead: 0 },
+      gitSync: {
+        enabled: true,
+        autoMerge: true,
+        minIntervalSeconds: 60,
+      },
     };
   }
 
@@ -2223,8 +2396,10 @@ export const mockClient: ApiClient = {
       !isLoginBypassEndpoint(path) &&
       (isMutation || isProtectedReadEndpoint(path))
     ) {
-      persistAuthRole('anonymous');
-      await markClientSessionAnonymous();
+      if (!options.passiveAuth) {
+        persistAuthRole('anonymous');
+        await markClientSessionAnonymous();
+      }
       throw new ApiError({
         kind: 'unauthenticated',
         status: 401,

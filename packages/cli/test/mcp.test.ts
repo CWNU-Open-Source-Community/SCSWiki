@@ -1288,5 +1288,36 @@ describe('scswiki MCP 双协议期、帧边界、stdout 纯净度与 9 工具全
       // stdin close -> exit 0 within 2s
       await mcp.closeAndExpectZero(2000);
     });
+
+    it('当账号已有 changes_requested 退回工单时，scswiki_submit_contribution 返回非阻塞 hint 引导改用 scswiki_revise_submission', async () => {
+      const token = fake.issueToken().token;
+      const returned = fake.seedSubmission({
+        payload: validPayloads.faq,
+        status: 'changes_requested',
+        submittedVia: 'mcp',
+      });
+      const expectedCode = `#SUB-${returned.id
+        .replace(/[^a-zA-Z0-9]/g, '')
+        .toUpperCase()
+        .slice(-6)}`;
+
+      const api = new Api('mcp', fake.apiUrl, new AbortController().signal, token);
+      const created = await callTool(api, [workDir], 'scswiki_submit_contribution', {
+        payload: validPayloads.faq,
+      });
+      expect(created.isError).toBe(false);
+      expect(created.structuredContent).toMatchObject({
+        status: 'draft',
+        warnings: expect.arrayContaining([
+          expect.objectContaining({
+            code: 'open_changes_requested',
+          }),
+        ]),
+      });
+      expect(created.content).toHaveLength(2);
+      expect(created.content[1]?.text).toContain(expectedCode);
+      expect(created.content[1]?.text).toContain(returned.id);
+      expect(created.content[1]?.text).toContain('scswiki_revise_submission');
+    });
   });
 });

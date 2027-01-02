@@ -1,5 +1,6 @@
 import {
   uuidSchema,
+  type AuthorOpenChangesItem,
   type MicroEditGroup,
   type PointReason,
   type QueueItem,
@@ -285,6 +286,38 @@ export async function loadAuthorSummary(db: Sql, authorUserId: string) {
   );
   if (!author) fail('not_found');
   return author;
+}
+
+export async function loadAuthorOpenChangesRequested(
+  db: Sql,
+  authorUserId: string,
+  excludeSubmissionId: string,
+): Promise<AuthorOpenChangesItem[]> {
+  const rows = await db.query<{
+    id: string;
+    type: AuthorOpenChangesItem['type'];
+    title: string;
+    currentRevisionNo: number;
+    updatedAt: Date;
+  }>(
+    `SELECT s.id,
+            s.type,
+            s.title,
+            s.current_revision_no AS "currentRevisionNo",
+            s.updated_at AS "updatedAt"
+     FROM submissions s
+     WHERE scs_effective_user(s.author_user_id) = scs_effective_user($1)
+       AND s.id <> $2
+       AND s.status = 'changes_requested'
+       AND s.current_revision_no >= 1
+     ORDER BY s.updated_at DESC, s.id DESC
+     LIMIT 10`,
+    [authorUserId, excludeSubmissionId],
+  );
+  return rows.map((row) => ({
+    ...row,
+    updatedAt: iso(row.updatedAt),
+  }));
 }
 
 export async function loadClaimInfo(

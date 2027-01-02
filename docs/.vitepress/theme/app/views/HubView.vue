@@ -113,9 +113,19 @@ const statusLabelMap: Record<SubmissionListItem['status'], string> = {
 };
 
 const recentSubmissions = ref<SubmissionListItem[]>([]);
+const openChangesSubmissions = ref<SubmissionListItem[]>([]);
 const localDrafts = ref<LocalDraftItem[]>([]);
 const loadingSubmissions = ref(false);
 const loadError = ref<string | null>(null);
+
+function formatShortTicketCode(id: string): string {
+  const suffix =
+    id
+      .replace(/[^a-zA-Z0-9]/g, '')
+      .toUpperCase()
+      .slice(-6) || '000000';
+  return `#SUB-${suffix}`;
+}
 
 const HUB_LOGIN_CMD = 'npx -y scswiki login';
 const hubLoginCopied = ref(false);
@@ -230,18 +240,36 @@ function scanLocalDrafts(): void {
 async function fetchMyRecentSubmissions(): Promise<void> {
   if (!apiAvailable || session.status.value !== 'authenticated' || isReviewOnly.value) {
     recentSubmissions.value = [];
+    openChangesSubmissions.value = [];
     return;
   }
 
   loadingSubmissions.value = true;
   loadError.value = null;
   try {
-    const res = await useApi().request(ROUTES.submissions, {
-      method: 'GET',
-      query: { limit: 5 },
-      schema: submissionsResponseSchema,
-    });
+    const [res, changesRes] = await Promise.all([
+      useApi().request(ROUTES.submissions, {
+        method: 'GET',
+        query: { limit: 5 },
+        schema: submissionsResponseSchema,
+      }),
+      useApi()
+        .request(ROUTES.submissions, {
+          method: 'GET',
+          query: { status: 'changes_requested', limit: 5 },
+          schema: submissionsResponseSchema,
+        })
+        .catch(() => null),
+    ]);
     recentSubmissions.value = res.items;
+    const fromChanges =
+      changesRes?.items.filter((item) => item.status === 'changes_requested') ?? [];
+    const fromRecent = res.items.filter((item) => item.status === 'changes_requested');
+    const mergedMap = new Map<string, SubmissionListItem>();
+    for (const item of [...fromChanges, ...fromRecent]) {
+      mergedMap.set(item.id, item);
+    }
+    openChangesSubmissions.value = [...mergedMap.values()];
   } catch (err) {
     loadError.value = err instanceof ApiError ? err.message : '暂时无法加载最近投稿记录。';
   } finally {
@@ -299,6 +327,7 @@ watch(
       void fetchMyRecentSubmissions();
     } else {
       recentSubmissions.value = [];
+      openChangesSubmissions.value = [];
     }
   },
 );
@@ -332,6 +361,50 @@ watch(
           <span aria-hidden="true">→</span>
         </a>
       </div>
+    </section>
+
+    <section
+      v-if="!isReviewOnly && openChangesSubmissions.length > 0"
+      class="scs-card scs-hub-changes-callout"
+      aria-labelledby="scs-hub-changes-heading"
+    >
+      <div class="scs-hub-changes-callout__copy">
+        <div class="scs-hub-changes-callout__tags">
+          <span class="scs-tag scs-tag--warning">待补充修改 · 原单重交</span>
+          <span class="scs-tabular scs-hub-changes-callout__count">
+            共 {{ openChangesSubmissions.length }} 份退回工单
+          </span>
+        </div>
+        <h2 id="scs-hub-changes-heading" class="scs-hub-changes-callout__title">
+          你有投稿收到了审核修改意见，请直接在原工单上修改重交
+        </h2>
+        <p class="scs-hub-changes-callout__desc">
+          无需点击下方卡片新建重复投稿；点击下方链接直接打开原工单，按意见修改提交后将自动升级版本并重新进入审核。
+        </p>
+      </div>
+
+      <ul class="scs-hub-changes-callout__list" role="list">
+        <li
+          v-for="item in openChangesSubmissions"
+          :key="item.id"
+          class="scs-hub-changes-callout__item"
+        >
+          <div class="scs-hub-changes-callout__meta">
+            <span class="scs-mono scs-hub-changes-callout__code">
+              {{ formatShortTicketCode(item.id) }}
+            </span>
+            <span class="scs-tag">{{ typeLabelMap[item.type] }}</span>
+            <strong class="scs-hub-changes-callout__item-title">{{ item.title }}</strong>
+          </div>
+          <a
+            :href="submissionHref(item)"
+            class="scs-btn scs-btn--primary scs-hub-changes-callout__cta"
+          >
+            <span>按意见修改《{{ item.title }}》</span>
+            <span aria-hidden="true">→</span>
+          </a>
+        </li>
+      </ul>
     </section>
 
     <section class="scs-hub__cards" aria-label="五类预设共建入口">
@@ -1037,10 +1110,103 @@ watch(
   align-items: center;
 }
 
+.scs-hub-changes-callout {
+  padding: 20px 24px;
+  border-color: var(--scs-warning-border);
+  background: var(--scs-warning-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.scs-hub-changes-callout__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.scs-hub-changes-callout__tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.scs-hub-changes-callout__count {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--scs-warning-text);
+}
+
+.scs-hub-changes-callout__title {
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  font-size: 16.5px !important;
+  font-weight: 650 !important;
+  line-height: 1.4 !important;
+  color: var(--scs-text-primary) !important;
+}
+
+.scs-hub-changes-callout__desc {
+  margin: 0 !important;
+  font-size: 13.5px !important;
+  line-height: 1.6 !important;
+  color: var(--scs-text-secondary) !important;
+}
+
+.scs-hub-changes-callout__list {
+  list-style: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.scs-hub-changes-callout__item {
+  margin: 0 !important;
+  padding: 12px 14px;
+  border: 1px solid var(--scs-warning-border);
+  border-radius: var(--scs-radius-control);
+  background: var(--scs-bg-page);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.scs-hub-changes-callout__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.scs-hub-changes-callout__code {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--scs-warning-text);
+}
+
+.scs-hub-changes-callout__item-title {
+  font-size: 14px;
+  font-weight: 620;
+  color: var(--scs-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.scs-hub-changes-callout__cta {
+  max-width: 100%;
+}
+
 @media (max-width: 760px) {
   .scs-my-summary,
   .scs-hub-cli,
-  .scs-review-only-banner {
+  .scs-review-only-banner,
+  .scs-hub-changes-callout {
     padding: 18px 16px;
   }
 }

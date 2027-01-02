@@ -252,6 +252,10 @@ export async function callTool(api: Api, allowDirs: string[], name: ToolName, ar
       hint =
         '继续用 nextOffset 作为 offset 读完正文，再撰写 page_revision。局部纠错可用 quick_fix。';
     else if ('rejectCode' in value) hint = uploadHint(value);
+    else if (name === 'scswiki_submit_contribution' && 'warnings' in value) {
+      const dupWarn = value.warnings.find((w) => w.code === 'open_changes_requested');
+      if (dupWarn) hint = dupWarn.message;
+    }
     return result(value, failed, hint);
   } catch (error) {
     return result({ error: toolError(error) }, true);

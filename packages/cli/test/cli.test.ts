@@ -1171,5 +1171,34 @@ describe('scswiki CLI 全子命令、退出码、重试与输出清洗测试', (
       expect(onTty.stdout).not.toContain('\u009b');
       expect(onTty.stdout).toContain('\t制表符\n');
     });
+
+    it('当账号已有待修改重交的退回工单时，submit 输出非阻塞原单修订提醒并保持 JSON stdout 兼容', async () => {
+      const token = fake.issueToken().token;
+      const returned = fake.seedSubmission({
+        payload: validPayloads.faq,
+        status: 'changes_requested',
+        submittedVia: 'cli',
+      });
+      const expectedCode = `#SUB-${returned.id
+        .replace(/[^a-zA-Z0-9]/g, '')
+        .toUpperCase()
+        .slice(-6)}`;
+
+      const faqFile = join(workDir, 'dup-warn-faq.json');
+      await writeFile(faqFile, JSON.stringify(validPayloads.faq));
+
+      const res = await runJson(['submit', 'faq_guide', '--file', faqFile, '--yes'], 0, { token });
+      expect(res.json).toMatchObject({
+        status: 'submitted',
+        warnings: expect.arrayContaining([
+          expect.objectContaining({
+            code: 'open_changes_requested',
+            message: expect.stringContaining(expectedCode),
+          }),
+        ]),
+      });
+      expect(res.stderr).toContain(expectedCode);
+      expect(res.stderr).toContain(`scswiki revise ${returned.id}`);
+    });
   });
 });

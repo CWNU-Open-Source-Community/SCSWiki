@@ -408,7 +408,7 @@ function finalizeCard(
 function normalizeRawInput(rawText?: string): string {
   if (!rawText) return '';
   return rawText
-    .replace(/^\s*<@!?\w+>\s*/, '')
+    .replace(/^\s*(?:<@!?\w+>|<qqbot-at-user\s+id="[^"]*"\s*\/>)\s*/i, '')
     .normalize('NFKC')
     .trim()
     .replace(/\s+/gu, ' ');

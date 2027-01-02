@@ -6,6 +6,7 @@ import {
   gitSyncListResponseSchema,
   gitSyncResolveRequestSchema,
   gitSyncRunResponseSchema,
+  type GitSyncConfigSummary,
   type GitSyncJob,
 } from '@scswiki/shared/contracts/admin';
 import { ROUTES } from '@scswiki/shared/routes';
@@ -48,8 +49,16 @@ const STATUS_FILTER_OPTIONS: Array<{ value: SyncStatusFilter; label: string }> =
 
 const statusFilter = ref<SyncStatusFilter>('');
 const jobs = ref<GitSyncJob[]>([]);
+const gitSyncConfig = ref<GitSyncConfigSummary | null>(null);
 const loading = ref(false);
 const loadError = ref('');
+
+function formatIntervalLabel(seconds: number): string {
+  if (seconds <= 0) return '实时触发';
+  if (seconds < 60) return `约 ${seconds} 秒`;
+  const mins = Math.round((seconds / 60) * 10) / 10;
+  return `约 ${mins} 分钟（${seconds}s）`;
+}
 
 const runningBatch = ref(false);
 const runCooldown = ref(0);
@@ -91,6 +100,9 @@ async function loadJobs(): Promise<void> {
       schema: gitSyncListResponseSchema,
     });
     jobs.value = res.items;
+    if (res.gitSync) {
+      gitSyncConfig.value = res.gitSync;
+    }
   } catch (err) {
     loadError.value =
       err instanceof ApiError ? err.message : '暂时无法载入 Git 同步队列，请稍后重试。';
@@ -321,6 +333,20 @@ function canRetry(job: GitSyncJob): boolean {
         <p class="scs-sync-panel__desc">
           投稿过审后知识库检索秒级生效，后台 Worker 按批次自动创建签名提交与 PR 合入主分支。
         </p>
+        <div v-if="gitSyncConfig" class="scs-sync-panel__runtime-badges">
+          <span
+            class="scs-tag"
+            :class="gitSyncConfig.enabled ? 'scs-tag--success' : 'scs-tag--warning'"
+          >
+            {{ gitSyncConfig.enabled ? '自动同步已启用' : '自动同步未启用（仅生效站内检索）' }}
+          </span>
+          <span v-if="gitSyncConfig.enabled" class="scs-tag scs-tabular">
+            批次间隔：{{ formatIntervalLabel(gitSyncConfig.minIntervalSeconds) }}
+          </span>
+          <span v-if="gitSyncConfig.enabled" class="scs-tag">
+            {{ gitSyncConfig.autoMerge ? 'PR 检查通过自动合入' : 'PR 需手动合入' }}
+          </span>
+        </div>
       </div>
 
       <div class="scs-sync-panel__toolbar">
@@ -350,6 +376,7 @@ function canRetry(job: GitSyncJob): boolean {
           type="button"
           kind="primary"
           :pending="runningBatch"
+          :disabled="gitSyncConfig !== null && !gitSyncConfig.enabled"
           :cooldown="runCooldown"
           @click="handleRunNextBatch"
         >
@@ -661,6 +688,14 @@ function canRetry(job: GitSyncJob): boolean {
   font-size: 13px !important;
   line-height: 1.5 !important;
   color: var(--scs-text-secondary) !important;
+}
+
+.scs-sync-panel__runtime-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
 }
 
 .scs-sync-panel__toolbar {

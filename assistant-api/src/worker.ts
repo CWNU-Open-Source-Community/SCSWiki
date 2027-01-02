@@ -54,7 +54,14 @@ export async function startWorker(options: WorkerOptions = {}): Promise<WorkerHa
     return promise;
   }
 
-  function createLane(work: () => Promise<void>): () => Promise<void> {
+  function createLane(
+    failureEvent:
+      | 'worker.heartbeat_lane_failed'
+      | 'worker.digest_lane_failed'
+      | 'worker.queue_lane_failed'
+      | 'worker.git_sync_lane_failed',
+    work: () => Promise<void>,
+  ): () => Promise<void> {
     let active: Promise<void> | null = null;
     let rerun = false;
 
@@ -65,7 +72,8 @@ export async function startWorker(options: WorkerOptions = {}): Promise<WorkerHa
         try {
           await work();
         } catch {
-          // Individual lanes swallow transient DB/network errors and retry on the next tick.
+          // Individual lanes log structured event and retry on the next tick.
+          logEvent(failureEvent);
         }
       } while (rerun && !stopping);
     };
@@ -86,19 +94,19 @@ export async function startWorker(options: WorkerOptions = {}): Promise<WorkerHa
     };
   }
 
-  const runHeartbeatLane = createLane(async () => {
+  const runHeartbeatLane = createLane('worker.heartbeat_lane_failed', async () => {
     if (stopping || !ctx.env.configured) return;
     await recordWorkerHeartbeat(ctx).catch(() => {});
     if (stopping) return;
     await sweep(ctx).catch(() => {});
   });
 
-  const runDigestLane = createLane(async () => {
+  const runDigestLane = createLane('worker.digest_lane_failed', async () => {
     if (stopping || !ctx.env.configured) return;
     await runDailyDigest(ctx).catch(() => logEvent('worker.digest_failed'));
   });
 
-  const runQueueLane = createLane(async () => {
+  const runQueueLane = createLane('worker.queue_lane_failed', async () => {
     if (stopping || !ctx.env.configured) return;
     while (!stopping) {
       const jobs = await claimJobs(ctx.db, ctx.env.workerId);
@@ -118,7 +126,7 @@ export async function startWorker(options: WorkerOptions = {}): Promise<WorkerHa
     }
   });
 
-  const runGitSyncLane = createLane(async () => {
+  const runGitSyncLane = createLane('worker.git_sync_lane_failed', async () => {
     if (stopping || !ctx.env.configured || !ctx.env.gitSyncEnabled) return;
     lastGitSyncAt = Date.now();
     await ctx.db.withLock('scs:git-sync', async () => {
@@ -140,9 +148,16 @@ export async function startWorker(options: WorkerOptions = {}): Promise<WorkerHa
         `SELECT 1 FROM git_sync_batches WHERE status = 'open'
          UNION ALL
          SELECT 1 FROM git_sync_jobs
-         WHERE status IN ('pending', 'failed_retryable')
-           AND next_attempt_at <= now()
-           AND (locked_until IS NULL OR locked_until < now())
+         WHERE (
+             status IN ('pending', 'failed_retryable')
+             AND next_attempt_at <= now()
+             AND (locked_until IS NULL OR locked_until < now())
+           )
+           OR (
+             status = 'syncing'
+             AND batch_id IS NULL
+             AND (locked_until IS NULL OR locked_until < now())
+           )
          LIMIT 1`,
       )
       .catch(() => []);
